@@ -56,8 +56,12 @@ the defaults in `include/isaec/data/anm2.hpp`: zero position/crop/pivot,
 scale 100, tint 255, delay 1, visible true, interpolated false. Scales are
 percentages, not fractions.
 
-`Info@Fps` is the document's timing base; frame `Delay` is counted in those
-frames. It is read into `Anm2::fps` and not otherwise applied.
+`Info@Fps` is parsed and kept as `Anm2::fps`, but the shipped game never reads
+it: the parser has no `Info` element and no `Fps` attribute name, and the frame
+cursor advances by a literal 1.0 per update tick. `Delay` is therefore counted
+in **update ticks**, not in an FPS-derived second. See
+[binding-surface-findings.md §27](binding-surface-findings.md) and issue
+[#138](https://github.com/caos-obliquo/tboi-recomp/issues/138).
 
 ## What the parser tolerates, and why
 
@@ -86,14 +90,17 @@ values.
 
 ## Playback and drawing
 
-`isaec::engine::AnimationPlayer` advances a parsed document. It converts
-wall-clock seconds to frames with the document's `Info@Fps`, accumulates the
-fractional remainder, and crosses whole frames monotonically. A layer or null
-timeline is sampled by walking its keys and subtracting each `Delay` (minimum 1)
-until the current frame falls inside a key; past the last key the last key is
-held. A key marked `Interpolated` is blended toward its successor across **its
-own** `Delay`, so a key with `Delay="8"` and the next at `x=50` reads `x=25`
-four frames in. Crop, size, `Delay` and visibility are never blended, and a
+`isaec::engine::AnimationPlayer` advances a parsed document. `update_ticks(n)`
+advances exactly `n` game update ticks, which is the shipped rule: the frame
+cursor adds a fixed 1.0 per update and never consults `Info@Fps`. The
+`update(seconds)` overload is a convenience that converts at
+`kGameTicksPerSecond = 60` and carries the fractional remainder; the 60 Hz rate
+itself is an assumption, not a runtime measurement. A layer or null timeline is
+sampled by walking its keys and subtracting each `Delay` (minimum 1) until the
+current frame falls inside a key; past the last key the last key is held. A key
+marked `Interpolated` is blended toward its successor across **its own**
+`Delay`, so a key with `Delay="8"` and the next at `x=50` reads `x=25` four
+frames in. Crop, size, `Delay` and visibility are never blended, and a
 `Delay="1"` key only ever samples at fraction 0, so it shows no blend. Root and
 track transforms compose by addition for position and rotation,
 per-mille-style multiplication for the percent scales, per-channel
@@ -128,7 +135,7 @@ Measured on a user-owned install (2026-11-24), 90 fixed-budget frames under
 | document | `repentance.a` entry 20, `Idle`, fps 30, `FrameNum` 8, loop, 1 layer |
 | sheet | `afterbirthp.a` entry 7205, `resources/gfx/eraser_tears.png` |
 | frames / draws / presented | 90 / 90 / 90 |
-| animation frame | 4 |
+| animation frame | 1 (one frame per update tick, 90 render frames ≈ 1.5 s) |
 | triggers | 0 |
 
 ## What this does not establish
@@ -139,10 +146,11 @@ Measured on a user-owned install (2026-11-24), 90 fixed-budget frames under
   `anm2ed`, and the player implements it; no runtime capture of `isaac-ng.exe`
   confirms the shipped blend. Easing strings (`EaseIn`/`EaseOut`/`EaseInOut`)
   are an editor-era extension and are treated as non-interpolated.
-- **FPS conversion is not runtime-verified.** The monotonic frame crossing and
-  per-key `Delay` sampling were compared against decompiled game code, but the
-  exact seconds-to-frames conversion, and therefore the wall-clock speed, is not
-  proven against the shipped executable.
+- **The update tick rate is not runtime-verified.** Static analysis proves the
+  shipped game ignores `Info@Fps` and advances one frame per `Animation::Update`
+  call (#138), but it cannot say how many calls occur per wall-clock second. The
+  engine's 60 Hz conversion is an assumption. A user-supplied
+  `Sprite:GetFrame()` trace is the named probe that would close this.
 - **Sheet lookup is by basename only.** `repentance.a` resolves 0 of 4180 entry
   names, so a path cannot be turned into an entry index there. The runner
   matches the PNG's basename against `Spritesheet@Path` and needs a second

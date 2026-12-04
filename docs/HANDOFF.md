@@ -1293,7 +1293,7 @@ fixed 90-frame budget:
 isaec_window anm2 repentance.a 20 7205 - 90 1280 720 afterbirthp.a
 document   entry 20 fps 30 layers 1 nulls 0 animations 1   (Idle, FrameNum 8, loop)
 sheet      afterbirthp.a entry 7205, resources/gfx/eraser_tears.png
-frames 90   draws 90   presented 90   animation frame 4   triggers 0
+frames 90   draws 90   presented 90   animation frame 1   triggers 0
 ```
 
 `repentance.a` resolves 0 of 4180 names, and none of its documents has a
@@ -1344,15 +1344,55 @@ was the common case, not an edge. Interpolated fields are position, pivot,
 scale, rotation, tint and colour offsets. Crop, size, `Delay` and visibility
 stay on the current key, and a `Delay="1"` key samples only at fraction 0.
 
+The timing rule changed after this section was written: the shipped game
+ignores `Info@Fps` and advances one frame per update tick (§38). The 90-frame
+runner now reports animation frame 1, not 4. Interpolation itself is unchanged.
+
 The rule is graded **oracle-agreed**: Wofsauge's ANM2 spec, HHHFFei's
 `IsaacAnimation2Gif` notes and `anm2ed` agree on current-key-to-next-key
-blending with the next key's values as the target. REA found the `Interpolated`
-string at `0xb3cb20`, but every reference resolves into `FUN_004100a1`, the
-19,723-byte XML parser, which stores the flag without blending; no sampler was
-located by symbol (the PDB carries no names) and the assert thunk at
-`FUN_00409fd0` is a dead end. Easing strings are treated as non-interpolated.
+blending with the next key's values as the target. On the artifact used for
+§37, REA found the `Interpolated` string at `0xb3cb20` (the newer artifact in
+§38 has it at `0xb3db20`), and every reference resolves into `FUN_004100a1`, the
+19,723-byte XML parser, which stores the flag without blending; no blending
+sampler was located by symbol (the PDB carries no names). An earlier note here
+called `FUN_00409fd0` an assert thunk; that was wrong — §38 identifies it as
+`Animation::AdvancePosition`. Easing strings are treated as non-interpolated.
 
 Tests: midpoint 25 at frame 4 of an 8-tick key, 87.5 at frame 7, exact `x=100`
 on the next key, a `false` key holding, crop not blended, and interpolation
-restarting at 0 after a loop. Suite: 173 cases, 0 failed. The 90-frame runner
-output is unchanged.
+restarting at 0 after a loop. Suite: 173 cases, 0 failed. The runner's frame
+index changed with §38 (4 to 1); the interpolation values themselves are
+unchanged.
+
+## 38. ANM2 timing: the shipped game ignores `Info@Fps` (#138)
+
+The playback implementation converted wall-clock seconds with the document's
+`Info@Fps`. That rule is not the shipped game's rule. `tools/probe_anm2_fps.py`,
+run against the current Steam binary (sha256
+`c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`; different
+from the older artifact used in §37), shows:
+
+- No `Info` element and no `Fps` attribute name is read by the ANM2 parser. The
+  file has zero NUL-terminated `Fps` tokens; the only `fps` bytes are the
+  controller name `Horipad 4 FPS`. Twelve `Info` tokens exist elsewhere in
+  `.rdata`, none referenced by the parser.
+- The single frame advance is `addss xmm0,[eax+0x104]` at `0x0040a32e` inside
+  `Animation::Update` (`0x0040a300`). The same body compares against `FrameNum`
+  (`+0x30`) and branches on `Loop` (`+0x34`).
+- The advance field is written only as the literal `1.0f`, at `0x004093ae` and
+  two unrelated class constructors. Nothing derives it from an FPS value.
+
+The engine now exposes `AnimationPlayer::update_ticks(n)` and advances one frame
+per tick. `update(seconds)` converts at `kGameTicksPerSecond = 60` and carries
+the remainder. The 60 Hz rate is an assumption; static analysis proves the rule
+but not the tick rate. The runtime arm — a user-supplied `Sprite:GetFrame()`
+trace against wall-clock time — is still open on #138. No parity claim is made.
+
+Evidence and addresses are in
+[binding-surface-findings.md §27](binding-surface-findings.md). Tests changed
+from `update(0.1f)` at fps 10 to `update_ticks(1)`; the suite remains 173 cases,
+0 failed. The 90-frame runner now reports `animation frame 1`, not 4; frames,
+draws and presented remain 90/90/90 over ~1.5 s.
+
+**Not established:** ticks per second, per-entity update ordering, and any
+caller that advances an animation more or less than once per game tick.

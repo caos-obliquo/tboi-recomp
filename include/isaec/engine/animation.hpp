@@ -11,6 +11,12 @@
 
 namespace isaec::engine {
 
+// The game advances animations once per update tick, not once per rendered
+// second. The shipped executable's tick rate has not been captured at runtime
+// (issue #138); 60 is the engine's assumption and is called out wherever it
+// reaches a user-visible claim.
+inline constexpr int kGameTicksPerSecond = 60;
+
 // One composed layer draw pose. Position and rotation include root transforms;
 // the pivot and crop come from the layer timeline. Scales are percentages.
 struct LayerPose {
@@ -56,7 +62,14 @@ public:
     bool play(std::string_view name);
     // Starts DefaultAnimation; false when it is absent.
     bool play_default();
-    // Advances by wall-clock seconds. AtFrame 0 fires once on first update.
+    // Advances exactly `ticks` game update ticks. This is the shipped game's
+    // rule: `Animation::Update` adds a fixed per-tick advance (1.0 by default)
+    // to the frame cursor and never consults `Info@Fps` (#138).
+    void update_ticks(u64 ticks);
+    // Wall-clock convenience. Converts seconds to ticks at
+    // `kGameTicksPerSecond`, carries the fractional remainder, and calls
+    // `update_ticks` for the whole ticks. AtFrame 0 fires once on first update.
+    // The tick rate is an assumption, not a runtime-verified fact (#138).
     void update(f32 seconds);
     void reset();
 
@@ -88,7 +101,7 @@ private:
 
     const data::Anm2* document_ = nullptr;
     const data::Anm2Animation* animation_ = nullptr;
-    double fractional_frames_ = 0.0;
+    double fractional_ticks_ = 0.0;
     u64 total_frames_ = 0;
     int frame_ = 0;
     bool finished_ = false;

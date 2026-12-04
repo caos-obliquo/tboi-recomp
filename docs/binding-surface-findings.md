@@ -11,6 +11,11 @@ Reference binary: `isaac-ng.exe`, 32-bit x86 PE, from
 `$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth`
 sha256 `3bdfc8bae0dc7e334b76009d0ad45dfbb16ee5f00c06ffbc3a0094e34d44616b`
 
+§27 was measured against a newer install of the same path, sha256
+`c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`. The two
+artifacts do not share addresses; never mix §27 addresses with earlier
+sections. Every §27 address came from the newer file.
+
 ---
 
 ## 1. The Lua API is fully named, so nothing has to be guessed
@@ -2430,3 +2435,77 @@ arithmetic over a 16-byte payload, and the tests exercise them directly. The
 one thing not established is the original's behaviour for a non-integer
 `Get` index; its closure calls `luaL_checkinteger`, which errors on a string,
 and the port reproduces that through `luaL_checkinteger` as well.
+
+## 27. ANM2 timing: the shipped game ignores `Info@Fps`
+
+Measured by `tools/probe_anm2_fps.py` against sha256
+`c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`. Reproduce
+with:
+
+```
+python3 tools/probe_anm2_fps.py "/path/to/isaac-ng.exe"
+```
+
+The probe has to prove it can find things before a negative means anything.
+Five ANM2 attribute names each resolve to at least one string and at least one
+`.text` reference:
+
+| attribute | `.rdata` string | first `.text` reference |
+|---|---|---|
+| `AnimatedActor` | `0x00b3d93c` | `0x004100b2` |
+| `FrameNum` | `0x00b3da4c` | `0x004111e3` |
+| `Loop` | `0x00b3da58` | `0x00411245` |
+| `Delay` | `0x00b3daa4` | `0x00411676` |
+| `Interpolated` | `0x00b3db20` | `0x00411dc8` |
+
+The `AnimatedActor` reference lands in the parser `FUN_004100a1`, which spans
+`0x004100a1..0x00414dab`; the other references are inside that body. The
+negative control (an address that cannot be materialised in `.text`) returns
+zero hits, so the scanner is actually reading code.
+
+**No `Info` element and no `Fps` attribute name are read by that parser.** The
+binary has zero NUL-terminated `Fps`/`FPS` tokens. The only case-insensitive
+`fps` bytes in the whole file are a controller-mapping product name,
+`Horipad 4 FPS` (file offset `0x007aed63`). Twelve `Info` tokens exist, but the
+nearest is `0x4c38d` bytes from the attribute string cluster; the parser never
+references any of them. A parser that cannot name the attribute cannot read it.
+
+The frame cursor is advanced by a single site:
+
+```
+0x0040a32e  addss xmm0, dword ptr [eax+0x104]     ; current + advance
+```
+
+in `FUN_0040a300` (`Animation::Update`). The same body floors the sum, compares
+it with `[edi+0x30]` (`FrameNum`), branches on the byte at `[edi+0x34]`
+(`Loop`), and clears the running byte at `[esi+0x14]` on a non-looping end. It
+takes no delta-seconds argument. The field it adds is written with the literal
+`1.0f` at `0x004093ae` (the ANM2 controller constructor) and at two unrelated
+class constructors (`0x0065616d`, `0x00729e11`); no site computes it from an
+FPS value. `ANM2:GetFrame` at `0x0040ba40` reads the same cursor as
+`(int)floor(*(float*)(this+0x40))`.
+
+| item | address / evidence |
+|---|---|
+| parser | `0x004100a1..0x00414dab`, evidence `ev_69dc5e61b3f34955411978bc0b1b8e6d58f380c122aaaec7f36b89c9a099ce99` |
+| `Animation::Update` | `0x0040a300`, evidence `ev_978c7a18d82248aed2afed12063a2c3c283444ec3c71ef1d2b2534a0a3768c95` |
+| `Animation::AdvancePosition` | `0x00409fd0`, evidence `ev_29d5ff66ec30af80a87c935b561e298b31ea17e40fc809005e00828051f92d6d` |
+| `Animation::ResetPosition` | `0x0040a0d0`, evidence `ev_7ca47d0af25aaa5aafb63a295cf39070c773ef16cf1451971a0b278ea91824c5` |
+| controller constructor | `0x00409ae0`, evidence `ev_4ae50e83b450b81fe46ed3b8cbd8207f0c755eed28d76b1bad4c7a97b3cd0937` |
+| trigger selection | `0x00409f60`, evidence `ev_79eeb93e830148b5369f9a4b09cd54855736d215b11c33d4356487e8e402bd6d` |
+| `ANM2:GetFrame` | `0x0040ba40`, evidence `ev_15553000822bc1240ce11d688b91258152f44e0508c9dc4a83c55fa7588f75b5` |
+| `Animation::Update` caller helper | `0x0040a3d0`, evidence `ev_e57a669f1f2133831b757a452fdfa85151745605a6f236d5fe125fb4de318d0c` |
+
+The engine now implements that rule: `AnimationPlayer::update_ticks(n)` advances
+`n` whole frames. `update(seconds)` remains as a convenience and converts at
+`kGameTicksPerSecond = 60`, carrying the fractional remainder. **The 60 Hz tick
+rate is an assumption, not a measurement.** The static image cannot say how
+many times per second the game calls `Animation::Update`; 231 direct call sites
+from entity update code show that it is once per update, but not how often
+update runs. That is the remaining runtime arm of issue
+[#138](https://github.com/caos-obliquo/tboi-recomp/issues/138).
+
+**Not established:** the wall-clock tick rate, per-entity update ordering, and
+whether any caller invokes the update more or less than once per game tick. No
+claim of runtime parity should be made until a `Sprite:GetFrame()` capture
+exists.
