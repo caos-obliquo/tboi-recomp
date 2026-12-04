@@ -21,6 +21,8 @@ public:
     bool initialize(i32 width, i32 height) override;
     void shutdown() noexcept override;
     i32 create_texture(i32 width, i32 height, const u8* rgba, usize byte_count) override;
+    bool update_texture(i32 texture, i32 width, i32 height, const u8* rgba,
+                        usize byte_count) override;
     void destroy_texture(i32 texture) noexcept override;
     void submit(const engine::DrawCall&) override;
     void present() override;

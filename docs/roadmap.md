@@ -70,7 +70,10 @@ draw:
   Remaining: runtime capture of the update tick rate (#138); static analysis
   proves `Info@Fps` is ignored and frames advance per update tick.
 - **GPU/SDL renderer proper (#5)** — replace white-box with real textures;
-  vsync gate per #66.
+  vsync gate per #66. Layer compositing is now engine-side: `engine::Framebuffer`
+  defines source-over, tint, alpha, nearest scale, pivot, clockwise rotation and
+  clipping, and the ANM2 runner uploads one composed frame (#139). The backend
+  still does not model bilinear filtering, palettes, shaders or GPU rounding.
 - **ARCH000 container & decode paths** — partially addressed (#52 open: the
   LZW mode-1 defect); required for any asset read.
 - Watermark of damage admission: sprites are the gate for "it looks like Isaac".

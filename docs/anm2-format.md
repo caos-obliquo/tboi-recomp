@@ -156,8 +156,12 @@ Measured on a user-owned install (2026-11-24), 90 fixed-budget frames under
   matches the PNG's basename against `Spritesheet@Path` and needs a second
   archive for this install: no document in `repentance.a` has a sheet entry that
   the container can decode in place.
-- **Nothing composites to a framebuffer.** The runner draws layers in submission
-  order; blend rules, palettes and shaders are not modelled.
+- **Compositing is engine-defined, not the game's renderer.** `engine::Framebuffer`
+  composites layers into an RGBA8 target with source-over, multiplicative tint,
+  alpha, nearest scaling, pivot at the destination point, clockwise rotation and
+  clipping; the runner then uploads that target once per frame (#139). Bilinear
+  filtering, palettes, shaders and GPU-specific rounding remain unmodelled, so
+  this is a defined compositor rather than pixel parity with the game.
 - **Archive open was slow on large containers.** A per-character copy took
   ~37 s on the 633 MB container; it is now one sized read (155.8 ms for
   `repentance.a`, 293.4 ms for `afterbirthp.a`), see issue #130 and

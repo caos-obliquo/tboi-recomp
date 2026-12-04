@@ -168,6 +168,22 @@ i32 SdlRenderer::create_texture(i32 width, i32 height, const u8* rgba, usize byt
     return handle;
 }
 
+bool SdlRenderer::update_texture(i32 texture, i32 width, i32 height, const u8* rgba,
+                                usize byte_count) {
+    SDL_Renderer* device = static_cast<SDL_Renderer*>(device_);
+    if (device == nullptr || width <= 0 || height <= 0 || rgba == nullptr) return false;
+    if (texture < 0 || static_cast<usize>(texture) >= textures_.size()) return false;
+
+    Entry& entry = textures_[static_cast<usize>(texture)];
+    SDL_Texture* handle = static_cast<SDL_Texture*>(entry.texture);
+    if (handle == nullptr || entry.width != width || entry.height != height) return false;
+
+    const usize needed = static_cast<usize>(width) * static_cast<usize>(height) * 4u;
+    if (byte_count < needed) return false;
+
+    return SDL_UpdateTexture(handle, nullptr, rgba, width * 4) == 0;
+}
+
 void SdlRenderer::destroy_texture(i32 texture) noexcept {
     // Negative and out-of-range handles are expected rather than exceptional:
     // the engine is allowed to destroy a texture whose upload already failed,
