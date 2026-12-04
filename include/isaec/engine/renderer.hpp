@@ -24,6 +24,35 @@ struct Rect {
     i32 h = 0;
 };
 
+// How a source pixel combines with what is already in the destination.
+//
+// These are the three modes the engine needs to draw sprite layers, and each is
+// defined so that the software compositor (engine::Framebuffer) and an SDL2
+// backend can produce the same result. Every mode takes the per-pixel source
+// value after the call's tint has been applied.
+//
+//   alpha     source-over:
+//             out_c = (sc * sa + dc * da * (1 - sa)) / (sa + da * (1 - sa))
+//             out_a = sa + da * (1 - sa)
+//   additive  added light, clamped:
+//             out_c = min(1, sc * sa + dc)
+//             out_a = min(1, sa + da)
+//   multiply  the destination is multiplied by the source:
+//             out_c = sc * dc
+//             out_a = da
+//
+// `multiply` deliberately ignores source alpha and the call's alpha, exactly as
+// SDL_BLENDMODE_MOD and `glBlendFunc(GL_DST_COLOR, GL_ZERO)` do. It is a surface
+// operation, not an alpha-weighted one; a caller that wants an alpha-weighted
+// darkening must use `alpha` with a dark tint. Keeping the rule identical in
+// both paths is more useful than inventing a blend the backends cannot express
+// the same way.
+enum class BlendMode : u8 {
+    alpha = 0,
+    additive = 1,
+    multiply = 2,
+};
+
 // A draw request in logical pixels. Coordinates are top-left origin.
 //
 // x/y name the destination of the pivot, matching ANM2's Position semantics: a
@@ -44,6 +73,7 @@ struct DrawCall {
     u8 red = 255;         // multiplicative tint; 255 leaves the texture unchanged
     u8 green = 255;
     u8 blue = 255;
+    BlendMode blend = BlendMode::alpha;
 };
 
 class Renderer {

@@ -69,11 +69,16 @@ draw:
   next across its own `Delay`, oracle-agreed, easing strings unsupported).
   Remaining: runtime capture of the update tick rate (#138); static analysis
   proves `Info@Fps` is ignored and frames advance per update tick.
-- **GPU/SDL renderer proper (#5)** — replace white-box with real textures;
-  vsync gate per #66. Layer compositing is now engine-side: `engine::Framebuffer`
+- **GPU/SDL renderer proper (#5)** — `SdlRenderer` draws real textured quads
+  with per-call tint, alpha, scale, pivot and clockwise rotation, and maps the
+  three engine blend modes to SDL (`BLEND`/`ADD`/`MOD`); the same three modes
+  live in `engine::Framebuffer`, and both are pixel-tested headless (dummy video
+  driver) including under ASan/UBSan. Layer compositing is engine-side: `Framebuffer`
   defines source-over, tint, alpha, nearest scale, pivot, clockwise rotation and
   clipping, and the ANM2 runner uploads one composed frame (#139). The backend
-  still does not model bilinear filtering, palettes, shaders or GPU rounding.
+  still does not model bilinear filtering, palettes, shaders or GPU rounding, and
+  which blend mode the game selects per draw is not yet established (named probe
+  on #5).
 - **ARCH000 container & decode paths** — partially addressed (#52 open: the
   LZW mode-1 defect); required for any asset read.
 - Watermark of damage admission: sprites are the gate for "it looks like Isaac".
