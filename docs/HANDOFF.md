@@ -1304,11 +1304,11 @@ frame, which was a container read defect rather than playback: `Archive::open`
 copied per character and took 37 s on the 633 MB archive. Fixed under
 [#130](https://github.com/caos-obliquo/tboi-recomp/issues/130); see §36.
 
-Not established: interpolation (keys marked `Interpolated` are held), the exact
-seconds-to-frames conversion against the shipped executable at runtime, and any
-framebuffer compositing beyond submission order. The suite went from 159 to 169
-cases, 0 failed, including a negative control that shows a one-tick key without
-`Delay` accumulation reaches the next key when the real timeline does not.
+Not established: the exact seconds-to-frames conversion against the shipped
+executable at runtime, and any framebuffer compositing beyond submission order.
+Interpolation is implemented (see §37). The suite went from 159 to 173 cases, 0
+failed, including a negative control that shows a one-tick key without `Delay`
+accumulation reaches the next key when the real timeline does not.
 
 ## 36. Archive open: one sized read (#130)
 
@@ -1334,3 +1334,25 @@ The new opt-in test `archive_real_container_opens_with_one_sized_read` prints
 the measured open time and fails above 2000 ms for containers of 64 MiB or
 more, so a regression to per-character copying is caught where the corpus is
 available. Suite: 170 cases, 0 failed.
+
+## 37. ANM2 interpolation (#135)
+
+Keys marked `Interpolated="true"` were held. They are now blended toward the
+next key across the current key's own `Delay`; 50,217 of 77,727 `<Frame>`
+elements in the 805 decodable `repentance.a` documents carry the flag, so this
+was the common case, not an edge. Interpolated fields are position, pivot,
+scale, rotation, tint and colour offsets. Crop, size, `Delay` and visibility
+stay on the current key, and a `Delay="1"` key samples only at fraction 0.
+
+The rule is graded **oracle-agreed**: Wofsauge's ANM2 spec, HHHFFei's
+`IsaacAnimation2Gif` notes and `anm2ed` agree on current-key-to-next-key
+blending with the next key's values as the target. REA found the `Interpolated`
+string at `0xb3cb20`, but every reference resolves into `FUN_004100a1`, the
+19,723-byte XML parser, which stores the flag without blending; no sampler was
+located by symbol (the PDB carries no names) and the assert thunk at
+`FUN_00409fd0` is a dead end. Easing strings are treated as non-interpolated.
+
+Tests: midpoint 25 at frame 4 of an 8-tick key, 87.5 at frame 7, exact `x=100`
+on the next key, a `false` key holding, crop not blended, and interpolation
+restarting at 0 after a loop. Suite: 173 cases, 0 failed. The 90-frame runner
+output is unchanged.

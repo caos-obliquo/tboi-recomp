@@ -74,9 +74,11 @@ public:
     usize layer_count() const;
 
 private:
-    const data::Anm2Frame* root_frame() const;
-    const data::Anm2Frame* track_frame(const std::vector<data::Anm2Frame>& frames,
-                                       int frame) const;
+    data::Anm2Frame root_frame() const;
+    // Samples a timeline at the current cursor. A key marked Interpolated is
+    // blended toward its successor across the key's own Delay; every other key
+    // is held. Crop, size, Delay and visibility are never blended.
+    data::Anm2Frame track_frame(const std::vector<data::Anm2Frame>& frames) const;
     void prepare_triggers();
     void emit_triggers_at(int frame);
     void emit_trigger_range(int first, int last);

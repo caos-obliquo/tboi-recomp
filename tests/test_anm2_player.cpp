@@ -162,6 +162,116 @@ ISAEC_TEST(animation_null_timeline_honors_delay_and_composition) {
     CHECK(!pose.visible);
 }
 
+ISAEC_TEST(animation_blends_interpolated_keys_across_their_own_delay) {
+    data::Anm2 doc = make_document();
+    data::Anm2Frame start;
+    start.delay = 8;
+    start.crop_x = 0.0f;
+    start.width = 16.0f;
+    start.height = 8.0f;
+    start.red = 0;
+    start.interpolated = true;
+    data::Anm2Frame end;
+    end.delay = 1;
+    end.x = 100.0f;
+    end.crop_x = 32.0f;
+    end.width = 4.0f;
+    end.height = 2.0f;
+    end.red = 200;
+    end.interpolated = true;
+    doc.animations[0].frame_num = 9;
+    doc.animations[0].root_frames = {start, end};
+    data::Anm2Frame layer_start;
+    layer_start.delay = 8;
+    layer_start.width = 16.0f;
+    layer_start.height = 8.0f;
+    layer_start.interpolated = true;
+    data::Anm2Frame layer_end;
+    layer_end.delay = 1;
+    layer_end.crop_x = 32.0f;
+    layer_end.width = 4.0f;
+    layer_end.height = 2.0f;
+    layer_end.interpolated = true;
+    doc.animations[0].layer_animations[0].frames = {layer_start, layer_end};
+
+    AnimationPlayer player;
+    player.set_document(&doc);
+    CHECK(player.play("Idle"));
+
+    LayerPose pose;
+    CHECK(player.layer_pose(0, pose));
+    CHECK(near(pose.x, 0.0f));  // fraction 0
+
+    player.update(0.4f);  // frame 4 of key 0's 8-tick Delay: halfway
+    CHECK(player.frame_index() == 4);
+    CHECK(player.layer_pose(0, pose));
+    CHECK(near(pose.x, 50.0f));
+    CHECK(pose.red == 100);
+    // Crop and size are sampled from the current key, never blended.
+    CHECK(near(pose.crop_x, 0.0f));
+    CHECK(near(pose.crop_w, 16.0f));
+
+    player.update(0.3f);  // frame 7: 7/8 of the way
+    CHECK(player.layer_pose(0, pose));
+    CHECK(near(pose.x, 87.5f));
+
+    player.update(0.1f);  // frame 8: the next key
+    CHECK(player.layer_pose(0, pose));
+    CHECK(near(pose.x, 100.0f));
+    CHECK(near(pose.crop_x, 32.0f));
+}
+
+ISAEC_TEST(animation_holds_keys_not_marked_interpolated) {
+    data::Anm2 doc = make_document();
+    data::Anm2Frame start;
+    start.delay = 8;
+    start.x = 3.0f;
+    start.interpolated = false;
+    data::Anm2Frame end;
+    end.delay = 1;
+    end.x = 90.0f;
+    end.interpolated = true;
+    doc.animations[0].frame_num = 9;
+    doc.animations[0].root_frames = {start, end};
+
+    AnimationPlayer player;
+    player.set_document(&doc);
+    CHECK(player.play("Idle"));
+    player.update(0.4f);
+
+    LayerPose pose;
+    CHECK(player.layer_pose(0, pose));
+    CHECK(near(pose.x, 3.0f));  // no blend because the current key says so
+}
+
+ISAEC_TEST(animation_interpolation_restarts_after_a_loop) {
+    data::Anm2 doc = make_document();
+    data::Anm2Frame start;
+    start.delay = 4;
+    start.interpolated = true;
+    data::Anm2Frame end;
+    end.delay = 4;
+    end.x = 80.0f;
+    end.interpolated = true;
+    doc.animations[0].loop = true;
+    doc.animations[0].frame_num = 8;
+    doc.animations[0].root_frames = {start, end};
+
+    AnimationPlayer player;
+    player.set_document(&doc);
+    CHECK(player.play("Idle"));
+
+    LayerPose pose;
+    player.update(0.2f);  // frame 2: half of key 0
+    CHECK(player.layer_pose(0, pose));
+    CHECK(near(pose.x, 40.0f));
+
+    player.update(0.6f);  // frame 8 wraps to 0
+    CHECK(player.frame_index() == 0);
+    CHECK(player.layer_pose(0, pose));
+    CHECK(near(pose.x, 0.0f));
+}
+
 ISAEC_TEST(animation_clamps_a_timeline_shorter_than_the_animation) {
     data::Anm2 doc = make_document();
     AnimationPlayer player;
