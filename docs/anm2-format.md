@@ -91,7 +91,11 @@ wall-clock seconds to frames with the document's `Info@Fps`, accumulates the
 fractional remainder, and crosses whole frames monotonically. A layer or null
 timeline is sampled by walking its keys and subtracting each `Delay` (minimum 1)
 until the current frame falls inside a key; past the last key the last key is
-held. Root and track transforms compose by addition for position and rotation,
+held. A key marked `Interpolated` is blended toward its successor across **its
+own** `Delay`, so a key with `Delay="8"` and the next at `x=50` reads `x=25`
+four frames in. Crop, size, `Delay` and visibility are never blended, and a
+`Delay="1"` key only ever samples at fraction 0, so it shows no blend. Root and
+track transforms compose by addition for position and rotation,
 per-mille-style multiplication for the percent scales, per-channel
 multiplication for tint, and `visible` is the AND of root, track and the null's
 `Show`. A non-looping animation clamps at `FrameNum` and reports `finished()`; a
@@ -129,8 +133,12 @@ Measured on a user-owned install (2026-11-24), 90 fixed-budget frames under
 
 ## What this does not establish
 
-- **No interpolation.** Keys marked `Interpolated` are held, not blended.
-  Shipped documents contain interpolation weights; the player ignores them.
+- **Interpolation semantics are oracle-derived, not captured.** The blend rule
+  (current key toward the next across the current key's `Delay`) agrees across
+  Wofsauge's ANM2 documentation, HHHFFei's `IsaacAnimation2Gif` notes and
+  `anm2ed`, and the player implements it; no runtime capture of `isaac-ng.exe`
+  confirms the shipped blend. Easing strings (`EaseIn`/`EaseOut`/`EaseInOut`)
+  are an editor-era extension and are treated as non-interpolated.
 - **FPS conversion is not runtime-verified.** The monotonic frame crossing and
   per-key `Delay` sampling were compared against decompiled game code, but the
   exact seconds-to-frames conversion, and therefore the wall-clock speed, is not

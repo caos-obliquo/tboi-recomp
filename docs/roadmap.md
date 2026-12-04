@@ -64,8 +64,10 @@ draw:
 - ~~**ANM2 animation loader**~~ — parser landed ([anm2-format.md](anm2-format.md),
   #124): 4104 of 4104 documents in three archives. Playback and a windowed
   runner landed in #128: `AnimationPlayer` advances root/layer/null timelines,
-  composes poses, and `isaec_window anm2` draws real document layers. Remaining:
-  interpolation, and runtime proof of the FPS conversion.
+  composes poses, and `isaec_window anm2` draws real document layers.
+  Interpolation of `Interpolated` keys landed in #135 (current key toward the
+  next across its own `Delay`, oracle-agreed, easing strings unsupported).
+  Remaining: runtime proof of the FPS conversion.
 - **GPU/SDL renderer proper (#5)** — replace white-box with real textures;
   vsync gate per #66.
 - **ARCH000 container & decode paths** — partially addressed (#52 open: the

@@ -15,6 +15,16 @@ u8 multiply_tint(u8 a, u8 b) {
     return static_cast<u8>((static_cast<unsigned>(a) * b + 127u) / 255u);
 }
 
+float lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+u8 lerp_tint(u8 a, u8 b, float t) {
+    return static_cast<u8>(std::lround(static_cast<float>(a) + (static_cast<float>(b) - a) * t));
+}
+
+i8 lerp_offset(i8 a, i8 b, float t) {
+    return static_cast<i8>(std::lround(static_cast<float>(a) + (static_cast<float>(b) - a) * t));
+}
+
 }  // namespace
 
 void AnimationPlayer::set_document(const data::Anm2* document) {
@@ -148,21 +158,53 @@ void AnimationPlayer::take_triggers(std::vector<int>& out) {
     pending_triggers_.clear();
 }
 
-const data::Anm2Frame* AnimationPlayer::track_frame(
-    const std::vector<data::Anm2Frame>& frames, int frame) const {
-    if (frames.empty()) return nullptr;
-    int remaining = std::max(0, frame);
-    for (const data::Anm2Frame& key : frames) {
-        const int delay = key.delay > 0 ? key.delay : 1;
-        if (remaining < delay) return &key;
+data::Anm2Frame AnimationPlayer::track_frame(const std::vector<data::Anm2Frame>& frames) const {
+    data::Anm2Frame out;
+    if (frames.empty()) return out;
+    int remaining = std::max(0, frame_);
+    usize index = 0;
+    for (; index < frames.size(); ++index) {
+        const int delay = frames[index].delay > 0 ? frames[index].delay : 1;
+        if (remaining < delay) break;
         remaining -= delay;
     }
-    return &frames.back();
+    if (index >= frames.size()) {
+        out = frames.back();
+        return out;
+    }
+
+    out = frames[index];
+    const data::Anm2Frame& next = index + 1 < frames.size() ? frames[index + 1] : out;
+    if (!out.interpolated || index + 1 >= frames.size()) return out;
+
+    // The blend runs from this key toward the next across this key's Delay,
+    // which is the rule the ANM2 oracles agree on. A one-frame Delay therefore
+    // never shows a blend: its only sample is at fraction 0.
+    const int delay = out.delay > 0 ? out.delay : 1;
+    float progress =
+        static_cast<float>((static_cast<double>(remaining) + fractional_frames_) / delay);
+    progress = std::clamp(progress, 0.0f, 1.0f);
+
+    out.x = lerp(out.x, next.x, progress);
+    out.y = lerp(out.y, next.y, progress);
+    out.pivot_x = lerp(out.pivot_x, next.pivot_x, progress);
+    out.pivot_y = lerp(out.pivot_y, next.pivot_y, progress);
+    out.scale_x = lerp(out.scale_x, next.scale_x, progress);
+    out.scale_y = lerp(out.scale_y, next.scale_y, progress);
+    out.rotation = lerp(out.rotation, next.rotation, progress);
+    out.red = lerp_tint(out.red, next.red, progress);
+    out.green = lerp_tint(out.green, next.green, progress);
+    out.blue = lerp_tint(out.blue, next.blue, progress);
+    out.alpha = lerp_tint(out.alpha, next.alpha, progress);
+    out.red_offset = lerp_offset(out.red_offset, next.red_offset, progress);
+    out.green_offset = lerp_offset(out.green_offset, next.green_offset, progress);
+    out.blue_offset = lerp_offset(out.blue_offset, next.blue_offset, progress);
+    return out;
 }
 
-const data::Anm2Frame* AnimationPlayer::root_frame() const {
-    if (animation_ == nullptr) return nullptr;
-    return track_frame(animation_->root_frames, frame_);
+data::Anm2Frame AnimationPlayer::root_frame() const {
+    if (animation_ == nullptr) return {};
+    return track_frame(animation_->root_frames);
 }
 
 void AnimationPlayer::compose_pose(const data::Anm2Frame& root, const data::Anm2Frame& pose,
@@ -185,20 +227,19 @@ bool AnimationPlayer::layer_pose(usize layer_index, LayerPose& out) const {
     if (document_ == nullptr || animation_ == nullptr || layer_index >= document_->layers.size()) {
         return false;
     }
-    const data::Anm2Frame* root = root_frame();
-    if (root == nullptr) return false;
+    const data::Anm2Frame root = root_frame();
 
     const data::Anm2Layer& layer = document_->layers[layer_index];
     for (const data::Anm2LayerAnimation& track : animation_->layer_animations) {
         if (track.layer_id != layer.id) continue;
-        const data::Anm2Frame* pose = track_frame(track.frames, frame_);
-        if (pose == nullptr) return false;
+        if (track.frames.empty()) return false;
+        const data::Anm2Frame pose = track_frame(track.frames);
         out.layer_id = layer.id;
-        out.crop_x = pose->crop_x;
-        out.crop_y = pose->crop_y;
-        out.crop_w = pose->width;
-        out.crop_h = pose->height;
-        compose_pose(*root, *pose, track.visible, out);
+        out.crop_x = pose.crop_x;
+        out.crop_y = pose.crop_y;
+        out.crop_w = pose.width;
+        out.crop_h = pose.height;
+        compose_pose(root, pose, track.visible, out);
         return true;
     }
     return false;
@@ -208,25 +249,24 @@ bool AnimationPlayer::null_pose(usize null_index, NullPose& out) const {
     if (document_ == nullptr || animation_ == nullptr || null_index >= document_->nulls.size()) {
         return false;
     }
-    const data::Anm2Frame* root = root_frame();
-    if (root == nullptr) return false;
+    const data::Anm2Frame root = root_frame();
 
     const data::Anm2Null& null = document_->nulls[null_index];
     for (const data::Anm2NullAnimation& track : animation_->null_animations) {
         if (track.null_id != null.id) continue;
-        const data::Anm2Frame* pose = track_frame(track.frames, frame_);
-        if (pose == nullptr) return false;
+        if (track.frames.empty()) return false;
+        const data::Anm2Frame pose = track_frame(track.frames);
         out.null_id = null.id;
-        out.visible = null.show && root->visible && pose->visible;
-        out.x = root->x + pose->x;
-        out.y = root->y + pose->y;
-        out.scale_x = root->scale_x * pose->scale_x / 100.0f;
-        out.scale_y = root->scale_y * pose->scale_y / 100.0f;
-        out.rotation = root->rotation + pose->rotation;
-        out.red = multiply_tint(root->red, pose->red);
-        out.green = multiply_tint(root->green, pose->green);
-        out.blue = multiply_tint(root->blue, pose->blue);
-        out.alpha = multiply_tint(root->alpha, pose->alpha);
+        out.visible = null.show && root.visible && pose.visible;
+        out.x = root.x + pose.x;
+        out.y = root.y + pose.y;
+        out.scale_x = root.scale_x * pose.scale_x / 100.0f;
+        out.scale_y = root.scale_y * pose.scale_y / 100.0f;
+        out.rotation = root.rotation + pose.rotation;
+        out.red = multiply_tint(root.red, pose.red);
+        out.green = multiply_tint(root.green, pose.green);
+        out.blue = multiply_tint(root.blue, pose.blue);
+        out.alpha = multiply_tint(root.alpha, pose.alpha);
         return true;
     }
     return false;
