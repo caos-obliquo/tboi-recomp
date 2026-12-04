@@ -17,7 +17,7 @@ namespace {
 
 bool near(f32 a, f32 b) { return std::fabs(a - b) < 0.01f; }
 
-// Idle: fps 10, FrameNum 5. Root holds frame 0 for two ticks, frame 1 for
+// Idle: FrameNum 5. Root holds frame 0 for two ticks, frame 1 for
 // three. Layer 0 has one frame that should clamp for the whole animation.
 data::Anm2 make_document() {
     data::Anm2 doc;
@@ -70,20 +70,20 @@ void add_trigger(data::Anm2& doc, int event_id, int at_frame) {
 
 }  // namespace
 
-ISAEC_TEST(animation_advances_on_delays_at_the_document_fps) {
+ISAEC_TEST(animation_advances_one_frame_per_update_tick) {
     data::Anm2 doc = make_document();
     AnimationPlayer player;
     player.set_document(&doc);
     CHECK(player.play("Idle"));
 
-    player.update(0.1f);  // one frame at 10 fps
+    player.update_ticks(1);  // one update tick advances one animation frame
     CHECK(player.frame_index() == 1);
-    player.update(0.2f);
+    player.update_ticks(2);
     CHECK(player.frame_index() == 3);
-    player.update(0.1f);
+    player.update_ticks(1);
     CHECK(player.frame_index() == 4);
     CHECK(!player.finished());
-    player.update(0.1f);
+    player.update_ticks(1);
     CHECK(player.frame_index() == 5);
     CHECK(player.finished());
 }
@@ -95,10 +95,10 @@ ISAEC_TEST(animation_loop_wraps_and_does_not_finish) {
     player.set_document(&doc);
     CHECK(player.play("Idle"));
 
-    player.update(0.5f);  // exactly one duration: back to frame 0
+    player.update_ticks(5);  // exactly one duration: back to frame 0
     CHECK(!player.finished());
     CHECK(player.frame_index() == 0);
-    player.update(0.1f);  // one frame past the wrap
+    player.update_ticks(1);  // one frame past the wrap
     CHECK(player.frame_index() == 1);
 }
 
@@ -123,8 +123,8 @@ ISAEC_TEST(animation_delay_accumulation_is_required_for_timeline_sampling) {
     no_accumulation_player.set_document(&no_accumulation);
     CHECK(delayed_player.play("Idle"));
     CHECK(no_accumulation_player.play("Idle"));
-    delayed_player.update(0.1f);  // timeline position 1
-    no_accumulation_player.update(0.1f);
+    delayed_player.update_ticks(1);  // timeline position 1
+    no_accumulation_player.update_ticks(1);
 
     LayerPose delayed_pose;
     LayerPose no_accumulation_pose;
@@ -150,10 +150,10 @@ ISAEC_TEST(animation_null_timeline_honors_delay_and_composition) {
     CHECK(near(pose.x, 7.0f));
     CHECK(pose.visible);
 
-    player.update(0.2f);  // frame 2: first null key's two-tick Delay elapsed
+    player.update_ticks(2);  // frame 2: first null key's two-tick Delay elapsed
     CHECK(player.null_pose(0, pose));
     CHECK(near(pose.x, 13.0f));
-    player.update(0.1f);
+    player.update_ticks(1);
     CHECK(player.null_pose(0, pose));
     CHECK(near(pose.x, 13.0f));
     CHECK(near(pose.rotation, 10.0f));
@@ -202,7 +202,7 @@ ISAEC_TEST(animation_blends_interpolated_keys_across_their_own_delay) {
     CHECK(player.layer_pose(0, pose));
     CHECK(near(pose.x, 0.0f));  // fraction 0
 
-    player.update(0.4f);  // frame 4 of key 0's 8-tick Delay: halfway
+    player.update_ticks(4);  // frame 4 of key 0's 8-tick Delay: halfway
     CHECK(player.frame_index() == 4);
     CHECK(player.layer_pose(0, pose));
     CHECK(near(pose.x, 50.0f));
@@ -211,11 +211,11 @@ ISAEC_TEST(animation_blends_interpolated_keys_across_their_own_delay) {
     CHECK(near(pose.crop_x, 0.0f));
     CHECK(near(pose.crop_w, 16.0f));
 
-    player.update(0.3f);  // frame 7: 7/8 of the way
+    player.update_ticks(3);  // frame 7: 7/8 of the way
     CHECK(player.layer_pose(0, pose));
     CHECK(near(pose.x, 87.5f));
 
-    player.update(0.1f);  // frame 8: the next key
+    player.update_ticks(1);  // frame 8: the next key
     CHECK(player.layer_pose(0, pose));
     CHECK(near(pose.x, 100.0f));
     CHECK(near(pose.crop_x, 32.0f));
@@ -237,7 +237,7 @@ ISAEC_TEST(animation_holds_keys_not_marked_interpolated) {
     AnimationPlayer player;
     player.set_document(&doc);
     CHECK(player.play("Idle"));
-    player.update(0.4f);
+    player.update_ticks(4);
 
     LayerPose pose;
     CHECK(player.layer_pose(0, pose));
@@ -262,11 +262,11 @@ ISAEC_TEST(animation_interpolation_restarts_after_a_loop) {
     CHECK(player.play("Idle"));
 
     LayerPose pose;
-    player.update(0.2f);  // frame 2: half of key 0
+    player.update_ticks(2);  // frame 2: half of key 0
     CHECK(player.layer_pose(0, pose));
     CHECK(near(pose.x, 40.0f));
 
-    player.update(0.6f);  // frame 8 wraps to 0
+    player.update_ticks(6);  // frame 8 wraps to 0
     CHECK(player.frame_index() == 0);
     CHECK(player.layer_pose(0, pose));
     CHECK(near(pose.x, 0.0f));
@@ -277,7 +277,7 @@ ISAEC_TEST(animation_clamps_a_timeline_shorter_than_the_animation) {
     AnimationPlayer player;
     player.set_document(&doc);
     CHECK(player.play("Idle"));
-    player.update(0.4f);  // frame 4, layer timeline still has one frame
+    player.update_ticks(4);  // frame 4, layer timeline still has one frame
     CHECK(player.frame_index() == 4);
 
     LayerPose pose;
@@ -340,23 +340,23 @@ ISAEC_TEST(animation_triggers_fire_once_in_frame_order) {
     CHECK(player.play("Idle"));
 
     std::vector<int> fired;
-    player.update(0.0f);
+    player.update_ticks(0);
     player.take_triggers(fired);
     CHECK(fired == std::vector<int>({4}));
 
     fired.clear();
-    player.update(0.2f);  // frames 1 and 2
+    player.update_ticks(2);  // frames 1 and 2
     player.take_triggers(fired);
     CHECK(fired == std::vector<int>({5, 6}));
 
     fired.clear();
-    player.update(0.1f);  // frame 3
+    player.update_ticks(1);  // frame 3
     player.take_triggers(fired);
     CHECK(fired == std::vector<int>({7}));
 
     fired.clear();
-    player.update(0.1f);  // frame 4, no further triggers
-    player.update(0.1f);  // frame 5, animation ends
+    player.update_ticks(1);  // frame 4, no further triggers
+    player.update_ticks(1);  // frame 5, animation ends
     player.take_triggers(fired);
     CHECK(fired.empty());
 }
@@ -372,27 +372,27 @@ ISAEC_TEST(animation_triggers_rearm_on_loop_but_not_within_a_frame) {
     CHECK(player.play("Idle"));
 
     std::vector<int> fired;
-    player.update(0.0f);
+    player.update_ticks(0);
     player.take_triggers(fired);
     CHECK(fired == std::vector<int>({1}));
 
     fired.clear();
-    player.update(0.0f);  // still frame 0: no second delivery
+    player.update_ticks(0);  // still frame 0: no second delivery
     player.take_triggers(fired);
     CHECK(fired.empty());
 
     fired.clear();
-    player.update(0.2f);  // frames 1, 2
+    player.update_ticks(2);  // frames 1, 2
     player.take_triggers(fired);
     CHECK(fired == std::vector<int>({2}));
 
     fired.clear();
-    player.update(0.3f);  // frames 3, 4, wrap to 0
+    player.update_ticks(3);  // frames 3, 4, wrap to 0
     player.take_triggers(fired);
     CHECK(fired == std::vector<int>({1}));
 
     fired.clear();
-    player.update(10.0f);  // multiple complete loops are not dropped after a long pause
+    player.update_ticks(100);  // multiple complete loops are not dropped after a long pause
     player.take_triggers(fired);
     std::vector<int> expected;
     for (int loop = 0; loop < 20; ++loop) {
@@ -423,7 +423,7 @@ ISAEC_TEST(animation_reset_restarts_without_pending_triggers) {
     AnimationPlayer player;
     player.set_document(&doc);
     CHECK(player.play("Idle"));
-    player.update(0.0f);
+    player.update_ticks(0);
 
     player.reset();
     std::vector<int> fired;
@@ -432,7 +432,7 @@ ISAEC_TEST(animation_reset_restarts_without_pending_triggers) {
     CHECK(player.frame_index() == 0);
     CHECK(!player.finished());
 
-    player.update(0.0f);
+    player.update_ticks(0);
     player.take_triggers(fired);
     CHECK(fired == std::vector<int>({1}));
 }

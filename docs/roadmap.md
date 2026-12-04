@@ -67,7 +67,8 @@ draw:
   composes poses, and `isaec_window anm2` draws real document layers.
   Interpolation of `Interpolated` keys landed in #135 (current key toward the
   next across its own `Delay`, oracle-agreed, easing strings unsupported).
-  Remaining: runtime proof of the FPS conversion.
+  Remaining: runtime capture of the update tick rate (#138); static analysis
+  proves `Info@Fps` is ignored and frames advance per update tick.
 - **GPU/SDL renderer proper (#5)** — replace white-box with real textures;
   vsync gate per #66.
 - **ARCH000 container & decode paths** — partially addressed (#52 open: the

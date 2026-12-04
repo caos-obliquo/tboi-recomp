@@ -20,6 +20,7 @@ a binary **you** already own, from a path **you** pass in.
 | `probe_property_names.py` | Recovers the name and upvalue of every Lua closure registration, by scanning forward from each `lua_pushcclosure` call site. | yes |
 | `probe_body_signatures.py` | Counts the Lua entry points and patched-Lua pseudo-indices each closure body touches. | yes |
 | `probe_mode2_chunks.py` | Walks `ARCH000` mode 0x02 chunk headers on a packed archive, inflates DEFLATE chunks, copies `0x400` chunks verbatim, and prints the decoded / PNG-valid / unresolved split. | yes |
+| `probe_anm2_fps.py` | Proves whether the shipped ANM2 parser reads `Info@Fps` and which arithmetic advances the frame cursor. Byte-pattern based, with string and xref controls. | yes |
 | `probe_class_attribution.py` | Attributes every closure registration to the game class that owns it, classifies it (method / property / metamethod) and writes `bindings/code-derived-surface.json`. | yes |
 | `negctl-baseline.py` | Negative control for the test suite. Proves a green baseline can go red. | no |
 
@@ -645,6 +646,30 @@ shipped binary and is refreshed by hand with `tools/probe_field_layout.py`;
 CI cannot repeat that step. The offsets and types in the JSON were recovered
 from the binary (see §22), but the *values* of the fields are the port's own
 bytes: nothing fills them but the game.
+
+## `probe_anm2_fps.py`
+
+```
+python3 tools/probe_anm2_fps.py /path/to/isaac-ng.exe
+```
+
+Answers whether the shipped game uses the ANM2 `Info@Fps` attribute, and what
+arithmetic advances the animation frame cursor. The probe is byte-pattern
+driven: it locates `addss xmm,[reg+0x104]` and the literal `1.0f` stores, not a
+hard-coded address, then checks that the enclosing code compares the result
+against `FrameNum` (`+0x30`) and branches on `Loop` (`+0x34`).
+
+**What it establishes:** whether an `Info` element or `Fps` attribute name
+exists in the ANM2 parser's string cluster, whether the frame advance is
+`current + literal` or `current + seconds*fps`, and the exact addresses of the
+advance site and its constants. Positive controls: five ANM2 attribute names
+must each resolve to at least one `.text` reference. Negative control: an
+address that cannot be materialised must yield zero references.
+
+**What it does NOT establish:** how many update ticks the game performs per
+wall-clock second. That needs a user-supplied `Sprite:GetFrame()` trace; see
+issue [#138](https://github.com/caos-obliquo/tboi-recomp/issues/138). The probe
+takes no game bytes into the repository and never executes the binary.
 
 ## Conventions for reporting findings
 

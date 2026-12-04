@@ -7,10 +7,6 @@
 namespace isaec::engine {
 namespace {
 
-int frames_per_second(const data::Anm2* document) {
-    return document != nullptr && document->fps > 0 ? document->fps : 30;
-}
-
 u8 multiply_tint(u8 a, u8 b) {
     return static_cast<u8>((static_cast<unsigned>(a) * b + 127u) / 255u);
 }
@@ -49,7 +45,7 @@ bool AnimationPlayer::play_default() {
 }
 
 void AnimationPlayer::reset() {
-    fractional_frames_ = 0.0;
+    fractional_ticks_ = 0.0;
     total_frames_ = 0;
     frame_ = 0;
     finished_ = false;
@@ -74,32 +70,18 @@ usize AnimationPlayer::layer_count() const {
     return document_ == nullptr ? 0 : document_->layers.size();
 }
 
-void AnimationPlayer::update(f32 seconds) {
+void AnimationPlayer::update_ticks(u64 ticks) {
     if (animation_ == nullptr) return;
     if (!started_) {
         started_ = true;
         emit_triggers_at(0);
     }
-    if (finished_ || !std::isfinite(seconds) || seconds <= 0.0f) return;
-
-    const double advanced = static_cast<double>(seconds) * frames_per_second(document_);
-    const double available = advanced + fractional_frames_;
-    if (!std::isfinite(available) || available <= 0.0) return;
-    const double rounded = std::floor(available + 1e-7);
-    if (rounded < 1.0) {
-        fractional_frames_ = available;
-        return;
-    }
-
-    const u64 remaining_ticks = std::numeric_limits<u64>::max() - total_frames_;
-    const double remaining_limit = static_cast<double>(remaining_ticks);
-    const bool saturating = rounded >= remaining_limit;
-    const u64 ticks = saturating ? remaining_ticks : static_cast<u64>(rounded);
-    fractional_frames_ = saturating ? 0.0 : available - static_cast<double>(ticks);
-    if (ticks == 0) return;
+    if (finished_ || ticks == 0) return;
 
     const u64 old_total = total_frames_;
-    const u64 new_total = old_total + ticks;
+    const u64 step = std::min(ticks, std::numeric_limits<u64>::max() - old_total);
+    if (step == 0) return;
+    const u64 new_total = old_total + step;
     const u64 duration = static_cast<u64>(std::max(1, animation_->frame_num));
 
     if (animation_->loop) {
@@ -116,6 +98,34 @@ void AnimationPlayer::update(f32 seconds) {
     total_frames_ = std::min(new_total, duration);
     frame_ = static_cast<int>(total_frames_);
     finished_ = total_frames_ >= duration;
+}
+
+void AnimationPlayer::update(f32 seconds) {
+    if (animation_ == nullptr) return;
+    if (!std::isfinite(seconds) || seconds <= 0.0f) {
+        update_ticks(0);
+        return;
+    }
+
+    const double available =
+        static_cast<double>(seconds) * kGameTicksPerSecond + fractional_ticks_;
+    if (!std::isfinite(available) || available <= 0.0) {
+        update_ticks(0);
+        return;
+    }
+    const double rounded = std::floor(available + 1e-7);
+    if (rounded < 1.0) {
+        fractional_ticks_ = available;
+        update_ticks(0);
+        return;
+    }
+
+    const u64 remaining_ticks = std::numeric_limits<u64>::max() - total_frames_;
+    const double remaining_limit = static_cast<double>(remaining_ticks);
+    const bool saturating = rounded >= remaining_limit;
+    const u64 ticks = saturating ? remaining_ticks : static_cast<u64>(rounded);
+    fractional_ticks_ = saturating ? 0.0 : available - static_cast<double>(ticks);
+    update_ticks(ticks);
 }
 
 void AnimationPlayer::emit_triggers_at(int frame) {
@@ -182,7 +192,7 @@ data::Anm2Frame AnimationPlayer::track_frame(const std::vector<data::Anm2Frame>&
     // never shows a blend: its only sample is at fraction 0.
     const int delay = out.delay > 0 ? out.delay : 1;
     float progress =
-        static_cast<float>((static_cast<double>(remaining) + fractional_frames_) / delay);
+        static_cast<float>((static_cast<double>(remaining) + fractional_ticks_) / delay);
     progress = std::clamp(progress, 0.0f, 1.0f);
 
     out.x = lerp(out.x, next.x, progress);
