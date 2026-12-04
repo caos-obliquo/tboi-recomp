@@ -1022,6 +1022,74 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-04
+
+### Merged: [#140](https://github.com/caos-obliquo/tboi-recomp/pull/140) — fix(engine): advance ANM2 playback one frame per update tick
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-04  **Files:** 11 changed, +563/-103.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes part of #138.
+
+The engine converted wall-clock seconds with the document's `Info@Fps`. The shipped game does not: `tools/probe_anm2_fps.py` proves the parser has no `Info` element and no `Fps` attribute name, and the only frame advance is `current + [controller+0x104]` in `Animation::Update` with the field initialised to literal `1.0f`.
+
+This PR:
+
+- adds the named probe with five ANM2 string/xref positive controls and an unreferencable-address negative control;
+- adds `AnimationPlayer::update_ticks(n)` as the game rule;
+- keeps `update(seconds)` as a convenience converting at the assumed 60 Hz;
+- records the measurement in `docs/binding-surface-findings.md` §27 and `docs/HANDOFF.md` §38.
+
+Not claimed: update ticks per wall-clock second. #138 stays open for the user-supplied `Sprite:GetFrame()` runtime trace.
+
+Verification: 173 cases 0 failed; probe exit 0; `isaec_window anm2` 90 frames/draws/presented, animation frame 1, 1.507 s.
+
+</details>
+
+#### Closes
+
+- [` `] [#138](https://github.com/caos-obliquo/tboi-recomp/issues/138) Prove the ANM2 seconds-to-frames conversion at runtime (named probe: probe_anm2_fps) (open)
+
+#### Commits
+
+- `d32a19c8` fix(engine): advance ANM2 playback one frame per update tick [#138]
+  The shipped binary has no ANM2 Info/Fps attribute name. The only frame
+  advance is current + a literal 1.0 per Animation::Update call, proven by
+  tools/probe_anm2_fps.py with string/xref positive controls and an
+  unreferencable-address negative control. AnimationPlayer now exposes
+  update_ticks(n); update(seconds) converts at an assumed 60 Hz.
+  The tick rate itself is not captured at runtime, so #138 remains open for a
+  Sprite:GetFrame() trace. The 90-frame runner reports animation frame 1.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 26 | 20 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 48 | 8 |
+| `docs/anm2-format.md` | 23 | 15 |
+| `docs/binding-surface-findings.md` | 79 | 0 |
+| `docs/roadmap.md` | 2 | 1 |
+| `include/isaec/engine/animation.hpp` | 15 | 2 |
+| `src/engine/animation.cpp` | 35 | 25 |
+| `tests/test_anm2_player.cpp` | 31 | 31 |
+| `tools/README.md` | 25 | 0 |
+| `tools/probe_anm2_fps.py` | 278 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/binding-surface-findings.md`
+- `docs/roadmap.md`
+- `tools/README.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
