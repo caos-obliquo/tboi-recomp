@@ -1022,6 +1022,107 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-04
+
+### Merged: [#141](https://github.com/caos-obliquo/tboi-recomp/pull/141) — feat(engine): composite ANM2 layers into an engine framebuffer
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-04  **Files:** 16 changed, +728/-41.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #139.
+
+## What changed
+
+`isaec_window anm2` used to submit every layer directly to SDL, so layer
+composition was the backend's source-over and untestable. This adds
+`isaec::engine::Framebuffer`, an RGBA8 top-left-origin target with:
+
+- source-over with per-call RGB tint and clamped alpha;
+- nearest-neighbour scaling (clamped to 64), zero/non-finite transforms dropped;
+- pivot at destination `(x, y)`, pivot coordinates relative to `src`;
+- clockwise rotation in degrees;
+- source-rect and target-edge clipping, no out-of-bounds writes;
+- deterministic submission order.
+
+`Renderer` gains `update_texture`, implemented by `SdlRenderer` (SDL_UpdateTexture)
+and `NullRenderer` (validated no-op). The ANM2 runner clears, composites,
+uploads once, submits one full-viewport quad, and presents. It reports
+`framebuffer <w>x<h>` and `composited <n>`.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> 185 cases, 0 failed (173 baseline + 12).
+- `xvfb-run ... build/isaec_window anm2 <repentance.a> 20 7205 - 90 1280 720 <afterbirthp.a>`
+  -> frames 90, composited 90, draws 90, presented 90, triggers 0, textures 0 live.
+- `git diff --check` clean.
+
+## Not established
+
+Pixel parity with the game. Bilinear filtering, palettes, shaders and GPU
+rounding are unmodelled (#139). The animation frame index varies with wall-clock
+`dt`; the run above reports frame 7 at 1.606 s, not a fixed golden value.
+
+</details>
+
+#### Closes
+
+- [`x`] [#139](https://github.com/caos-obliquo/tboi-recomp/issues/139) Composite ANM2 playback into an engine framebuffer with a defined blend (closed)
+
+#### Commits
+
+- `e75be65e` feat(engine): composite ANM2 layers into an engine framebuffer [#139]…
+  …(https://github.com/caos-obliquo/tboi-recomp/issues/139)
+  The ANM2 runner submitted every layer straight to SDL, so the final frame was
+  whatever the backend's source-over produced and no test could assert a pixel.
+  `engine::Framebuffer` now owns the blend: RGBA8, top-left origin, source-over,
+  multiplicative tint, clamped alpha, nearest scale, pivot at the destination
+  point, clockwise rotation, and clipping at the source and target edges.
+  `Renderer` gains `update_texture` so the composed frame is uploaded once per
+  presentation without recreating the handle. Both backends implement it, which
+  keeps the Android build on the same source. The runner clears, composites,
+  uploads, and presents one full-viewport quad; it reports `framebuffer <w>x<h>`
+  and `composited <n>` while `draws` now counts the presentation quad.
+  Tests cover clear/order/tint/alpha/transparent calls, nearest scale, pivot,
+  90-degree clockwise rotation, all-edge clipping, source rects, and corrupt
+  transforms. Suite 185 cases, 0 failed. The 90-frame evidence still reports
+  90 frames/draws/presented and 0 triggers; its animation frame moved from 1 to 7
+  because the index derives from wall-clock dt and the extra upload lengthened the
+  run, not because the tick rule changed.
+  Bilinear filtering, palettes, shaders and GPU rounding remain unmodelled, so
+  this is a defined compositor, not pixel parity with the game.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `HANDOFF.md` | 32 | 30 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 54 | 0 |
+| `docs/anm2-format.md` | 6 | 2 |
+| `docs/roadmap.md` | 4 | 1 |
+| `include/isaec/engine/framebuffer.hpp` | 72 | 0 |
+| `include/isaec/engine/renderer.hpp` | 8 | 0 |
+| `include/isaec/platform/null_renderer.hpp` | 2 | 0 |
+| `include/isaec/platform/sdl_renderer.hpp` | 2 | 0 |
+| `src/engine/framebuffer.cpp` | 189 | 0 |
+| `src/platform/null_renderer.cpp` | 14 | 0 |
+| `src/platform/sdl_main.cpp` | 34 | 7 |
+| `src/platform/sdl_renderer.cpp` | 16 | 0 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_framebuffer.cpp` | 292 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/roadmap.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
