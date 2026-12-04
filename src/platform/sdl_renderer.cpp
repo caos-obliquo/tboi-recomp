@@ -29,6 +29,21 @@ f32 clamp_alpha(f32 value) noexcept {
     return std::min(value, 1.0f);
 }
 
+// The three engine blend modes are chosen to have exact SDL2 counterparts, so
+// the windowed backend and engine::Framebuffer agree instead of each inventing
+// an interpretation. See the table in engine/renderer.hpp.
+SDL_BlendMode to_sdl_blend(engine::BlendMode blend) noexcept {
+    switch (blend) {
+        case engine::BlendMode::additive:
+            return SDL_BLENDMODE_ADD;
+        case engine::BlendMode::multiply:
+            return SDL_BLENDMODE_MOD;
+        case engine::BlendMode::alpha:
+        default:
+            return SDL_BLENDMODE_BLEND;
+    }
+}
+
 }  // namespace
 
 SdlRenderer::SdlRenderer(std::string title, i32 width, i32 height)
@@ -239,6 +254,9 @@ void SdlRenderer::submit(const engine::DrawCall& call) {
 
     SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(clamp_alpha(call.alpha) * 255.0f));
     SDL_SetTextureColorMod(texture, call.red, call.green, call.blue);
+    // Set per submit, not once at upload: one texture can be drawn additively
+    // and then normally inside a frame, and a leftover mode would leak.
+    SDL_SetTextureBlendMode(texture, to_sdl_blend(call.blend));
 
     const int copied =
         call.rotation == 0.0f
@@ -251,6 +269,15 @@ void SdlRenderer::submit(const engine::DrawCall& call) {
     if (copied != 0) return;
 
     ++draw_calls_;
+}
+
+bool SdlRenderer::read_pixels(std::vector<u8>& out) const {
+    SDL_Renderer* device = static_cast<SDL_Renderer*>(device_);
+    if (device == nullptr || width_ <= 0 || height_ <= 0) return false;
+
+    out.resize(static_cast<usize>(width_) * static_cast<usize>(height_) * 4u);
+    return SDL_RenderReadPixels(device, nullptr, SDL_PIXELFORMAT_ABGR8888, out.data(),
+                                width_ * 4) == 0;
 }
 
 void SdlRenderer::present() {

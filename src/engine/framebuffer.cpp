@@ -91,8 +91,10 @@ void Framebuffer::composite(const RgbaView& source, const DrawCall& call) noexce
     }
 
     f32 alpha = call.alpha;
-    if (!(alpha > 0.0f)) return;
-    alpha = std::min(alpha, 1.0f);
+    if (call.blend != BlendMode::multiply) {
+        if (!(alpha > 0.0f)) return;
+        alpha = std::min(alpha, 1.0f);
+    }
 
     const double radians = static_cast<double>(call.rotation) * (PI / 180.0);
     const double cosine = std::cos(radians);
@@ -159,20 +161,44 @@ void Framebuffer::composite(const RgbaView& source, const DrawCall& call) noexce
                                  static_cast<usize>(ix)) * 4u;
 
             const double source_alpha = static_cast<double>(alpha) * (source_pixel[3] / 255.0);
-            if (!(source_alpha > 0.0)) continue;
 
             u8* destination =
                 pixels_.data() + (static_cast<usize>(py) * static_cast<usize>(width_) +
                                   static_cast<usize>(px)) * 4u;
-            const double destination_alpha = destination[3] / 255.0;
-            const double inverse_source_alpha = 1.0 - source_alpha;
-            const double out_alpha =
-                source_alpha + destination_alpha * inverse_source_alpha;
-            if (!(out_alpha > 0.0)) continue;
 
             const double red = (source_pixel[0] / 255.0) * (call.red / 255.0);
             const double green = (source_pixel[1] / 255.0) * (call.green / 255.0);
             const double blue = (source_pixel[2] / 255.0) * (call.blue / 255.0);
+
+            if (call.blend == BlendMode::multiply) {
+                // Surface multiply, identical to SDL_BLENDMODE_MOD: source alpha
+                // and the call's alpha are intentionally not consulted, and the
+                // destination alpha is left as it was.
+                destination[0] = to_byte(red * (destination[0] / 255.0));
+                destination[1] = to_byte(green * (destination[1] / 255.0));
+                destination[2] = to_byte(blue * (destination[2] / 255.0));
+                continue;
+            }
+
+            if (!(source_alpha > 0.0)) continue;
+
+            const double destination_alpha = destination[3] / 255.0;
+
+            if (call.blend == BlendMode::additive) {
+                // Added light, clamped; alpha accumulates the same way.
+                destination[0] = to_byte(std::min(1.0, red * source_alpha + destination[0] / 255.0));
+                destination[1] =
+                    to_byte(std::min(1.0, green * source_alpha + destination[1] / 255.0));
+                destination[2] =
+                    to_byte(std::min(1.0, blue * source_alpha + destination[2] / 255.0));
+                destination[3] = to_byte(std::min(1.0, source_alpha + destination_alpha));
+                continue;
+            }
+
+            const double inverse_source_alpha = 1.0 - source_alpha;
+            const double out_alpha = source_alpha + destination_alpha * inverse_source_alpha;
+            if (!(out_alpha > 0.0)) continue;
+
             const double dest_weight = destination_alpha * inverse_source_alpha;
 
             destination[0] = to_byte((red * source_alpha + (destination[0] / 255.0) * dest_weight) /
