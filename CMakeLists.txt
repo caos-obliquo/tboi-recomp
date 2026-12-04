@@ -148,6 +148,7 @@ add_library(isaec_core
   src/engine/input.cpp
   src/engine/sandbox.cpp
   src/engine/animation.cpp
+  src/engine/framebuffer.cpp
   src/data/source.cpp
   src/data/collection.cpp
   src/data/codec.cpp

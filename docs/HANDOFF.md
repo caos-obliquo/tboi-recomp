@@ -1396,3 +1396,57 @@ draws and presented remain 90/90/90 over ~1.5 s.
 
 **Not established:** ticks per second, per-entity update ordering, and any
 caller that advances an animation more or less than once per game tick.
+
+## 39. ANM2 layers composite into an engine framebuffer (#139)
+
+Before this, `isaec_window anm2` submitted every layer straight to SDL and the
+final pixels were whatever the backend's blend produced. A test could count
+submissions but could not assert the frame.
+
+`engine::Framebuffer` (`include/isaec/engine/framebuffer.hpp`,
+`src/engine/framebuffer.cpp`) is a top-left-origin RGBA8 software target with:
+
+- `resize`/`clear` and a borrowed `RgbaView` source;
+- source-over with per-call multiplicative RGB tint and clamped alpha;
+- nearest-neighbour sampling, integer scale clamped to 64, zero or non-finite
+  transforms drawing nothing;
+- pivot at destination `(x, y)` and pivot coordinates relative to the `src`
+  rect, matching `DrawCall`'s contract;
+- clockwise rotation in degrees, verified at 90 degrees;
+- clipping against the source rect and every target edge, no out-of-bounds
+  writes; later calls cover earlier ones.
+
+`Renderer` gained `update_texture(handle, w, h, rgba, byte_count)`: it replaces
+pixels in place and keeps the handle valid, so animation frames do not churn
+textures. `SdlRenderer` uses `SDL_UpdateTexture`; `NullRenderer` validates the
+handle and size and retains nothing. The method is pure virtual, so both
+backends (and therefore Android, which uses `SdlRenderer`) were updated
+together.
+
+The runner now clears the framebuffer each frame, composites every eligible
+layer against the decoded sheet, calls `update_texture` once, submits one
+full-viewport quad and presents. It reports `framebuffer <w> x <h>` while
+running and `composited <n>` at the end; `draws` now counts the one presentation
+quad, not the layers.
+
+Tests: `tests/test_framebuffer.cpp` adds clear/resize/reset, later-call order,
+tint, alpha, transparent call, nearest scale, pivot placement, 90-degree
+clockwise rotation, all-edge clipping, source-rect selection, and corrupt
+transform rejection. Suite: 185 cases, 0 failed (baseline 173 plus 12).
+
+Evidence command (same archives as §35/§38):
+
+```
+xvfb-run -a -s '-screen 0 1280x720x24' build/isaec_window anm2 \
+  <repentance.a> 20 7205 - 90 1280 720 <afterbirthp.a>
+```
+
+Result: `frames 90`, `composited 90`, `draws 90`, `presented 90`,
+`triggers 0`, `textures 0 live`, elapsed 1.606 s, animation frame 7. The frame
+index comes from wall-clock `dt`, so it moves with elapsed time; §38's
+`animation frame 1` was the same rule at 1.507 s and is not a golden value.
+
+**Not established:** pixel parity with the game's renderer. Bilinear filtering,
+palette application, shaders and GPU-specific rounding are unmodelled; the
+framebuffer defines this engine's output, it does not reproduce Nicalis' output.
+The runtime tick-rate question from §38 is unchanged.

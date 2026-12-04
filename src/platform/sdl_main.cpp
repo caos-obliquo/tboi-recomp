@@ -38,6 +38,7 @@
 #include "isaec/data/archive.hpp"
 #include "isaec/data/image.hpp"
 #include "isaec/engine/animation.hpp"
+#include "isaec/engine/framebuffer.hpp"
 #include "isaec/engine/renderer.hpp"
 #include "isaec/engine/sandbox.hpp"
 #include "isaec/platform/sdl_input.hpp"
@@ -260,9 +261,18 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
         std::fprintf(stderr, "renderer initialize failed\n");
         return 1;
     }
-    const isaec::i32 texture = renderer.create_texture(
-        image->width, image->height, image->rgba.data(), image->rgba.size());
-    if (texture < 0) {
+    // The decoded sheet is the composite source; nothing is uploaded directly
+    // from it. One full-viewport texture is uploaded once per frame, so the
+    // handle stays stable and the backend never sees a layer draw.
+    isaec::engine::Framebuffer framebuffer;
+    if (!framebuffer.resize(width, height)) {
+        std::fprintf(stderr, "framebuffer %dx%d allocation failed\n", width, height);
+        return 1;
+    }
+    framebuffer.clear(0, 0, 0, 255);
+    const isaec::i32 view_texture = renderer.create_texture(
+        width, height, framebuffer.data(), framebuffer.byte_count());
+    if (view_texture < 0) {
         std::fprintf(stderr, "texture upload failed\n");
         renderer.shutdown();
         return 1;
@@ -279,7 +289,7 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
                          document.animations[i].name.empty() ? "(blank)" : "");
         }
         std::fprintf(stderr, "\n");
-        renderer.destroy_texture(texture);
+        renderer.destroy_texture(view_texture);
         renderer.shutdown();
         return 1;
     }
@@ -317,6 +327,7 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
         std::printf("sheet      unresolved; drawing every layer against entry %zu\n", png_entry);
     }
     std::printf("viewport   %d x %d, pivot at centre, zoom 4x\n", width, height);
+    std::printf("framebuffer %d x %d, RGBA8 source-over\n", width, height);
     std::fflush(stdout);
 
     constexpr isaec::f32 kZoom = 4.0f;
@@ -328,6 +339,8 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     auto previous = started;
     isaec::u64 frames = 0;
     isaec::u64 triggers = 0;
+    isaec::u64 composited = 0;
+    const isaec::engine::RgbaView sheet{image->rgba.data(), image->width, image->height};
 
     while (frames < frame_budget && renderer.alive()) {
         const auto frame_started = std::chrono::steady_clock::now();
@@ -339,6 +352,7 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
         player.take_triggers(fired);
         triggers += fired.size();
 
+        framebuffer.clear(0, 0, 0, 255);
         for (isaec::usize i = 0; i < document.layers.size(); ++i) {
             isaec::engine::LayerPose pose;
             if (!player.layer_pose(i, pose) || !pose.visible) continue;
@@ -346,7 +360,6 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
             if (sheet_id >= 0 && document.layers[i].spritesheet_id != sheet_id) continue;
 
             isaec::engine::DrawCall call;
-            call.texture = texture;
             call.src = {static_cast<isaec::i32>(std::lround(pose.crop_x)),
                         static_cast<isaec::i32>(std::lround(pose.crop_y)),
                         static_cast<isaec::i32>(std::lround(pose.crop_w)),
@@ -362,8 +375,21 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
             call.red = pose.red;
             call.green = pose.green;
             call.blue = pose.blue;
-            renderer.submit(call);
+            framebuffer.composite(sheet, call);
+            ++composited;
         }
+
+        if (!renderer.update_texture(view_texture, width, height, framebuffer.data(),
+                                    framebuffer.byte_count())) {
+            std::fprintf(stderr, "framebuffer upload failed\n");
+            break;
+        }
+        isaec::engine::DrawCall present_call;
+        present_call.texture = view_texture;
+        present_call.src = {0, 0, width, height};
+        present_call.x = 0.0f;
+        present_call.y = 0.0f;
+        renderer.submit(present_call);
 
         renderer.present();
         ++frames;
@@ -375,7 +401,7 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 
-    renderer.destroy_texture(texture);
+    renderer.destroy_texture(view_texture);
     renderer.shutdown();
 
     std::printf("frames     %lld\n", static_cast<long long>(frames));
@@ -383,6 +409,7 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     std::printf("animation  frame %d%s\n", player.frame_index(),
                 player.finished() ? " (finished)" : "");
     std::printf("triggers   %lld\n", static_cast<long long>(triggers));
+    std::printf("composited %lld\n", static_cast<long long>(composited));
     std::printf("draws      %lld\n", static_cast<long long>(renderer.draw_calls()));
     std::printf("presented  %lld\n", static_cast<long long>(renderer.presented()));
     std::printf("textures   %lld live\n", static_cast<long long>(renderer.live_textures()));

@@ -60,6 +60,14 @@ public:
     // Upload pixel data into a texture slot. Returns a handle, or a negative
     // value on failure.
     virtual i32 create_texture(i32 width, i32 height, const u8* rgba, usize byte_count) = 0;
+
+    // Replace the pixels of an existing texture, keeping its handle valid so
+    // queued draw calls and callers holding the handle do not change identity.
+    // The size must match the texture the handle was created with. Returns
+    // false for an invalid handle, a size mismatch, or a short buffer.
+    virtual bool update_texture(i32 texture, i32 width, i32 height, const u8* rgba,
+                                usize byte_count) = 0;
+
     virtual void destroy_texture(i32 texture) noexcept = 0;
 
     // Queue a draw. Order of calls is the submission order.
