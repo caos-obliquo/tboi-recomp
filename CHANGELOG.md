@@ -1022,6 +1022,77 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-04
+
+### Merged: [#136](https://github.com/caos-obliquo/tboi-recomp/pull/136) — feat(engine): blend ANM2 keys marked Interpolated [#135]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-04  **Files:** 8 changed, +249/-71.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #135
+
+## What landed
+- `AnimationPlayer` now blends a key marked `Interpolated` toward its successor across the key's own `Delay`: position, pivot, scale, rotation, tint and colour offsets.
+- Crop, size, `Delay` and visibility stay on the current key; a `Delay="1"` key samples only at fraction 0, so it never shows a blend.
+- Non-interpolated keys still hold, and interpolation restarts at 0 after a loop.
+- Easing strings (`EaseIn`/`EaseOut`/`EaseInOut`) are treated as non-interpolated; they are an editor-era extension.
+
+## Evidence
+- 50,217 of 77,727 `<Frame>` elements in the 805 decodable `repentance.a` documents carry `Interpolated="true"`.
+- Rule graded **oracle-agreed** (Wofsauge ANM2 docs, HHHFFei `IsaacAnimation2Gif`, `anm2ed`), not captured: REA resolves every `Interpolated` string reference into parser `FUN_004100a1`, and no named sampler exists.
+- Tests: midpoint 25 at frame 4 of an 8-tick key, 87.5 at frame 7, exact successor value at frame 8, a `false` key holding, crop unblended, loop restart. Suite: 173 cases, 0 failed.
+- `isaec_window anm2` on `repentance.a` entry 20 + `afterbirthp.a` entry 7205 is unchanged: 90 frames/draws/presented, animation frame 4, triggers 0.
+- No game bytes committed.
+
+</details>
+
+#### Closes
+
+- [`x`] [#135](https://github.com/caos-obliquo/tboi-recomp/issues/135) Blend ANM2 keyframes marked Interpolated (closed)
+
+#### Commits
+
+- `c121351f` feat(engine): blend ANM2 keys marked Interpolated [#135](https://gith…
+  …ub.com/caos-obliquo/tboi-recomp/issues/135)
+  AnimationPlayer held every key until its Delay elapsed, so the 50,217 of
+  77,727 shipped <Frame> elements carrying Interpolated="true" (805 decodable
+  repentance.a documents) played as stepped poses.
+  A key marked Interpolated now blends toward the next key across its own
+  Delay: position, pivot, scale, rotation, tint and colour offsets. Crop, size,
+  Delay and visibility stay on the current key; a Delay="1" key samples only at
+  fraction 0, so it shows no blend. The rule is oracle-agreed (Wofsauge's ANM2
+  spec, HHHFFei's IsaacAnimation2Gif notes, anm2ed) rather than captured: REA
+  puts every Interpolated string reference inside the XML parser FUN_004100a1
+  and found no named sampler, and the PDB carries no names. Easing strings are
+  treated as non-interpolated.
+  Tests cover a midpoint, a non-interpolated hold, crop remaining unblended and
+  interpolation restarting after a loop: 173 cases, 0 failed. The 90-frame
+  runner output is unchanged.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 17 | 23 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 27 | 5 |
+| `docs/anm2-format.md` | 11 | 3 |
+| `docs/roadmap.md` | 4 | 2 |
+| `include/isaec/engine/animation.hpp` | 5 | 3 |
+| `src/engine/animation.cpp` | 74 | 34 |
+| `tests/test_anm2_player.cpp` | 110 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/roadmap.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
