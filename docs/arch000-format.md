@@ -412,6 +412,49 @@ hits, as did mode 0x00 bogocrypt1 over the same bytes. They are therefore an
 unresolved third arm. The decoder fails them explicitly instead of returning
 noise, and no claim in this document depends on them.
 
+### 9.7 Address correction for the PRNG chain (measured 2026-12-07)
+
+The VAs quoted in §9.0-§9.2 for the PRNG do **not** resolve to PRNG code in the
+shipped `isaac-ng.exe` (the same SHA256 as §9.0). Re-reading the image this
+session found:
+
+| quoted as | what is actually there |
+|---|---|
+| `0xaa93e0` PRNG | an LZ bit-reader / table routine |
+| `0xa89d70` stored-block XOR | `int3` padding; `0xa89d80` is OpenGL texture code |
+| `0xa89f80` MiniZ wrapper | stub to `0xb3b850` |
+
+The real 64-bit LCG is at **`0xaca460`**, called from `0xaaad8a` and `0xaaae13`.
+Its multiplier bytes `2d f4 51 58` / `2d 7f 95 4c` sit at file offsets
+`0x6c98a1` / `0x6c98a6` -> VAs `0xaca4a1` / `0xaca4a6`. The seed preparation
+and the 256-word generation loop match §9.2's written formulas, with one
+addition: the output word is computed from the **old** state before the state is
+advanced, then 256 dwords are stored.
+
+Two further routines were not in the earlier chain:
+
+- **`0xaca520`** refills a 256-dword table with ISAAC-like shifts
+  (13, 6, 2, 16), state at `[ecx+0x804]` / `[ecx+0x808]`.
+- **`0xaaae30`** walks that table one byte at a time and XORs it into the
+  payload, refilling every 256 dwords through `0xaca520`.
+- Class methods `0xaaad20` (seed 0) and `0xaaadb0` (seed argument) allocate a
+  `0x810`-byte state and call `0xaca460`.
+
+This makes the untested hypothesis for the 2647 unresolved entries: stored
+chunks are XORed with the **table-refilled stream** (`0xaaae30` + `0xaca520`),
+not with raw LCG words. The earlier 1826-candidate brute force in §9.5 varied
+seed formulas but not this refill, so its zero-hit result does not rule it out.
+
+Measured on failing entries this session: `repentance.a` entries 531-535 are
+sequences of `0x400` chunks (flag set on the final chunk only), assemble to
+exactly the declared size, and their payload is random-looking (printable ratio
+~0.38, zero ratio ~0.005). Entry 536 starts with a compressed chunk (`len 232`)
+but its declared size (17,863) exceeds its span (4,639) and inflate fails.
+Entries 531-535 have no name in the shipped manifest. This is compatible with
+"stored chunks are ciphertext whose arm is selected by a field not yet
+identified" and is recorded here rather than acted on: **no XOR is applied by
+the production decoder**, and no claim in this document depends on the third arm.
+
 ## 10. The mode 0x02 stored-record header
 
 Some mode 0x02 entries do not begin with their payload. Those carry a nine-byte
