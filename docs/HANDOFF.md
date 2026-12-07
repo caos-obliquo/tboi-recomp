@@ -1450,3 +1450,42 @@ index comes from wall-clock `dt`, so it moves with elapsed time; §38's
 palette application, shaders and GPU-specific rounding are unmodelled; the
 framebuffer defines this engine's output, it does not reproduce Nicalis' output.
 The runtime tick-rate question from §38 is unchanged.
+
+## 41. The ANM2 runner binds every spritesheet by resource hash (#145)
+
+The runner used to compare the one CLI PNG entry against the document's sheet
+paths by base name, case-sensitively. A shipped player document names
+`characters/costumes/Character_001_Isaac.png` while the archive entry is
+`characters/costumes/character_001_isaac.png`, so the sheet went unresolved; the
+runner then drew ghost layers against the Isaac sheet and produced a garbled
+sprite.
+
+`run_anm2` now resolves each `Anm2Spritesheet` independently:
+
+- candidate paths are the path as written, the document's own directory plus
+  that path, `resources/gfx/` plus it, and `resources/` plus it;
+- `resource_name_hash` folds ASCII case, so the lookup does not depend on the
+  name manifest (which resolves only part of an archive);
+- the sheet archive is searched first, then the document archive;
+- every resolved sheet is decoded once into `sheet_images[sheet.id]`, and each
+  layer composites against its own sheet; the legacy CLI entry remains the
+  fallback for a sheet that cannot be resolved or decoded.
+
+Evidence with the shipped archives:
+
+```
+isaec_window anm2 <afterbirthp.a> 99 302 WalkDown 300 1280 720 <graphics.a>
+sheet      id 0 384 x 320 characters/costumes/Character_001_Isaac.png
+sheet      id 1 192 x 64 Characters/costumes/ghost.png
+```
+
+The body composites to a 72x66 non-black box at 4x. `big_isaac.anm2`
+(`afterbirthp.a` entry 4717) resolves its costume sheet (384x320) but its
+`big_isaac.png` is entry 4718, an undecodable mode 0x02 stream (`chunk stream
+truncated or not DEFLATE`), so that document is still limited by the MiniZ gap
+(#110).
+
+**Not established:** a complete Isaac. The WalkDown timeline in the player
+document has no head frames, and head/body assembly across documents is game
+logic the runner does not model. Multi-sheet binding is the behaviour that
+changed here; suite 185 cases, 0 failed.
