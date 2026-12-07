@@ -455,6 +455,75 @@ Entries 531-535 have no name in the shipped manifest. This is compatible with
 identified" and is recorded here rather than acted on: **no XOR is applied by
 the production decoder**, and no claim in this document depends on the third arm.
 
+### 9.8 The mode 0x02 reader, read end to end
+
+Decompiling the callers of the wrapper settles what feeds it, and sharpens the
+contradiction above instead of resolving it.
+
+`0xa88c20` initialises the reader. It resets the source offset
+(`[esi+0x18]`), produced count (`[esi+0xc20]`), output position (`[esi+0xc1c]`)
+and EOF flag (`[esi+0xc28]`), then switches on the mode byte at
+`[[esi+4]+4]`:
+
+| mode | action |
+|---|---|
+| 1 | LZ path (`0xaa64a0` then `0xaa6270`) |
+| 2 | `0xaaadb0` with the entry's special hash `[entry+8]`, on the object at `[esi+0x14]`, then the source callback `entry+0xc` |
+| other | seed `([entry+8] ^ 0xf9524287) \| 1`, same callback |
+
+`0xa88cc0` is the mode-2 reader. Its object holds the source stream at
+`[edi+0xc]`, the source offset at `[edi+0x18]`, a chunk buffer at `[edi+0x1c]`,
+the output buffer at `[edi+0x81c]`, the produced count at `[edi+0xc20]`, the
+output position at `[edi+0xc1c]`, the EOF flag at `[edi+0xc28]` and the PRNG
+object at `[edi+0x14]`. Each step reads a `u32 raw`, sets
+`len = raw & 0x7fffffff` and `flag = raw >> 31`, rejects `len >= 0x800`, reads
+`len` bytes into `[edi+0x1c]`, and calls:
+
+```
+0xaab040(dst=[edi+0x81c], dst_size=0x400,
+         src=[edi+0x1c], src_size=len, flag)
+```
+
+with `ecx = [edi+0x14]`, the special-hash-seeded PRNG object. `0xa89060` is the
+same pattern for the streamed variant.
+
+The wrapper itself is:
+
+```
+if (state->stored_flag == 0) {
+    stored = (flag == 0 && src_size == dst_size);
+    state->stored_flag = stored;
+    if (!stored) {
+        inflate(dst, dst_size, src, src_size, (flag ^ 1) * 2);
+        return produced;
+    }
+}
+memcpy(dst, src, src_size);
+xor_stream(state, dst, src_size);   // 0xaaae30
+return src_size;
+```
+
+So the stored arm is selected when the chunk is not the final chunk and its
+length equals the 1024-byte destination. It copies the bytes and then XORs them
+with the table-refilled stream. `0xaa6890`, the compressed arm, is a full
+standard zlib inflater, which is what `decode_chunked` already does.
+
+**The contradiction.** Entries that decode today were measured by copying their
+`0x400` chunks verbatim: 203 PNGs pass CRC and IDAT, 859 XML documents parse.
+If the native reader XORs every such chunk, those payloads could not be valid.
+Either those entries reach a different reader with a different destination
+size, the stream is somehow zero for them, or the `0x400` bytes are themselves
+the result of a different arm. None of those is established. What the
+decompilation does establish is that the "stored chunk = copy" rule used by the
+production decoder is a *description of the data*, not the native code path;
+the two only agree when the XOR is a no-op or absent.
+
+Consequences for #110: compressed mode-2 chunks need standard zlib, not a
+bespoke MiniZ port, and the corrected PRNG transcription applies to an arm the
+1155 decoded entries do not exercise. The 2647 unresolved entries stay
+unresolved, with this call path recorded so the next attempt starts from the
+reader rather than from the seed brute force.
+
 ## 10. The mode 0x02 stored-record header
 
 Some mode 0x02 entries do not begin with their payload. Those carry a nine-byte
