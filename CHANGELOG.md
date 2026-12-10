@@ -1022,6 +1022,96 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-10
+
+### Merged: [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) — fix(anm2): resolve every spritesheet by resource path hash
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 4 changed, +155/-53.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #145.
+
+## Problem
+
+`run_anm2` matched the single CLI PNG entry to document sheet paths by base
+name, case-sensitively. The player document names
+`characters/costumes/Character_001_Isaac.png`; the archive entry is lowercase.
+The sheet stayed unresolved, ghost layers were drawn against the Isaac sheet,
+and the sprite came out garbled.
+
+## Fix
+
+- resolve every `Anm2Spritesheet` independently with `resource_name_hash`
+  (ASCII case folded), trying the path as written, document-relative,
+  `resources/gfx/` and `resources/`;
+- search the sheet archive first, then the document archive;
+- decode each resolved sheet once and select it per layer by `spritesheet_id`;
+- keep the CLI PNG entry as fallback for unresolved/undecodable sheets.
+
+## Evidence
+
+Player document (afterbirthp.a entry 99) against graphics.a entry 302:
+
+```
+sheet      id 0 384 x 320 characters/costumes/Character_001_Isaac.png
+sheet      id 1 192 x 64 Characters/costumes/ghost.png
+```
+
+Body composites to a 72x66 non-black box at 4x. `big_isaac.anm2` resolves its
+costume sheet but `big_isaac.png` is an undecodable mode 0x02 entry (#110).
+
+`./build/tests/isaec_tests` -> 185 cases, 0 failed. `git diff --check` clean.
+
+## Not established
+
+A complete Isaac: WalkDown has no head frames and cross-document head/body
+assembly is not modelled. This PR fixes sheet binding, not character assembly.
+
+</details>
+
+#### Closes
+
+- [` `] [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) Implement MiniZ stage for mode 0x02 and correct PRNG transcription (open)
+- [`x`] [#145](https://github.com/caos-obliquo/tboi-recomp/issues/145) ANM2 runner matches spritesheet names case-sensitively, garbling multi-sheet documents (closed)
+
+#### Commits
+
+- `c4d1fca6` fix(anm2): resolve every spritesheet by resource path hash [#145](htt…
+  …ps://github.com/caos-obliquo/tboi-recomp/issues/145)
+  The runner compared the single CLI PNG entry against document sheet paths by
+  base name, case-sensitively. The shipped player document names
+  "characters/costumes/Character_001_Isaac.png" while the archive entry is
+  lowercase, so the sheet stayed unresolved, ghost layers were drawn against the
+  Isaac sheet, and the sprite came out garbled.
+  Each Anm2Spritesheet is now resolved independently through
+  resource_name_hash (which folds ASCII case) over candidates relative to the
+  document, the graphics root and the raw path; the sheet archive is searched
+  before the document archive. Every resolved sheet is decoded once and selected
+  per layer by spritesheet_id, with the CLI entry kept as fallback.
+  Evidence on the shipped archives: the player document binds both sheets
+  (384x320 costume, 192x64 ghost) and composites a 72x66 body at 4x. big_isaac's
+  costume sheet also resolves; its own sheet is an undecodable mode 0x02 entry,
+  so that document still waits on #110. The player WalkDown timeline has no head
+  frames, so a complete Isaac is not claimed. Suite 185 cases, 0 failed.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 20 | 29 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 39 | 0 |
+| `src/platform/sdl_main.cpp` | 95 | 23 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
