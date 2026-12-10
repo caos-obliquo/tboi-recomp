@@ -1489,3 +1489,36 @@ truncated or not DEFLATE`), so that document is still limited by the MiniZ gap
 document has no head frames, and head/body assembly across documents is game
 logic the runner does not model. Multi-sheet binding is the behaviour that
 changed here; suite 185 cases, 0 failed.
+
+## 42. Player pose spans body and head animations (#148)
+
+The shipped player document (`resources/gfx/001.000_player.anm2`) splits one
+pose across sibling animations: `WalkDown` animates layers 0-3 (body, `body0`,
+`body1`, `glow`) and declares layers 4-10 visible with no frame, while
+`HeadDown` supplies the frames for those head layers. The runner played one
+animation, so a real capture showed a headless body (bbox 72x66).
+
+`isaec_window anm2` now treats `Head<direction>` as a second layer track when the
+requested animation starts with `Walk`: it looks for an exact sibling animation
+name, runs a second `AnimationPlayer` over the same document, advances it with
+the same `dt`, and discards its triggers. Per layer, the body pose wins when it
+has a visible, non-empty crop; otherwise the head pose is used if it has one.
+Documents with no sibling keep the previous single-track behaviour.
+
+Evidence (Xvfb :98, software renderer, `-fbdir` capture):
+
+```
+isaec_window anm2 .../afterbirthp.a 99 302 WalkDown 300 1280 720 .../graphics.a
+```
+
+prints `animation WalkDown` + `head HeadDown (second layer track)` and two
+sheets (384x320 body costume, 192x64 ghost), and the captured frame has a
+non-black bbox of 112x138 (was 72x66) at +584+244: the head with face renders
+above the body. Suite: 185 cases, 0 failed.
+
+**Not established:** this is a runner convenience, not the game's composition
+rule. The game composes body, head and costume layers through runtime checks the
+runner does not model (for example, head layers hidden by an active costume, or
+animations other than `Walk*`). `big_isaac` still cannot render because its
+`big_isaac.png` sheet is entry 4718 and fails the unresolved mode 0x02 arm
+(#110).

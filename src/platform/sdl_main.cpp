@@ -361,6 +361,27 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
         return 1;
     }
 
+    // The shipped player document splits one pose across two animations:
+    // WalkDown supplies the body frames, HeadDown supplies the head frames for
+    // the same layers. Play the sibling head track for a requested walk so the
+    // runner draws a whole character instead of a headless body. Documents
+    // without a Head* sibling simply have no second track.
+    isaec::engine::AnimationPlayer head_player;
+    std::string head_name;
+    if (requested.rfind("Walk", 0) == 0) {
+        const std::string candidate = "Head" + requested.substr(4);
+        for (const isaec::data::Anm2Animation& anim : document.animations) {
+            if (anim.name == candidate) {
+                head_name = candidate;
+                break;
+            }
+        }
+        if (!head_name.empty()) {
+            head_player.set_document(&document);
+            if (!head_player.play(head_name)) head_name.clear();
+        }
+    }
+
     if (png_source != &archive) {
         std::printf("sheet src  %s, %zu/%zu named\n", sheet_archive_path.c_str(),
                     png_source->named_count(), png_source->entries().size());
@@ -378,6 +399,9 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     }
     std::printf("animation  %s (FrameNum %d, %s)\n", animation->name.c_str(),
                 animation->frame_num, animation->loop ? "loop" : "once");
+    if (!head_name.empty()) {
+        std::printf("head       %s (second layer track)\n", head_name.c_str());
+    }
     for (const isaec::data::Anm2Spritesheet& sheet : document.spritesheets) {
         const bool ok = sheet.id >= 0 &&
                         static_cast<isaec::usize>(sheet.id) < sheet_images.size() &&
@@ -415,12 +439,29 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
         std::vector<int> fired;
         player.take_triggers(fired);
         triggers += fired.size();
+        if (!head_name.empty()) {
+            head_player.update(dt);
+            std::vector<int> ignored;
+            head_player.take_triggers(ignored);
+        }
 
         framebuffer.clear(0, 0, 0, 255);
         for (isaec::usize i = 0; i < document.layers.size(); ++i) {
             isaec::engine::LayerPose pose;
-            if (!player.layer_pose(i, pose) || !pose.visible) continue;
-            if (pose.crop_w <= 0.0f || pose.crop_h <= 0.0f) continue;
+            const bool body_ready = player.layer_pose(i, pose) && pose.visible &&
+                                    pose.crop_w > 0.0f && pose.crop_h > 0.0f;
+            bool ready = body_ready;
+            if (!ready && !head_name.empty()) {
+                // This layer has no frame in the body animation; the sibling
+                // head track owns it (the player document works this way).
+                isaec::engine::LayerPose head_pose;
+                if (head_player.layer_pose(i, head_pose) && head_pose.visible &&
+                    head_pose.crop_w > 0.0f && head_pose.crop_h > 0.0f) {
+                    pose = head_pose;
+                    ready = true;
+                }
+            }
+            if (!ready) continue;
 
             const int sheet_id = document.layers[i].spritesheet_id;
             const isaec::data::Image* sheet = &*fallback_image;
