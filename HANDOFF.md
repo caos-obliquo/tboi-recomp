@@ -1,35 +1,50 @@
-# HANDOFF — playable room (#154)
+# HANDOFF — packed STB room lists (#156)
 
-Session state; durable record: `docs/HANDOFF.md` §43-§44, `MAP.md`, `PROGRESS.md`.
+Session state; durable record: `docs/HANDOFF.md` §45,
+`docs/reimplementation-references.md`.
 
 ## Goal
 
-Give the input-driven player route a boundary: a plain room, a clamped centre,
-and a reported room position.
+Draw a real room from the shipped `rooms.a` instead of only white-box geometry.
+The packed payload is the binary STB room format; no room XML exists in any
+archive.
 
 ## Changed files
 
-- `src/platform/sdl_main.cpp`: room geometry, white-tile room fills, room-space
-  clamping (72 px inset), `position` summary line.
-- `README.md`: play route now describes the room and the position line.
-- `docs/HANDOFF.md` §44.
-- `HANDOFF.md` (this file).
+- `include/isaec/data/rooms.hpp`, `src/data/rooms.cpp` (new): bounds-checked
+  parser for the Rebirth/Repentance STB layout, restoring the stored `-1`
+  coordinates and `width-2`/`height-2` dimensions.
+- `src/platform/sdl_main.cpp`: new `room` route (`rooms.a entry index [frames]
+  [width] [height]`) prints room metadata and draws floor, walls, door openings
+  and spawn markers on the 64x64 white tile.
+- `tests/test_rooms.cpp` (new, 5 cases), `tests/CMakeLists.txt`,
+  `CMakeLists.txt`.
+- `README.md`, `docs/HANDOFF.md` §45, `docs/reimplementation-references.md`,
+  this file.
 
-## Verified
+## Verified commands and results
 
-- `./build/tests/isaec_tests` -> 185 cases, 0 failed.
-- Xvfb + XTest hold `d`: `room 896 x 467 at 192, 126, wall 16`, final
-  `position 808, 233 (room px)`, capture shows Isaac fully inside the room.
-- `git diff --check` clean.
+- `cmake --build build -j2 --target isaec_tests isaec_window` — exit 0.
+- `./build/tests/isaec_tests` — `190 cases, 0 failed` (185 baseline + 5).
+- `xvfb-run`-style Xvfb :98, software renderer:
+  `build/isaec_window room <game>/resources/packed/rooms.a 1 0 300 1280 720`
+  prints `rooms entry 1, 572 rooms, showing index 0`, room type 0 variant 0
+  difficulty 1, 15x9, 4 doors, 0 spawns, cell 64 px; capture shows the floor
+  plan with four door gaps.
+- All 13 packed lists parse to exact byte consumption except depths (entry 7,
+  decoded 318,647 of 382,561 bytes; 443 of 503 rooms readable).
+- `git diff --check` — clean.
 
 ## Open questions
 
-- White-box room only: no stage tiles, doors, obstacles, camera or entity
-  collision. Clamping is on the sprite centre, not its bounds.
-- Stacked branch chain: #146 -> #149 -> #153 -> this PR. Merge in that order.
+- Tiles, props, entity types and room transitions are not decoded; the route
+  draws a floor plan, not a playable stage.
+- Entry 7 is truncated in the shipped archive.
+- The `room` route and the `play` route are not joined yet.
 
 ## Exact next step
 
-Load a real stage layout and replace the white-box room with its floor/walls,
-then place the player at the stage spawn point. That needs the ARCH000 runtime
-room path, so #1/#2 is the gate.
+Review/merge the PR stack (#146 -> #149 -> #153 -> #155 -> this); then either
+decode tile/prop records inside an STB room or join a parsed room to the
+playable route. Runtime tick rate (#138) is still blocked on a user-supplied
+Lua trace.
