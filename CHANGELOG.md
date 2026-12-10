@@ -1022,6 +1022,79 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-10
+
+### Merged: [#155](https://github.com/caos-obliquo/tboi-recomp/pull/155) — feat(anm2): give the playable route a room with walls
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 4 changed, +115/-33.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #154. Stacked on #153 (merge #146 -> #149 -> #153 -> this).
+
+## What changed
+
+- The `play` route composites a plain room behind the player: 70% x 65% of the
+  viewport, centred, 16 px walls, floor RGB 36/36/44, walls 150/150/160.
+- Fills use a 64x64 white tile because the compositor clamps scale to 64; a 1x1
+  source covered only a corner.
+- Player centre clamped to the interior inset by wall + 72 px, so the ~112x138
+  sprite at 4x zoom stays inside.
+- Summary prints `position <x>, <y> (room px)`. `anm2` unchanged.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> 185 cases, 0 failed.
+- Xvfb + XTest hold `d`: final `position 808, 233 (room px)`, capture shows
+  Isaac inside the room at the right wall.
+- `git diff --check` clean.
+
+## Not established
+
+White-box geometry, not a game stage: no stage tiles, doors, obstacles, camera
+or entity collision; the centre is clamped, not the sprite bounds.
+
+</details>
+
+#### Closes
+
+- [` `] [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) fix(anm2): resolve every spritesheet by resource path hash (merged)
+- [`x`] [#149](https://github.com/caos-obliquo/tboi-recomp/pull/149) feat(anm2): play the sibling head track so the player draws a whole pose (closed)
+- [` `] [#153](https://github.com/caos-obliquo/tboi-recomp/pull/153) feat(anm2): drive the player document with keyboard input (merged)
+- [`x`] [#154](https://github.com/caos-obliquo/tboi-recomp/issues/154) Give the playable player route a room with walls and clamped movement (closed)
+
+#### Commits
+
+- `3825baf6` feat(anm2): give the playable route a room with walls [#154]
+  The play route panned the player in an empty window. It now composites a plain
+  room behind the sprite and clamps the player's centre to the interior, inset by
+  the wall plus 72 px so the 4x sprite stays inside. The room uses a 64x64 white
+  tile because the compositor clamps scale to 64; a 1x1 source covered only a
+  corner.
+  The summary reports `position <x>, <y> (room px)`, so movement can be checked
+  without reading pixels. The `anm2` route is unchanged.
+  Verified with XTest holding `d`: final position 808, 233 (room px), 72 px from
+  the inner wall edge, capture shows Isaac fully inside the room. Suite 185 cases,
+  0 failed. The room is white-box geometry, not a stage: no tile data, doors,
+  obstacles, camera or entity collision.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 18 | 23 |
+| `README.md` | 8 | 4 |
+| `docs/HANDOFF.md` | 33 | 0 |
+| `src/platform/sdl_main.cpp` | 56 | 6 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
