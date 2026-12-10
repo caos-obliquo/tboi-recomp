@@ -1522,3 +1522,43 @@ runner does not model (for example, head layers hidden by an active costume, or
 animations other than `Walk*`). `big_isaac` still cannot render because its
 `big_isaac.png` sheet is entry 4718 and fails the unresolved mode 0x02 arm
 (#110).
+
+## 43. The player walks with the keyboard (#152)
+
+`isaec_window play` is the first route where a real game animation responds to
+input. It takes the same arguments as `anm2` and adds keyboard control:
+
+```
+isaec_window play <archive> <anm2-entry> <png-entry> [animation] [frames] [w] [h] [sheet-archive]
+```
+
+The initial animation defaults to `WalkDown`; `frames 0` means play until Esc.
+Arrows/WASD choose the direction (vertical wins when both axes are held),
+`Walk<direction>` and the sibling `Head<direction>` track are played together,
+and the composed character pans at 220 px/s, clamped to 40% of the viewport.
+With no key held the route asks for `Idle<direction>`; the shipped player
+document has no `Idle*` animations, so it keeps the walk direction and sets an
+`idle_fallback` flag so the request is not retried every frame. The loop was
+already paced by the fixed 16666 us sleep, so the route is 60 Hz without a new
+pacing path.
+
+Evidence (Xvfb :98, software renderer, XTest holding `d` for 900 ms):
+
+```
+play afterbirthp.a 99 302 WalkDown 360 1280 720 graphics.a
+mode       playable: arrows/WASD move, Esc quits, fixed 60 Hz
+direction  WalkDown
+direction  WalkRight      (key press)
+direction  WalkRight      (release -> Walk fallback, IdleRight absent)
+frames     360
+playing    WalkRight
+elapsed    6.045 s
+```
+
+Capture `/tmp/opencode/play-input.png` shows Isaac facing right, head and body
+together, right of centre. The ANM2 route is unchanged.
+
+**Not established:** this is a runner convenience, not the game's player
+controller. There is no room, collision, camera, entity list, gamepad input,
+costume hiding or non-walk state machine; movement is a window-space pan, not
+world coordinates. Tile/room ownership is the next vertical-slice step.

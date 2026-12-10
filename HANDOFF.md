@@ -1,39 +1,40 @@
-# HANDOFF — ANM2 spritesheet binding (#145)
+# HANDOFF — playable player input (#152)
 
-Session state; durable record: `docs/HANDOFF.md` §41, `docs/anm2-format.md`,
-`docs/roadmap.md`.
+Session state; durable record: `docs/HANDOFF.md` §43, `MAP.md`, `PROGRESS.md`.
 
 ## Goal
 
-Stop the ANM2 runner from binding every document to one CLI PNG entry, and stop
-the case-sensitive base-name match that left shipped sheets unresolved.
+Turn the ANM2 runner into the first input-driven route: a real player document
+walks with arrows/WASD, with body and head animated together.
 
 ## Changed files
 
-- `src/platform/sdl_main.cpp`: `find_path_entry` / `find_sheet_entry` resolve a
-  sheet path against the sheet archive and then the document archive using
-  `resource_name_hash` (ASCII case folded) with four candidate prefixes; each
-  resolved sheet is decoded once and selected per layer by `spritesheet_id`; the
-  legacy CLI entry is the fallback.
-- `README.md`, `docs/HANDOFF.md` §41.
+- `src/platform/sdl_main.cpp`: `run_anm2(..., bool controllable)`, `play` route,
+  direction switch, idle fallback, window-space pan, `playing` summary line.
+- `README.md`: `play` command and controls; ANM2 row links #152.
+- `docs/HANDOFF.md` §43.
+- `HANDOFF.md` (this file).
 
-## Verified commands and results
+## Verified
 
-- `cmake --build build -j2 --target isaec_tests isaec_window` — exit 0.
-- `./build/tests/isaec_tests` — `185 cases, 0 failed`.
-- Headless run (Xvfb :98, `SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software`,
-  `WAYLAND_DISPLAY` unset) with `afterbirthp.a` entry 99 and `graphics.a`:
-  `sheet id 0 384 x 320`, `sheet id 1 192 x 64`, sprite box 72x66 at 4x.
+- `cmake --build build -j2 --target isaec_window` — exit 0.
+- `./build/tests/isaec_tests` — 185 cases, 0 failed.
+- Xvfb :98 + software renderer + XTest `d` 900 ms: `direction WalkDown`,
+  `WalkRight`, `frames 360`, `playing WalkRight`, elapsed 6.045 s; capture
+  shows Isaac facing right with head and body.
 - `git diff --check` — clean.
 
 ## Open questions
 
-- The player document's WalkDown timeline has no head frames; head/body assembly
-  across documents is not modelled, so the capture is a body, not a full Isaac.
-- `big_isaac.png` in `afterbirthp.a` entry 4718 is undecodable mode 0x02 (#110).
-- #144 remains open for the user to merge; its README/doc rows are not on `main`.
+- No `Idle*` animations exist in the player document; release keeps the walk
+  pose. A real idle needs a different document or a composed state.
+- The pan is window-space, not a room or camera. No collision, entities,
+  gamepad, costume hiding, or non-walk states.
+- Stacked on #149 (`feature/148-player-head-track`); merge #146, then #149,
+  then this PR.
 
 ## Exact next step
 
-Commit and open the #145 pull request with the evidence above, reply on #145,
-then return to the #66 Linux/Android bring-up checklist.
+Merge the stack, then give the `play` route a room: tile floor/walls from a
+real stage layout, clamp the pan to walls, and report position in room
+coordinates. That is vertical-slice stage 2.
