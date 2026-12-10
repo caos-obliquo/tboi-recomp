@@ -1022,6 +1022,83 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-10
+
+### Merged: [#157](https://github.com/caos-obliquo/tboi-recomp/pull/157) — feat(rooms): parse packed STB room lists and draw a floor plan
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 10 changed, +653/-22.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #156.
+
+## What changed
+
+- `isaec::data::parse_rooms` (`include/isaec/data/rooms.hpp`, `src/data/rooms.cpp`): bounds-checked parser for the Rebirth/Repentance STB layout used by `resources/packed/rooms.a` — count; type, variant, difficulty, name, weight; stored `width-2`/`height-2`; doors and spawns with value-1 coordinates; entity records.
+- `isaec_window room <rooms.a> <entry> <index> [frames] [width] [height]`: prints the room's metadata and draws its floor plan (floor, walls, door openings, spawn markers) with the 64x64 white tile.
+- `tests/test_rooms.cpp`: full synthetic room, empty list, implausible counts, truncation at every structural boundary, name past the entry.
+- README, `docs/HANDOFF.md` §45, `docs/reimplementation-references.md` (Basement Renovator credited, nothing vendored), root HANDOFF.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> **190 cases, 0 failed** (185 baseline + 5).
+- Xvfb :98 software: `room rooms.a 1 0 300 1280 720` -> `rooms entry 1, 572 rooms, showing index 0`, 15x9, 4 doors, 0 spawns; capture shows the real 15x9 floor plan with four door gaps.
+- All 13 packed lists parse to exact byte consumption except depths (entry 7: 318,647 of 382,561 bytes; 443 of 503 rooms).
+- `git diff --check` clean.
+
+## Not established
+
+Tiles, props, entity types, room transitions and the truncated depths list. This draws real room geometry, not a playable stage; it is not yet joined to the `play` route.
+
+</details>
+
+#### Closes
+
+- [`x`] [#156](https://github.com/caos-obliquo/tboi-recomp/issues/156) Parse packed STB room lists and render a real room floor plan (closed)
+
+#### Commits
+
+- `fec2a2fc` feat(rooms): parse packed STB room lists and draw a floor plan [#156]…
+  …(https://github.com/caos-obliquo/tboi-recomp/issues/156)
+  No room XML exists in any shipped archive; `resources/packed/rooms.a` holds
+  the binary STB stage lists. This adds a bounds-checked parser for the
+  Rebirth/Repentance variant (u32 count; u32 type, u32 variant, u8 difficulty,
+  u16 name length, name, f32 weight, stored width-2/height-2, doors, spawns,
+  then door and spawn records with value-1 coordinates) and a `room` route that
+  prints a room's metadata and draws its floor plan with walls, door openings
+  and spawn markers.
+  Every packed list parses to exact byte consumption except the truncated
+  depths entry (318,647 of 382,561 bytes; 443 of 503 rooms). The basement list
+  is 572 rooms and the cellar 570. Tests cover a full synthetic room, an empty
+  list, implausible counts, truncation at each structural boundary, and a name
+  past the entry. Suite 190 cases, 0 failed.
+  Tiles, props, entity types and room transitions remain undecoded, so this is
+  real room geometry, not a playable stage.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `HANDOFF.md` | 37 | 22 |
+| `README.md` | 15 | 0 |
+| `docs/HANDOFF.md` | 46 | 0 |
+| `docs/reimplementation-references.md` | 13 | 0 |
+| `include/isaec/data/rooms.hpp` | 67 | 0 |
+| `src/data/rooms.cpp` | 184 | 0 |
+| `src/platform/sdl_main.cpp` | 140 | 0 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_rooms.cpp` | 149 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/reimplementation-references.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
