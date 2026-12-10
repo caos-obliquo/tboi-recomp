@@ -231,7 +231,8 @@ int run_slice(isaec::i32 width, isaec::i32 height, isaec::u64 frame_budget) {
 
 int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::usize png_entry,
              const std::string& requested, isaec::u64 frame_budget, isaec::i32 width,
-             isaec::i32 height, const std::string& sheet_archive_path) {
+             isaec::i32 height, const std::string& sheet_archive_path,
+             bool controllable = false) {
     isaec::data::Archive archive;
     if (!archive.open(archive_path)) {
         std::fprintf(stderr, "%s\n", archive.error().c_str());
@@ -402,6 +403,9 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     if (!head_name.empty()) {
         std::printf("head       %s (second layer track)\n", head_name.c_str());
     }
+    if (controllable) {
+        std::printf("mode       playable: arrows/WASD move, Esc quits, fixed 60 Hz\n");
+    }
     for (const isaec::data::Anm2Spritesheet& sheet : document.spritesheets) {
         const bool ok = sheet.id >= 0 &&
                         static_cast<isaec::usize>(sheet.id) < sheet_images.size() &&
@@ -422,6 +426,52 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     constexpr isaec::f32 kZoom = 4.0f;
     const isaec::f32 origin_x = static_cast<isaec::f32>(width) * 0.5f;
     const isaec::f32 origin_y = static_cast<isaec::f32>(height) * 0.5f;
+    isaec::f32 pan_x = 0.0f;
+    isaec::f32 pan_y = 0.0f;
+    std::string direction = "Down";
+    if (requested.size() >= 5 && requested.compare(requested.size() - 5, 5, "Right") == 0) {
+        direction = "Right";
+    } else if (requested.size() >= 4 && requested.compare(requested.size() - 4, 4, "Left") == 0) {
+        direction = "Left";
+    } else if (requested.size() >= 4 && requested.compare(requested.size() - 4, 4, "Down") == 0) {
+        direction = "Down";
+    } else if (requested.size() >= 2 && requested.compare(requested.size() - 2, 2, "Up") == 0) {
+        direction = "Up";
+    }
+    bool walking = requested.rfind("Walk", 0) == 0;
+    bool idle_fallback = false;
+
+    auto switch_direction = [&](const std::string& next, bool moving) {
+        if (next == direction && (moving == walking || (!moving && idle_fallback))) return;
+        bool now_walking = moving;
+        const std::string name = std::string(moving ? "Walk" : "Idle") + next;
+        if (!player.play(name)) {
+            // Not every document has idle poses; keep the walk pose instead of
+            // freezing the character.
+            if (moving || !player.play("Walk" + next)) return;
+            now_walking = true;
+            idle_fallback = true;
+        } else {
+            idle_fallback = false;
+        }
+        direction = next;
+        walking = now_walking;
+        std::printf("direction  %s\n", player.animation()->name.c_str());
+        std::fflush(stdout);
+        head_name.clear();
+        const std::string head = "Head" + next;
+        for (const isaec::data::Anm2Animation& anim : document.animations) {
+            if (anim.name == head) {
+                head_name = head;
+                break;
+            }
+        }
+        if (!head_name.empty()) {
+            head_player.set_document(&document);
+            if (!head_player.play(head_name)) head_name.clear();
+        }
+    };
+
     constexpr auto kFrameTime = std::chrono::microseconds(16666);
 
     const auto started = std::chrono::steady_clock::now();
@@ -443,6 +493,40 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
             head_player.update(dt);
             std::vector<int> ignored;
             head_player.take_triggers(ignored);
+        }
+        if (controllable) {
+            const auto* keys = SDL_GetKeyboardState(nullptr);
+            const bool left = keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT];
+            const bool right = keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT];
+            const bool up = keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP];
+            const bool down = keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN];
+            const isaec::f32 dx = static_cast<isaec::f32>((right ? 1 : 0) - (left ? 1 : 0));
+            const isaec::f32 dy = static_cast<isaec::f32>((down ? 1 : 0) - (up ? 1 : 0));
+            std::string next;
+            if (dy < 0.0f) {
+                next = "Up";
+            } else if (dy > 0.0f) {
+                next = "Down";
+            } else if (dx < 0.0f) {
+                next = "Left";
+            } else if (dx > 0.0f) {
+                next = "Right";
+            }
+            if (!next.empty()) {
+                switch_direction(next, true);
+                const isaec::f32 length = std::sqrt(dx * dx + dy * dy);
+                constexpr isaec::f32 kSpeed = 220.0f;
+                pan_x += dx / length * kSpeed * dt;
+                pan_y += dy / length * kSpeed * dt;
+                const isaec::f32 limit_x = static_cast<isaec::f32>(width) * 0.4f;
+                const isaec::f32 limit_y = static_cast<isaec::f32>(height) * 0.4f;
+                if (pan_x < -limit_x) pan_x = -limit_x;
+                if (pan_x > limit_x) pan_x = limit_x;
+                if (pan_y < -limit_y) pan_y = -limit_y;
+                if (pan_y > limit_y) pan_y = limit_y;
+            } else {
+                switch_direction(direction, false);
+            }
         }
 
         framebuffer.clear(0, 0, 0, 255);
@@ -477,8 +561,8 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
                         static_cast<isaec::i32>(std::lround(pose.crop_y)),
                         static_cast<isaec::i32>(std::lround(pose.crop_w)),
                         static_cast<isaec::i32>(std::lround(pose.crop_h))};
-            call.x = origin_x + pose.x * kZoom;
-            call.y = origin_y + pose.y * kZoom;
+            call.x = origin_x + pan_x + pose.x * kZoom;
+            call.y = origin_y + pan_y + pose.y * kZoom;
             call.scale_x = kZoom * pose.scale_x / 100.0f;
             call.scale_y = kZoom * pose.scale_y / 100.0f;
             call.alpha = static_cast<isaec::f32>(pose.alpha) / 255.0f;
@@ -518,6 +602,7 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     renderer.shutdown();
 
     std::printf("frames     %lld\n", static_cast<long long>(frames));
+    std::printf("playing    %s\n", player.animation()->name.c_str());
     std::printf("elapsed    %.3f s\n", elapsed);
     std::printf("animation  frame %d%s\n", player.frame_index(),
                 player.finished() ? " (finished)" : "");
@@ -538,6 +623,8 @@ int isaec_window_main(int argc, char** argv) {
                      "[frames] [width] [height]  |  isaec_window slice "
                      "[width] [height] [frames]  |  isaec_window anm2 <archive.a> "
                      "<anm2-entry> <png-entry> [animation|-] [frames] [width] [height]"
+                     "  |  isaec_window play <archive.a> <anm2-entry> <png-entry> "
+                     "[animation] [frames] [width] [height] [sheet-archive.a]"
                      "  (frames 0 = play until Esc)\n");
         return 2;
     }
@@ -567,6 +654,35 @@ int isaec_window_main(int argc, char** argv) {
                         static_cast<isaec::usize>(std::strtoull(png_arg.c_str(), nullptr, 10)),
                         animation_arg, anm2_frames, anm2_width, anm2_height,
                         sheet_archive);
+    }
+
+    if (source == "play") {
+        // Same asset arguments as `anm2`, but the character is driven by the
+        // keyboard and the default run continues until Esc/close.
+        const std::string archive_path = next_arg(argc, argv, cursor, "");
+        const std::string anm2_arg = next_arg(argc, argv, cursor, "");
+        const std::string png_arg = next_arg(argc, argv, cursor, "");
+        if (archive_path.empty() || anm2_arg.empty() || png_arg.empty()) {
+            std::fprintf(stderr,
+                         "usage: isaec_window play <archive.a> <anm2-entry> <png-entry> "
+                         "[animation] [frames] [width] [height] [sheet-archive.a]\n");
+            return 2;
+        }
+        std::string animation_arg = next_arg(argc, argv, cursor, "WalkDown");
+        if (animation_arg == "-") animation_arg = "WalkDown";
+        isaec::u64 play_frames = static_cast<isaec::u64>(
+            std::strtoull(next_arg(argc, argv, cursor, "0").c_str(), nullptr, 10));
+        if (play_frames == 0) play_frames = ~isaec::u64{0};
+        const isaec::i32 play_width = static_cast<isaec::i32>(
+            std::strtol(next_arg(argc, argv, cursor, "1280").c_str(), nullptr, 10));
+        const isaec::i32 play_height = static_cast<isaec::i32>(
+            std::strtol(next_arg(argc, argv, cursor, "720").c_str(), nullptr, 10));
+        const std::string sheet_archive = next_arg(argc, argv, cursor, "");
+        return run_anm2(archive_path,
+                        static_cast<isaec::usize>(std::strtoull(anm2_arg.c_str(), nullptr, 10)),
+                        static_cast<isaec::usize>(std::strtoull(png_arg.c_str(), nullptr, 10)),
+                        animation_arg, play_frames, play_width, play_height,
+                        sheet_archive, true);
     }
 
     if (source == "slice") {
