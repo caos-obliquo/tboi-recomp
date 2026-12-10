@@ -51,6 +51,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -62,9 +63,34 @@ std::string next_arg(int argc, char** argv, int& index, const char* fallback) {
     return argv[index++];
 }
 
-std::string base_name(const std::string& path) {
-    const std::size_t slash = path.find_last_of("/\\");
-    return slash == std::string::npos ? path : path.substr(slash + 1);
+// Documents name spritesheets relative to `resources/gfx`, while the archive
+// index keys on the full lowercased resource path. resource_name_hash already
+// folds ASCII case, so hashing a candidate path resolves the sheet without
+// trusting the name manifest (which does not resolve every archive).
+std::optional<isaec::usize> find_path_entry(const isaec::data::Archive& archive,
+                                            const std::string& path) {
+    const isaec::u32 hash = isaec::data::resource_name_hash(path);
+    const auto& entries = archive.entries();
+    for (isaec::usize i = 0; i < entries.size(); ++i) {
+        if (entries[i].name_hash == hash) return i;
+    }
+    return std::nullopt;
+}
+
+std::optional<isaec::usize> find_sheet_entry(const isaec::data::Archive& archive,
+                                             const std::string& document_dir,
+                                             const std::string& path) {
+    // A sheet path is relative to the document that names it, so the document's
+    // own directory is the first candidate. `resources/gfx` covers documents at
+    // the graphics root; the bare path keeps the old behaviour for manifests
+    // that already carry a full resource path.
+    const std::string candidates[] = {path, document_dir + "/" + path,
+                                      "resources/gfx/" + path,
+                                      "resources/" + path};
+    for (const std::string& candidate : candidates) {
+        if (const auto found = find_path_entry(archive, candidate)) return found;
+    }
+    return std::nullopt;
 }
 
 bool ends_with(const std::string& text, const char* suffix) {
@@ -231,7 +257,6 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
         return 1;
     }
 
-    std::vector<isaec::u8> png_bytes;
     isaec::data::Archive sheet_archive;
     isaec::data::Archive* png_source = &archive;
     if (!sheet_archive_path.empty()) {
@@ -244,16 +269,58 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
             "tools" / "ResourceExtractor" / "filelist.txt");
         png_source = &sheet_archive;
     }
+    std::vector<isaec::u8> png_bytes;
     if (!png_source->decode(png_entry, png_bytes)) {
         std::fprintf(stderr, "%s: entry %zu: %s\n", sheet_archive_path.empty()
                      ? archive_path.c_str() : sheet_archive_path.c_str(), png_entry,
                      png_source->error().c_str());
         return 1;
     }
-    const auto image = isaec::data::decode_png(png_bytes.data(), png_bytes.size());
-    if (!image) {
+    const auto fallback_image = isaec::data::decode_png(png_bytes.data(), png_bytes.size());
+    if (!fallback_image) {
         std::fprintf(stderr, "entry %zu is not a decodable PNG\n", png_entry);
         return 1;
+    }
+
+    // Every document sheet is resolved and decoded independently: a multi-sheet
+    // document must not bind one sheet's pixels to another sheet's layers.
+    const std::string document_name = archive.name(anm2_entry);
+    const std::size_t document_slash = document_name.find_last_of('/');
+    const std::string document_dir = document_slash == std::string::npos
+                                         ? std::string("resources/gfx")
+                                         : document_name.substr(0, document_slash);
+    std::vector<isaec::data::Image> sheet_images(document.spritesheets.size());
+    std::vector<bool> sheet_resolved(document.spritesheets.size(), false);
+    for (const isaec::data::Anm2Spritesheet& sheet : document.spritesheets) {
+        isaec::data::Archive* source = nullptr;
+        isaec::usize entry = 0;
+        if (const auto found = find_sheet_entry(*png_source, document_dir, sheet.path)) {
+            source = png_source;
+            entry = *found;
+        } else if (png_source != &archive) {
+            if (const auto found = find_sheet_entry(archive, document_dir, sheet.path)) {
+                source = &archive;
+                entry = *found;
+            }
+        }
+        if (source == nullptr) continue;
+
+        std::vector<isaec::u8> sheet_bytes;
+        if (!source->decode(entry, sheet_bytes)) {
+            std::fprintf(stderr, "sheet id %d entry %zu: %s\n", sheet.id, entry,
+                         source->error().c_str());
+            continue;
+        }
+        auto decoded = isaec::data::decode_png(sheet_bytes.data(), sheet_bytes.size());
+        if (!decoded) {
+            std::fprintf(stderr, "sheet id %d entry %zu is not a decodable PNG\n", sheet.id,
+                         entry);
+            continue;
+        }
+        if (sheet.id >= 0 && static_cast<isaec::usize>(sheet.id) < sheet_images.size()) {
+            sheet_images[static_cast<isaec::usize>(sheet.id)] = std::move(*decoded);
+            sheet_resolved[static_cast<isaec::usize>(sheet.id)] = true;
+        }
     }
 
     isaec::platform::SdlRenderer renderer("isaec-anm2", width, height);
@@ -294,19 +361,9 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
         return 1;
     }
 
-    const std::string png_name = png_source->name(png_entry);
     if (png_source != &archive) {
         std::printf("sheet src  %s, %zu/%zu named\n", sheet_archive_path.c_str(),
                     png_source->named_count(), png_source->entries().size());
-    }
-    int sheet_id = -1;
-    if (!png_name.empty()) {
-        for (const isaec::data::Anm2Spritesheet& sheet : document.spritesheets) {
-            if (base_name(sheet.path) == base_name(png_name)) {
-                sheet_id = sheet.id;
-                break;
-            }
-        }
     }
 
     const isaec::data::Anm2Animation* animation = player.animation();
@@ -321,10 +378,18 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     }
     std::printf("animation  %s (FrameNum %d, %s)\n", animation->name.c_str(),
                 animation->frame_num, animation->loop ? "loop" : "once");
-    if (sheet_id >= 0) {
-        std::printf("sheet      id %d matches %s\n", sheet_id, png_name.c_str());
-    } else {
-        std::printf("sheet      unresolved; drawing every layer against entry %zu\n", png_entry);
+    for (const isaec::data::Anm2Spritesheet& sheet : document.spritesheets) {
+        const bool ok = sheet.id >= 0 &&
+                        static_cast<isaec::usize>(sheet.id) < sheet_images.size() &&
+                        sheet_resolved[static_cast<isaec::usize>(sheet.id)];
+        if (ok) {
+            const isaec::data::Image& image =
+                sheet_images[static_cast<isaec::usize>(sheet.id)];
+            std::printf("sheet      id %d %d x %d %s\n", sheet.id, image.width, image.height,
+                        sheet.path.c_str());
+        } else {
+            std::printf("sheet      id %d unresolved %s\n", sheet.id, sheet.path.c_str());
+        }
     }
     std::printf("viewport   %d x %d, pivot at centre, zoom 4x\n", width, height);
     std::printf("framebuffer %d x %d, RGBA8 source-over\n", width, height);
@@ -340,7 +405,6 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     isaec::u64 frames = 0;
     isaec::u64 triggers = 0;
     isaec::u64 composited = 0;
-    const isaec::engine::RgbaView sheet{image->rgba.data(), image->width, image->height};
 
     while (frames < frame_budget && renderer.alive()) {
         const auto frame_started = std::chrono::steady_clock::now();
@@ -357,7 +421,15 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
             isaec::engine::LayerPose pose;
             if (!player.layer_pose(i, pose) || !pose.visible) continue;
             if (pose.crop_w <= 0.0f || pose.crop_h <= 0.0f) continue;
-            if (sheet_id >= 0 && document.layers[i].spritesheet_id != sheet_id) continue;
+
+            const int sheet_id = document.layers[i].spritesheet_id;
+            const isaec::data::Image* sheet = &*fallback_image;
+            if (sheet_id >= 0 && static_cast<isaec::usize>(sheet_id) < sheet_images.size() &&
+                !sheet_images[static_cast<isaec::usize>(sheet_id)].empty()) {
+                sheet = &sheet_images[static_cast<isaec::usize>(sheet_id)];
+            }
+            const isaec::engine::RgbaView sheet_view{sheet->rgba.data(), sheet->width,
+                                                     sheet->height};
 
             isaec::engine::DrawCall call;
             call.src = {static_cast<isaec::i32>(std::lround(pose.crop_x)),
@@ -375,7 +447,7 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
             call.red = pose.red;
             call.green = pose.green;
             call.blue = pose.blue;
-            framebuffer.composite(sheet, call);
+            framebuffer.composite(sheet_view, call);
             ++composited;
         }
 
