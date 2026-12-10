@@ -48,6 +48,13 @@ public:
     [[nodiscard]] u64 presented() const noexcept { return presented_; }
     [[nodiscard]] usize live_textures() const noexcept;
 
+    // Copies the current back buffer as tightly packed RGBA8
+    // (width*height*4 bytes). Valid between submit and present, which is where
+    // a test or a screenshot wants it; the back buffer after present is not
+    // guaranteed to hold the frame. Returns false when no device is open or SDL
+    // cannot read the target.
+    bool read_pixels(std::vector<u8>& out) const;
+
     // False once the user has closed the window, so a main loop can exit
     // instead of spinning against a surface nobody is looking at.
     [[nodiscard]] bool alive() const noexcept { return alive_; }

@@ -48,10 +48,15 @@ jobs:
       # first and falls back to a REQUIRED pkg_check_modules(libpng16), so a
       # runner without the development package dies in Configure instead of
       # reporting the missing dependency.
+      #
+      # SDL2 is installed so the windowed backend is actually compiled on Linux
+      # and its pixel tests run (under the sanitizers, too). Those tests force
+      # SDL_VIDEODRIVER=dummy, so no display is needed; a host without SDL2
+      # simply skips them, which is exactly the silent gap this closes.
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpng-dev
+          sudo apt-get install -y libpng-dev libsdl2-dev
 
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
@@ -226,10 +231,15 @@ jobs:
       # first and falls back to a REQUIRED pkg_check_modules(libpng16), so a
       # runner without the development package dies in Configure instead of
       # reporting the missing dependency.
+      #
+      # SDL2 is installed so the windowed backend is actually compiled on Linux
+      # and its pixel tests run (under the sanitizers, too). Those tests force
+      # SDL_VIDEODRIVER=dummy, so no display is needed; a host without SDL2
+      # simply skips them, which is exactly the silent gap this closes.
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpng-dev
+          sudo apt-get install -y libpng-dev libsdl2-dev
 
       - name: Configure
         run: >-
@@ -254,10 +264,15 @@ jobs:
       # first and falls back to a REQUIRED pkg_check_modules(libpng16), so a
       # runner without the development package dies in Configure instead of
       # reporting the missing dependency.
+      #
+      # SDL2 is installed so the windowed backend is actually compiled on Linux
+      # and its pixel tests run (under the sanitizers, too). Those tests force
+      # SDL_VIDEODRIVER=dummy, so no display is needed; a host without SDL2
+      # simply skips them, which is exactly the silent gap this closes.
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpng-dev
+          sudo apt-get install -y libpng-dev libsdl2-dev
 
       - name: Configure
         run: >-
