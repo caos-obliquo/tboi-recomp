@@ -1022,6 +1022,55 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-10
+
+### Merged: [#159](https://github.com/caos-obliquo/tboi-recomp/pull/159) — feat(anm2): play the sibling head track so the player draws a whole pose
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 3 changed, +77/-3.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #148. Replacement for #149, which GitHub closed when its stacked base branch was deleted after #146 merged.
+
+The player document splits one pose across two animations: WalkDown owns the body frames and HeadDown owns the head frames for the same layers. The runner now plays the matching Head<direction> sibling as a second layer track and falls back to it for layers with no frame in the requested walk. Documents without a Head* sibling are unchanged.
+
+Verified: 185 tests on the branch, Xvfb capture shows Isaac's head above the body (bbox 112x138 vs 72x66 before). Merged #146 content is already on main, so this diff is only the head track.
+
+</details>
+
+#### Closes
+
+- [` `] [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) fix(anm2): resolve every spritesheet by resource path hash (merged)
+- [`x`] [#148](https://github.com/caos-obliquo/tboi-recomp/issues/148) ANM2 runner renders the player body and head as one animation, producing a headless sprite (closed)
+- [`x`] [#149](https://github.com/caos-obliquo/tboi-recomp/pull/149) feat(anm2): play the sibling head track so the player draws a whole pose (closed)
+
+#### Commits
+
+- `021e3de7` feat(anm2): play the sibling head track so the player draws a whole p…
+  …ose [#148](https://github.com/caos-obliquo/tboi-recomp/issues/148)
+  The player document keeps body frames in WalkDown and head frames in HeadDown;
+  the runner played one animation and rendered a headless body. A requested Walk*
+  now builds a second AnimationPlayer for the exact Head* sibling, advances it
+  with the same dt, and takes a layer pose from it when the body animation has no
+  crop for that layer. Documents without a sibling are unchanged.
+  Capture with the real player document reports `head HeadDown (second layer
+  track)` and a 112x138 non-black bbox instead of 72x66. Suite stays at 185 cases.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 33 | 0 |
+| `src/platform/sdl_main.cpp` | 43 | 2 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
