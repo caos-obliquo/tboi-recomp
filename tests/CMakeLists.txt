@@ -13,6 +13,7 @@ set(ISAEC_TEST_SRC
     test_anm2.cpp
     test_anm2_player.cpp
     test_framebuffer.cpp
+    test_rooms.cpp
     test_input.cpp
     test_sandbox.cpp
 )

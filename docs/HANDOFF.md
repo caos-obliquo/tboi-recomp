@@ -1595,3 +1595,49 @@ Isaac fully inside the room at the right wall. Suite 185 cases, 0 failed.
 obstacle, camera, entity collision, or room coordinate system from the game;
 the sprite's centre is clamped, not its bounds against geometry. Real stage
 layouts need the ARCH000 room path.
+
+## 45. Packed STB room lists parse and draw (#156)
+
+`resources/packed/rooms.a` is mode `0x01` (LZW) and holds 13 entries, one per
+stage list, in filelist order (special rooms, basement, cellar, burning
+basement, caves, catacombs, flooded caves, depths, womb, utero, scarred womb,
+blue womb, final). No room XML exists in any shipped archive; the payload is
+the binary STB room format.
+
+Layout for this build (Rebirth/Repentance variant, from Basement Renovator's
+`roomconvert.py` as an external reference — credited in
+`docs/reimplementation-references.md`, nothing vendored):
+
+- header: `u32 room_count`;
+- room: `u32 type`, `u32 variant`, `u8 difficulty`, `u16 name_len`, name bytes,
+  `f32 weight`;
+- dimensions: `u8 width-2`, `u8 height-2` (so a 15x9 room stores 13x7);
+- `u8 door_count`, `u16 spawn_count`;
+- door: `s16 x-1`, `s16 y-1`, `u8 exists`;
+- spawn: `s16 x-1`, `s16 y-1`, `u8 entity_count`, then per entity
+  `u16 type`, `u16 variant`, `u16 subtype`, `f32 weight`.
+
+This variant has no shape field and no u32 subtype; the older notes' layout
+does not fit `rooms.a`.
+
+`isaec::data::parse_rooms` (`include/isaec/data/rooms.hpp`,
+`src/data/rooms.cpp`) is bounds-checked and rejects short, implausible or
+truncated input without leaving partial rooms. Parsing every entry to exact
+byte consumption: 492, 572, 570, 528, 528, 506, 504, 503, 503, 239, 186, 95 and
+88 rooms; all exact except entry 7 (depths), whose decoded payload is 318,647
+bytes against a declared 382,561, so only 443 of its 503 rooms are readable.
+
+`isaec_window room <rooms.a> <entry> <index> [frames] [width] [height]` prints
+the room's name/type/variant/difficulty/grid and draws floor, walls, door
+openings and spawn markers on the 64x64 white tile. Evidence (entry 1, room 0,
+Xvfb :98 software): `rooms entry 1, 572 rooms, showing index 0`, room type 0
+variant 0 difficulty 1, 15x9, 4 doors, 0 spawns, cell 64 px; capture shows the
+15x9 floor plan with four door gaps.
+
+Tests: `tests/test_rooms.cpp`, 5 cases (one full room, empty list, implausible
+counts, truncation at every structural boundary, name past entry). Suite: 190
+cases, 0 failed.
+
+**Not established:** tiles, props, entity types, room transitions, and the
+truncated depths list. The route draws a floor plan, not a playable stage, and
+does not join the `play` route yet.

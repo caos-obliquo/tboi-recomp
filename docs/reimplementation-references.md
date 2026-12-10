@@ -191,3 +191,16 @@ idiomatic C++17. What was not taken: any expression of their code; Half-2
 public documentation. Adapt-never-copy applies; attribution lives in the file
 headers (`include/isaec/engine/input.hpp`, `include/isaec/platform/sdl_input.hpp`),
 in the commit message, and in the PR description.
+
+## Basement Renovator — STB room format (consulted, never copied)
+
+[`Basement-Renovator/basement-renovator`](https://github.com/Basement-Renovator/basement-renovator)
+documents the Stage Binary (`.stb`) room layout in
+`resources/Notes/Room Format.txt` and reads/writes it in `src/roomconvert.py`.
+Only the field order and coordinate units were used to parse the shipped
+`rooms.a`; no code, data or assets are included here. The shipped build
+matches that project's Rebirth/Repentance variant: `u32 count`; per room
+`u32 type`, `u32 variant`, `u8 difficulty`, `u16 name_len`, name, `f32 weight`,
+stored `width-2`/`height-2`, `u8 doors`, `u16 spawns`, then door and spawn
+records with coordinates stored as value-1. The older notes' u32 subtype and
+shape field do not fit `rooms.a` and were rejected.

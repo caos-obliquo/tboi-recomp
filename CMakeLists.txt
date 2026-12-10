@@ -155,6 +155,7 @@ add_library(isaec_core
   ${ISAEC_IMAGE_SRC}
   src/data/archive.cpp
   src/data/anm2.cpp
+  src/data/rooms.cpp
 )
 
 target_include_directories(isaec_core PUBLIC
