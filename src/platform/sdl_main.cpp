@@ -428,6 +428,25 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     const isaec::f32 origin_y = static_cast<isaec::f32>(height) * 0.5f;
     isaec::f32 pan_x = 0.0f;
     isaec::f32 pan_y = 0.0f;
+
+    // The playable route gets a plain room: the same geometry as the white-box
+    // slice, drawn behind the real sprite. The sprite centre is clamped to the
+    // interior so it stops at each wall instead of leaving the viewport.
+    isaec::f32 room_x = 0.0f;
+    isaec::f32 room_y = 0.0f;
+    isaec::f32 room_w = 0.0f;
+    isaec::f32 room_h = 0.0f;
+    constexpr isaec::f32 kWall = 16.0f;
+    constexpr isaec::f32 kPlayerMargin = 72.0f;
+    if (controllable) {
+        room_w = static_cast<isaec::f32>(width) * 0.70f;
+        room_h = static_cast<isaec::f32>(height) * 0.65f;
+        room_x = (static_cast<isaec::f32>(width) - room_w) * 0.5f;
+        room_y = (static_cast<isaec::f32>(height) - room_h) * 0.5f;
+        std::printf("room       %d x %d at %d, %d, wall 16\n",
+                    static_cast<int>(room_w), static_cast<int>(room_h),
+                    static_cast<int>(room_x), static_cast<int>(room_y));
+    }
     std::string direction = "Down";
     if (requested.size() >= 5 && requested.compare(requested.size() - 5, 5, "Right") == 0) {
         direction = "Right";
@@ -518,18 +537,44 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
                 constexpr isaec::f32 kSpeed = 220.0f;
                 pan_x += dx / length * kSpeed * dt;
                 pan_y += dy / length * kSpeed * dt;
-                const isaec::f32 limit_x = static_cast<isaec::f32>(width) * 0.4f;
-                const isaec::f32 limit_y = static_cast<isaec::f32>(height) * 0.4f;
-                if (pan_x < -limit_x) pan_x = -limit_x;
-                if (pan_x > limit_x) pan_x = limit_x;
-                if (pan_y < -limit_y) pan_y = -limit_y;
-                if (pan_y > limit_y) pan_y = limit_y;
+                const isaec::f32 min_x = room_x + kWall + kPlayerMargin - origin_x;
+                const isaec::f32 max_x = room_x + room_w - kWall - kPlayerMargin - origin_x;
+                const isaec::f32 min_y = room_y + kWall + kPlayerMargin - origin_y;
+                const isaec::f32 max_y = room_y + room_h - kWall - kPlayerMargin - origin_y;
+                if (pan_x < min_x) pan_x = min_x;
+                if (pan_x > max_x) pan_x = max_x;
+                if (pan_y < min_y) pan_y = min_y;
+                if (pan_y > max_y) pan_y = max_y;
             } else {
                 switch_direction(direction, false);
             }
         }
 
         framebuffer.clear(0, 0, 0, 255);
+        if (controllable) {
+            // A 64x64 white tile is the source for every fill; the compositor
+            // clamps scale to 64, so a 1x1 pixel could not cover the room.
+            static const std::vector<isaec::u8> kWhiteTile(64 * 64 * 4, 255);
+            const isaec::engine::RgbaView tile{kWhiteTile.data(), 64, 64};
+            const auto fill = [&](isaec::f32 x, isaec::f32 y, isaec::f32 w, isaec::f32 h,
+                                  isaec::u8 r, isaec::u8 g, isaec::u8 b) {
+                isaec::engine::DrawCall call;
+                call.src = {0, 0, 64, 64};
+                call.x = x;
+                call.y = y;
+                call.scale_x = w / 64.0f;
+                call.scale_y = h / 64.0f;
+                call.red = r;
+                call.green = g;
+                call.blue = b;
+                framebuffer.composite(tile, call);
+            };
+            fill(room_x, room_y, room_w, room_h, 36, 36, 44);
+            fill(room_x, room_y, room_w, kWall, 150, 150, 160);
+            fill(room_x, room_y + room_h - kWall, room_w, kWall, 150, 150, 160);
+            fill(room_x, room_y, kWall, room_h, 150, 150, 160);
+            fill(room_x + room_w - kWall, room_y, kWall, room_h, 150, 150, 160);
+        }
         for (isaec::usize i = 0; i < document.layers.size(); ++i) {
             isaec::engine::LayerPose pose;
             const bool body_ready = player.layer_pose(i, pose) && pose.visible &&
@@ -603,6 +648,11 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
 
     std::printf("frames     %lld\n", static_cast<long long>(frames));
     std::printf("playing    %s\n", player.animation()->name.c_str());
+    if (controllable) {
+        std::printf("position   %d, %d (room px)\n",
+                    static_cast<int>(origin_x + pan_x - room_x),
+                    static_cast<int>(origin_y + pan_y - room_y));
+    }
     std::printf("elapsed    %.3f s\n", elapsed);
     std::printf("animation  frame %d%s\n", player.frame_index(),
                 player.finished() ? " (finished)" : "");

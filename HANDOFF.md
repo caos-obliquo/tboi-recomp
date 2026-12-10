@@ -1,40 +1,35 @@
-# HANDOFF — playable player input (#152)
+# HANDOFF — playable room (#154)
 
-Session state; durable record: `docs/HANDOFF.md` §43, `MAP.md`, `PROGRESS.md`.
+Session state; durable record: `docs/HANDOFF.md` §43-§44, `MAP.md`, `PROGRESS.md`.
 
 ## Goal
 
-Turn the ANM2 runner into the first input-driven route: a real player document
-walks with arrows/WASD, with body and head animated together.
+Give the input-driven player route a boundary: a plain room, a clamped centre,
+and a reported room position.
 
 ## Changed files
 
-- `src/platform/sdl_main.cpp`: `run_anm2(..., bool controllable)`, `play` route,
-  direction switch, idle fallback, window-space pan, `playing` summary line.
-- `README.md`: `play` command and controls; ANM2 row links #152.
-- `docs/HANDOFF.md` §43.
+- `src/platform/sdl_main.cpp`: room geometry, white-tile room fills, room-space
+  clamping (72 px inset), `position` summary line.
+- `README.md`: play route now describes the room and the position line.
+- `docs/HANDOFF.md` §44.
 - `HANDOFF.md` (this file).
 
 ## Verified
 
-- `cmake --build build -j2 --target isaec_window` — exit 0.
-- `./build/tests/isaec_tests` — 185 cases, 0 failed.
-- Xvfb :98 + software renderer + XTest `d` 900 ms: `direction WalkDown`,
-  `WalkRight`, `frames 360`, `playing WalkRight`, elapsed 6.045 s; capture
-  shows Isaac facing right with head and body.
-- `git diff --check` — clean.
+- `./build/tests/isaec_tests` -> 185 cases, 0 failed.
+- Xvfb + XTest hold `d`: `room 896 x 467 at 192, 126, wall 16`, final
+  `position 808, 233 (room px)`, capture shows Isaac fully inside the room.
+- `git diff --check` clean.
 
 ## Open questions
 
-- No `Idle*` animations exist in the player document; release keeps the walk
-  pose. A real idle needs a different document or a composed state.
-- The pan is window-space, not a room or camera. No collision, entities,
-  gamepad, costume hiding, or non-walk states.
-- Stacked on #149 (`feature/148-player-head-track`); merge #146, then #149,
-  then this PR.
+- White-box room only: no stage tiles, doors, obstacles, camera or entity
+  collision. Clamping is on the sprite centre, not its bounds.
+- Stacked branch chain: #146 -> #149 -> #153 -> this PR. Merge in that order.
 
 ## Exact next step
 
-Merge the stack, then give the `play` route a room: tile floor/walls from a
-real stage layout, clamp the pan to walls, and report position in room
-coordinates. That is vertical-slice stage 2.
+Load a real stage layout and replace the white-box room with its floor/walls,
+then place the player at the stage spawn point. That needs the ARCH000 runtime
+room path, so #1/#2 is the gate.

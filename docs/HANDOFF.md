@@ -1562,3 +1562,36 @@ together, right of centre. The ANM2 route is unchanged.
 controller. There is no room, collision, camera, entity list, gamepad input,
 costume hiding or non-walk state machine; movement is a window-space pan, not
 world coordinates. Tile/room ownership is the next vertical-slice step.
+
+## 44. The playable route has a room with walls (#154)
+
+`isaec_window play` panned Isaac in an empty window. It now draws a plain room
+behind him and clamps his centre to the interior, so the next stage of the
+vertical slice has a boundary to move inside.
+
+The room is white-box, matching the `slice` geometry: 70% x 65% of the viewport,
+centred, with a 16 px wall. The compositor clamps scale to 64, so the fills use a
+64x64 white tile rather than a 1x1 pixel; floor is RGB 36/36/44, walls
+150/150/160. The player's centre is clamped to the interior inset by the wall
+plus 72 px (enough for the ~112x138 sprite at 4x zoom), with the window-space pan
+converted from those room bounds. The summary now prints `position <x>, <y>
+(room px)`; `anm2` is unchanged.
+
+Evidence (Xvfb :98, software renderer, XTest):
+
+```
+play afterbirthp.a 99 302 WalkDown 400 1280 720 graphics.a
+room       896 x 467 at 192, 126, wall 16
+direction  WalkDown
+direction  WalkRight
+position   856, 233 (room px)   [margin 24 build]
+```
+
+With the final 72 px margin, holding `d` stops at `position 808, 233 (room px)`,
+i.e. 72 px from the inner wall edge; capture `/tmp/opencode/play-room.png` shows
+Isaac fully inside the room at the right wall. Suite 185 cases, 0 failed.
+
+**Not established:** the room is not a game stage. There is no tile data, door,
+obstacle, camera, entity collision, or room coordinate system from the game;
+the sprite's centre is clamped, not its bounds against geometry. Real stage
+layouts need the ARCH000 room path.
