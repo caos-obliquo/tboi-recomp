@@ -1022,6 +1022,83 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-10
+
+### Merged: [#153](https://github.com/caos-obliquo/tboi-recomp/pull/153) — feat(anm2): drive the player document with keyboard input
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 4 changed, +197/-27.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #152. Stacked on #149 (merge #146, then #149, then this).
+
+## What changed
+
+- New `isaec_window play` route with the same arguments as `anm2`:
+  `play <archive> <anm2-entry> <png-entry> [animation] [frames] [w] [h] [sheet-archive]`.
+- Arrows/WASD pick `Walk<direction>` plus the sibling `Head<direction>` track;
+  no key asks for `Idle<direction>` and falls back to the walk pose when the
+  document has none.
+- Character pans at 220 px/s, clamped to 40% of the viewport; Esc quits;
+  `frames 0` is unbounded and the existing fixed 16666 us sleep keeps it at 60 Hz.
+- `anm2` route and counters unchanged; `playing <animation>` added to the summary.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> 185 cases, 0 failed.
+- Xvfb :98 + software renderer + XTest holding `d` for 900 ms:
+  `WalkDown` -> `WalkRight`, 360 frames, `playing WalkRight`, 6.045 s; capture
+  shows Isaac facing right with head and body.
+- `git diff --check` clean.
+
+## Not established
+
+Runner convenience, not the game's controller: no room, collision, camera,
+entity list, gamepad, costume hiding or non-walk states. The pan is window-space.
+
+</details>
+
+#### Closes
+
+- [` `] [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) fix(anm2): resolve every spritesheet by resource path hash (merged)
+- [`x`] [#149](https://github.com/caos-obliquo/tboi-recomp/pull/149) feat(anm2): play the sibling head track so the player draws a whole pose (closed)
+- [`x`] [#152](https://github.com/caos-obliquo/tboi-recomp/issues/152) Drive the player document with keyboard input in a walkable window (vertical slice stage 1) (closed)
+
+#### Commits
+
+- `37238250` feat(anm2): drive the player document with keyboard input [#152]
+  The runner could draw a real player document but nothing moved it. The new
+  `play` route keeps the same archive arguments and adds arrows/WASD: the held
+  direction selects `Walk<direction>` and the sibling `Head<direction>` track,
+  the composed character pans at 220 px/s clamped to the viewport, and Esc quits.
+  With no key held it asks for `Idle<direction>`; the shipped document has none,
+  so it keeps the walk pose behind an `idle_fallback` flag instead of retrying the
+  request every frame.
+  The loop was already paced by a fixed 16666 us sleep, so the route is 60 Hz
+  without a new pacing path. The `anm2` route and its counters are unchanged.
+  Verified on Xvfb with XTest holding `d`: WalkDown -> WalkRight, 360 frames,
+  `playing WalkRight`, 6.045 s, capture shows Isaac facing right with head and
+  body. Suite 185 cases, 0 failed. No room, collision, camera, gamepad, costume
+  hiding or non-walk state is modelled; the pan is window-space, not world
+  coordinates.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 24 | 23 |
+| `README.md` | 14 | 1 |
+| `docs/HANDOFF.md` | 40 | 0 |
+| `src/platform/sdl_main.cpp` | 119 | 3 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
