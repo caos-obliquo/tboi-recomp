@@ -1494,9 +1494,12 @@ counter, and it is also the natural basis for a future screenshot path.
 uploads, update/handle validation, double destroy, draw/present counters,
 shutdown dropping textures. The null backend previously had no test at all.
 
-Suite: **201 cases, 0 failed** (185 baseline + 4 framebuffer blend cases + 5
-null-backend cases + 7 SDL cases). The same 201 pass in a local
-`-fsanitize=address,undefined` build.
+Verification: `./build/tests/isaec_tests` reports **206 cases, 0 failed** in
+this checkout. A fresh Debug build at `/tmp/opencode/isaec-asan-issue5`, configured
+with `-fsanitize=address,undefined -fno-omit-frame-pointer`, also reports **206
+cases, 0 failed**. The historical CI sanitizer run passed CTest 1/1, but its log
+does not print the internal case count; the earlier claim of 201 CI cases is
+unsupported and should not be repeated.
 
 CI previously installed only `libpng-dev`, so `ISAEC_SDL_FOUND` was false on
 Linux and `isaec_window` was never compiled there; a change could break the
@@ -1506,11 +1509,13 @@ ASan/UBSan acceptance real.
 
 **Not established:** which blend mode the shipping game selects per draw. The
 three modes are the engine's defined vocabulary, not a recovered game rule.
-Named probe: locate the game's `glBlendFunc` call sites (or the wrapper around
-them) in `isaac-ng.exe` and read the arguments, using the existing
-`tools/probe_xrefs.py`/`tools/disasm.py` flow; the constants of interest are
-`GL_SRC_ALPHA` (0x0302), `GL_ONE_MINUS_SRC_ALPHA` (0x0303), `GL_ONE` (0x0001)
-and `GL_DST_COLOR` (0x0306). Also still unmodelled: bilinear filtering,
+Static string/xref inspection of the installed binary found `glBlendFunc`
+references in epoxy lazy-resolution stubs, not proven application draw sites;
+Kuna also found no direct call xrefs to that resolver stub. The previous direct
+callsite probe is therefore not yet operational. Next probe: establish the
+application's computed/dynamic path through epoxy dispatch, then identify actual
+per-draw calls and recover their factors. Do not infer factors from resolver
+setup or unresolved GL table targets. Also still unmodelled: bilinear filtering,
 palettes, shaders, GPU rounding, and the vsync gate (#66).
 
 ## 41. The ANM2 runner binds every spritesheet by resource hash (#145)
