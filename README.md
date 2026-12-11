@@ -32,6 +32,8 @@ aims to be compatible with.
 - [What is being rebuilt, and from what](#what-is-being-rebuilt-and-from-what)
 - [How this compares to other recompilations](#how-this-compares-to-other-recompilations)
 - [The binding surface](#the-binding-surface)
+- [Project map (MAP.md)](MAP.md)
+- [Progress ledger (PROGRESS.md)](PROGRESS.md)
 - [Progress](#progress)
 - [What "located" means, and what it does not](#what-located-means-and-what-it-does-not)
 - [Build](#build)
@@ -265,6 +267,10 @@ established from the shipped DLL rather than assumed — see
 ---
 
 ## Progress
+
+The shipped engine, its runtime stack and the subsystem inventory are mapped in
+[`MAP.md`](MAP.md); the running ledger of what works, what is blocked and the
+next probe is [`PROGRESS.md`](PROGRESS.md). This table is the human summary.
 
 | Area | State |
 |---|---|
