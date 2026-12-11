@@ -1022,6 +1022,132 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-11
+
+### Merged: [#164](https://github.com/caos-obliquo/tboi-recomp/pull/164) — docs(renderer): correct the suite count and the state of the GL blend probe [#5]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 15 changed, +689/-56.
+
+<details>
+<summary>Pull request body</summary>
+
+Docs-only follow-up to #144; #5 stays open.
+
+## Why
+
+`README.md` and `docs/HANDOFF.md` §40 said **201 cases**, and §40 further said
+the same 201 pass under local ASan/UBSan. Both statements are stale, and the
+second one was never evidenced: the `asan-ubsan` CI log for run 48515689735
+records `ctest` 1/1 and never prints the test executable's case count.
+
+## Re-measured
+
+On the PR #144 source (`da82b5b`), commands as recorded in `docs/HANDOFF.md`
+§40:
+
+| build | result |
+|---|---|
+| `/tmp/opencode/isaec-normal-issue5` (Debug) | `206 cases, 0 failed` |
+| `/tmp/opencode/isaec-asan-issue5` (Debug + `-fsanitize=address,undefined`) | `206 cases, 0 failed`, ctest 1/1 |
+
+## Also corrected
+
+The named next probe told the reader to read arguments at the game's
+`glBlendFunc` call sites. Static inspection of the installed `isaac-ng.exe`
+(PE x86, sha256 `c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`)
+puts every `glBlendFunc` reference inside an epoxy lazy-resolution stub, and
+Kuna finds no call xref to that stub, so no application callsite exists to read
+yet. §40 now names the real next probe and warns against inferring factors from
+resolver setup or from GL table targets inside unrelated mega-functions.
+
+`HANDOFF.md` is rewritten for this session so the next agent does not start from
+the #156 room handoff.
+
+No code, test or CI behaviour changes.
+
+## Not established
+
+Which blend mode the shipping game selects per draw; bilinear filtering,
+palettes, shaders, GPU rounding; vsync (#66).
+
+</details>
+
+#### Closes
+
+- [` `] [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5) Implement a real GPU renderer backend (portable, Android-first) (open)
+- [` `] [#66](https://github.com/caos-obliquo/tboi-recomp/issues/66) Epic: Linux x86_64 and Android arm64 as first-class targets (packaging, on-device verification, frame pacing, docs) (open)
+- [` `] [#144](https://github.com/caos-obliquo/tboi-recomp/pull/144) feat(renderer): BlendMode + pixel-verified SDL2 + headless tests [#5] (open)
+- [`x`] [#156](https://github.com/caos-obliquo/tboi-recomp/issues/156) Parse packed STB room lists and render a real room floor plan (closed)
+
+#### Commits
+
+- `da82b5b5` feat(renderer): add BlendMode enum with alpha/additive/multiply and b…
+  …ackend pixel tests [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)
+  Renderer had a textured quad path but DrawCall carried no blend mode and no
+  test asserted a pixel, so "supports the game's blending" was unmeasured.
+  DrawCall now carries `blend` plus rotation, pivot and RGB tint, and BlendMode
+  defines alpha (source-over), additive (min(1, sc*sa+dc)) and multiply
+  (sc*dc). Framebuffer and SdlRenderer implement the same three modes; SDL maps
+  them to BLEND/ADD/MOD. NullRenderer validates every call and retains nothing.
+  Tests add the null lifecycle (5), SDL dummy-driver pixel reads (7) and four
+  framebuffer blend cases. Suite 206 cases, 0 failed. CI installs libsdl2-dev so
+  the Linux jobs compile the windowed backend.
+  Which blend mode the shipping game selects per draw is not established; the
+  next probe is the GL blend constants at the draw path.
+- `e2390848` docs(renderer): correct the suite count and the state of the GL blend…
+  … probe [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)
+  `README.md` and `docs/HANDOFF.md` §40 claimed 201 cases, and §40 also claimed
+  that the same 201 passed in a local ASan/UBSan build. Both numbers are stale:
+  the test executable now prints 206, because the PR #144 source carries tests
+  that the 201 arithmetic did not count.
+  Re-measured on the PR source at `da82b5b`:
+  - normal Debug build at `/tmp/opencode/isaec-normal-issue5` — 206 cases, 0
+    failed;
+  - ASan/UBSan build at `/tmp/opencode/isaec-asan-issue5` with the same flags as
+    the `asan-ubsan` job — 206 cases, 0 failed, ctest 1/1.
+  The CI run 48515689735 / `asan-ubsan` log only records `ctest` 1/1 and never
+  prints the internal case count, so "201 in CI" was unsupported. CI proves the
+  run passed, not a total of 201. That retraction stays visible in §40 rather
+  than being quietly replaced.
+  The named next probe was also wrong in a way that would waste a session: it said
+  to read the arguments at the game's `glBlendFunc` call sites. Static inspection
+  of the installed `isaac-ng.exe` resolves every `glBlendFunc` reference into an
+  epoxy lazy-resolution stub (resolve, cache, tail-jump), and Kuna finds no call
+  xref to that stub, so there is no application callsite to read yet. §40 now
+  names the actual next probe: establish the computed/dynamic path through epoxy
+  dispatch first, and never infer factors from resolver setup or from GL table
+  targets that land inside unrelated mega-functions.
+  `HANDOFF.md` is rewritten for this session so the next agent starts from the
+  current state instead of the #156 room handoff.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 18 | 3 |
+| `.gitignore` | 2 | 0 |
+| `HANDOFF.md` | 63 | 36 |
+| `README.md` | 7 | 4 |
+| `docs/HANDOFF.md` | 67 | 0 |
+| `docs/roadmap.md` | 8 | 3 |
+| `include/isaec/engine/framebuffer.hpp` | 3 | 2 |
+| `include/isaec/engine/renderer.hpp` | 30 | 0 |
+| `include/isaec/platform/sdl_renderer.hpp` | 7 | 0 |
+| `src/engine/framebuffer.cpp` | 34 | 8 |
+| `src/platform/sdl_renderer.cpp` | 27 | 0 |
+| `tests/CMakeLists.txt` | 17 | 0 |
+| `tests/test_framebuffer.cpp` | 61 | 0 |
+| `tests/test_null_renderer.cpp` | 104 | 0 |
+| `tests/test_sdl_renderer.cpp` | 241 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/roadmap.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
