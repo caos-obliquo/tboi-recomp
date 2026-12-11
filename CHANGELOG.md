@@ -1022,6 +1022,57 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-11
+
+### Merged: [#151](https://github.com/caos-obliquo/tboi-recomp/pull/151) — docs(map): add the engine map and progress ledger
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 3 changed, +184/-0.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #150.
+
+Adds two root documents generated from measured data already in the repo:
+
+- `MAP.md` — binary facts (9,539,592 bytes, sha256 `c8337b…`, native x86-64 MSVC, 4,236 functions, `.text` 0x739014), runtime stack from imports (OPENGL32, OpenAL32, Lua5.3.3r, steam_api, EOSSDK, libcurl), subsystem inventory, difficulty class, and the side-by-side verification method.
+- `PROGRESS.md` — measured totals and a per-subsystem table (container, mode 0x02, ANM2, renderer, frame loop, Lua, input, audio, menus/save, Linux, Android) with blocker and next probe.
+
+README links both. Addresses stay in `docs/binding-surface-findings.md` and the format docs; no game bytes.
+
+Verification: `./build/tests/isaec_tests` -> 185 cases, 0 failed; `git diff --check` clean. No production code.
+
+</details>
+
+#### Closes
+
+- [`x`] [#150](https://github.com/caos-obliquo/tboi-recomp/issues/150) Map the shipped engine and track recompilation progress (MAP.md + PROGRESS.md) (closed)
+
+#### Commits
+
+- `efba516d` docs(map): refresh the progress ledger after the renderer and audio w…
+  …ork [#150](https://github.com/caos-obliquo/tboi-recomp/issues/150)
+  PROGRESS.md still claimed a 185-case main suite and an open 201-case PR #144.
+  Main is 232 cases after the renderer and audio work landed (224 with audio
+  off), #144 was closed as superseded because its commit reached main through
+  PR #164's squash, and the renderer/audio rows now state what landed and what
+  is still unmeasured. README gains the MAP.md and PROGRESS.md links.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `MAP.md` | 132 | 0 |
+| `PROGRESS.md` | 46 | 0 |
+| `README.md` | 6 | 0 |
+
+#### Documentation
+
+- `MAP.md`
+- `PROGRESS.md`
+- `README.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
