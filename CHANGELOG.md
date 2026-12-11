@@ -1022,6 +1022,106 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-11
+
+### Merged: [#165](https://github.com/caos-obliquo/tboi-recomp/pull/165) — feat(audio): injected Audio interface with null and SDL2 backends
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 18 changed, +1416/-14.
+
+<details>
+<summary>Pull request body</summary>
+
+Resolves #64.
+
+## What changed
+
+`isaec::engine::Audio` mirrors `Renderer` and is injected into `Engine`; the engine never constructs it. Two backends: `NullAudio` (counts every call, keeps the headless build valid) and `SdlAudio` (mixes through one platform-free `engine::AudioMixer`, plays through SDL2). `ISAEC_WITH_AUDIO=OFF` removes the SDL audio dependency entirely.
+
+Contract (documented in `include/isaec/engine/audio.hpp`): stereo signed-16 output at the configured rate; 16 concurrent voices; a 17th `play()` is refused, never steals a voice; linear volume clamped to 0..1 with NaN→0; looping and one-shot; sound handles never reused; `destroy_sound` stops its voices; `shutdown` idempotent; no resampler, so a clip must match the output rate.
+
+## Evidence (run on the rebased head, main `bf2f525`)
+
+| check | result |
+|---|---|
+| `./build/tests/isaec_tests` | **232 cases, 0 failed** |
+| ASan+UBSan build | **232 cases, 0 failed**, no diagnostics |
+| `-DISAEC_WITH_AUDIO=OFF` | all targets build, **224 cases, 0 failed**, no audio object linked |
+| `./build/isaec_window tone 0.3 440` | `audio sdl2 48000 Hz 2 ch`, `callback 13312 frames` (real device) |
+| `./build/isaec_headless <install> 20` | `audio null 48000 Hz 2 ch`, `sounds 0 created, 0 played, 0 refused` |
+| SDL dummy driver | `test_sdl_audio.cpp` asserts exact pulled samples and a live callback |
+
+The tests generate a 440 Hz sine in memory. No game audio is read, shipped or committed.
+
+## Not established
+
+- No game `sfx`/music call is hooked; that needs the Lua binding layer.
+- No archive music streaming, no resampler.
+- The game's own channel count, volume curve and overflow policy are not recovered; 16 voices and refuse-new are this engine's defined choice.
+
+Rebased onto `main` after #144, which is why the count moved from the 216 in the first push to 232.
+
+</details>
+
+#### Closes
+
+- [`x`] [#64](https://github.com/caos-obliquo/tboi-recomp/issues/64) Audio: no audio code exists anywhere in the tree — add an injected Audio interface with null and SDL2 backends (closed)
+- [`x`] [#144](https://github.com/caos-obliquo/tboi-recomp/pull/144) feat(renderer): BlendMode + pixel-verified SDL2 + headless tests [#5] (closed)
+
+#### Commits
+
+- `f85a2e4c` feat(audio): add an injected Audio interface with null and SDL2 backe…
+  …nds [#64](https://github.com/caos-obliquo/tboi-recomp/issues/64)
+  Before this commit a grep for `audio` across `src/`, `include/` and `tests/`
+  returned zero hits: the engine could present a frame but could not play a
+  sound, which is not a working game.
+  `engine::Audio` mirrors `Renderer`: protected constructor, no copying, and a
+  documented contract (stereo S16, 16 voices, a 17th play refused rather than
+  stealing the oldest, linear clamped volume, sound handles never reused).
+  `Engine` takes it by reference next to `Renderer` and `Clock`; audio
+  initialization is non-fatal so a headless CI host still ticks.
+  `engine::AudioMixer` is platform-free so the mixing rules are unit-tested
+  without a device. `NullAudio` counts calls and keeps the headless build valid;
+  `SdlAudio` copies clips, mixes through the same mixer, and runs that path from
+  SDL's callback, refusing any device format other than the requested one.
+  `ISAEC_WITH_AUDIO` gates the SDL backend; OFF builds clean.
+  Evidence: `./build/tests/isaec_tests` 216 cases, 0 failed (208 with audio OFF),
+  ASan/UBSan 216/0, `isaec_window tone 0.3 440` consumed 13312 callback frames,
+  `SDL_AUDIODRIVER=dummy` asserts exact pulled samples. Tests generate a sine in
+  memory; no game audio is used.
+  Not established: no game sfx/music hooks (needs the Lua binding layer), no
+  music streaming, no resampler, and the game's own channel/volume policy is
+  unmeasured, so the 16-voice refusal rule is this engine's decision.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 24 | 0 |
+| `README.md` | 1 | 0 |
+| `docs/HANDOFF.md` | 63 | 0 |
+| `docs/roadmap.md` | 7 | 3 |
+| `include/isaec/engine/audio.hpp` | 99 | 0 |
+| `include/isaec/engine/audio_mixer.hpp` | 67 | 0 |
+| `include/isaec/engine/engine.hpp` | 20 | 7 |
+| `include/isaec/platform/null_audio.hpp` | 84 | 0 |
+| `include/isaec/platform/sdl_audio.hpp` | 100 | 0 |
+| `src/engine/audio_mixer.cpp` | 128 | 0 |
+| `src/engine/engine.cpp` | 8 | 2 |
+| `src/platform/null_audio.cpp` | 106 | 0 |
+| `src/platform/null_main.cpp` | 9 | 1 |
+| `src/platform/sdl_audio.cpp` | 188 | 0 |
+| `src/platform/sdl_main.cpp` | 70 | 0 |
+| `tests/CMakeLists.txt` | 9 | 1 |
+| `tests/test_audio.cpp` | 267 | 0 |
+| `tests/test_sdl_audio.cpp` | 166 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/roadmap.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
