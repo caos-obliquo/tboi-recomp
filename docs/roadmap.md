@@ -84,9 +84,13 @@ draw:
 - Watermark of damage admission: sprites are the gate for "it looks like Isaac".
 
 ### Phase 2 — audio (#64)
-Injected `Audio` mirroring `Renderer`; null + SDL2 backends; generated WAV
-fixtures only; never game audio in the repo; out of scope: Lua SFX hooks,
-music streaming.
+**Landed.** Injected `Audio` mirroring `Renderer`, with `NullAudio` (headless,
+call-counting) and `SdlAudio` (SDL2) sharing one platform-free `AudioMixer`;
+16-voice refusal policy and linear volume documented in `audio.hpp`; the
+generated 440 Hz sine is verified both through a deterministic pull and through
+the real SDL callback (`isaec_window tone`), and `ISAEC_WITH_AUDIO=OFF` builds
+clean. Still out of scope: Lua SFX hooks, music streaming, a resampler, and the
+game's own channel/volume policy — never game audio in the repo.
 
 ### Phase 3 — input (#65)
 XInput-shaped state (packet number, wButtons bits, signed-16 thumbs up-positive,

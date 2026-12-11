@@ -1708,3 +1708,66 @@ cases, 0 failed.
 **Not established:** tiles, props, entity types, room transitions, and the
 truncated depths list. The route draws a floor plan, not a playable stage, and
 does not join the `play` route yet.
+
+## 46. An injected Audio interface, with null and SDL2 backends (#64)
+
+Before this section a grep for `audio` across `src/`, `include/` and `tests/`
+returned zero hits: the engine could draw a frame but could not make a sound.
+Issue #64 asked for the same shape of work the renderer already has — an
+interface, a call-counting null backend for CI, and one real backend — because
+a reimplementation without sound is not a working game.
+
+`isaec::engine::Audio` is that interface. `Engine` takes it by reference
+alongside `Renderer` and `Clock` and never creates one;
+`Engine::start()` initializes it at `EngineConfig::audio_sample_rate`
+(48 kHz default) and a failure is non-fatal, so a headless CI run and a phone
+with a busy audio device both still tick. The header documents the contract
+rather than leaving it to each backend:
+
+- output is interleaved stereo signed 16-bit, native-endian;
+- 16 concurrent voices, and a 17th `play()` is **refused** (`-1`) instead of
+  stealing the oldest — a dropped-one-shot bug is harder to notice than a
+  refusal a caller can log;
+- volume is linear and clamped to `[0, 1]`, with NaN treated as silence; there
+  is deliberately no equal-power curve until one is measured from the game;
+- sound handles are never reused; channel slots are reused after `stop()`;
+- `create_sound` copies the PCM, a looping voice runs until stopped, and
+  destroying a sound stops its voices.
+
+`engine::AudioMixer` is platform-free and deterministic, so the mixing rules are
+tested without a device. `NullAudio` counts uploads, plays, refusals, stops and
+shutdowns while holding no device. `SdlAudio` owns one mixer, copies clips into
+its own storage, and runs the same `pull()` path from SDL's audio callback; it
+refuses to open a device whose obtained format, rate or channel count differs
+from the requested one, and refuses a clip whose sample rate differs from its
+output (no resampler yet). SDL types stay as opaque `void*` in the header, as in
+`SdlRenderer`.
+
+`ISAEC_WITH_AUDIO` (default ON) turns the SDL backend on only where SDL2 was
+found; `ISAEC_AUDIO_FOUND` gates the source, the `ISAEC_AUDIO` define and the
+tests. Off is a supported configuration, not a broken one.
+
+Verified in this session (commands run in the branch's worktree):
+
+- `cmake --build build -j2 --target isaec_tests isaec_headless isaec_window` —
+  exit 0; `./build/tests/isaec_tests` — **232 cases, 0 failed** (this branch is
+  rebased onto `main` after #144, which is why the count moved from the 216 the
+  first push reported).
+- `./build/isaec_headless <install> 20` — prints `audio null 48000 Hz 2 ch`,
+  20 frames, `sounds 0 created, 0 played, 0 refused`.
+- `./build/isaec_window tone 0.3 440` — prints `audio sdl2 48000 Hz 2 ch`,
+  `sound 1, channel 0`, `callback 13312 frames`: the real SDL callback consumed
+  the generated sine for 0.3 s.
+- `SDL_AUDIODRIVER=dummy` in `tests/test_sdl_audio.cpp` asserts both the exact
+  pulled samples and that the device callback advances.
+- `-fsanitize=address,undefined` build — same **232 cases, 0 failed**, no
+  diagnostics.
+- `-DISAEC_WITH_AUDIO=OFF` build — all targets build, **224 cases, 0 failed**,
+  and `isaec_window` links no audio object.
+
+**Not established:** no game `sfx`/music call is hooked — that needs the Lua
+binding layer and is the next milestone; no archive music streaming; no
+resampler; and the game's own channel count, volume curve and overflow policy
+have not been measured, so the 16-voice refusal rule is this engine's decision,
+not a recovered one. No game audio is used by any test: the sine is generated in
+memory.
