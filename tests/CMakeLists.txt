@@ -18,7 +18,15 @@ set(ISAEC_TEST_SRC
     ${CMAKE_SOURCE_DIR}/src/platform/null_renderer.cpp
     test_input.cpp
     test_sandbox.cpp
+    test_audio.cpp
+    ${CMAKE_SOURCE_DIR}/src/platform/null_audio.cpp
 )
+
+# The SDL audio backend needs a sound to be absent, not a sound card: the tests
+# drive it through pull() and, when a device exists, the dummy SDL driver.
+if(ISAEC_AUDIO_FOUND)
+  list(APPEND ISAEC_TEST_SRC test_sdl_audio.cpp ${CMAKE_SOURCE_DIR}/src/platform/sdl_audio.cpp)
+endif()
 
 # Only meaningful when there is a decoder to test. A build with
 # ISAEC_WITH_PNG=OFF would otherwise assert against a stub that always fails.
@@ -42,7 +50,7 @@ add_executable(isaec_tests ${ISAEC_TEST_SRC})
 target_include_directories(isaec_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(isaec_tests PRIVATE isaec_core isaec_lua)
 
-if(ISAEC_SDL_FOUND)
+if(ISAEC_SDL_FOUND OR ISAEC_AUDIO_FOUND)
   target_link_libraries(isaec_tests PRIVATE SDL2::SDL2)
 endif()
 

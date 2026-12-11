@@ -12,6 +12,7 @@
 //   isaec_window <archive.a> <entry-index> [frames] [width] [height]
 //   isaec_window slice [width] [height] [frames]
 //   isaec_window anm2 <archive.a> <anm2-entry> <png-entry> [animation|-] [frames] [width] [height]
+//   isaec_window tone [seconds] [frequency]
 //
 // The archive form runs the whole pipeline inside the engine: read the ARCH000
 // container, apply the entry's codec, hand the bytes to libpng, upload to the
@@ -45,6 +46,10 @@
 #include "isaec/platform/sdl_input.hpp"
 #include "isaec/platform/sdl_renderer.hpp"
 #include "isaec/platform/types.hpp"
+
+#if ISAEC_AUDIO
+#include "isaec/platform/sdl_audio.hpp"
+#endif
 
 #include <SDL_keyboard.h>
 #include <chrono>
@@ -779,6 +784,60 @@ int run_anm2(const std::string& archive_path, isaec::usize anm2_entry, isaec::us
     return 0;
 }
 
+// The tone route is the only place this binary makes a sound. It plays a sine
+// the code generates, never a game asset, so "the SDL backend reaches a device"
+// is checkable on any machine with a sound card and on CI's dummy driver with
+// none.
+#if ISAEC_AUDIO
+int run_tone(double seconds, double frequency) {
+    if (!(seconds > 0.0) || !(frequency > 0.0)) {
+        std::fprintf(stderr, "seconds and frequency must be positive\n");
+        return 2;
+    }
+
+    constexpr isaec::i32 kRate = 48000;
+    isaec::platform::SdlAudio audio;
+    if (!audio.initialize(kRate, 2)) {
+        std::fprintf(stderr, "audio initialize failed\n");
+        return 1;
+    }
+
+    const auto frames = static_cast<isaec::usize>(seconds * static_cast<double>(kRate));
+    std::vector<isaec::i16> pcm(frames * 2, 0);
+    for (isaec::usize frame = 0; frame < frames; ++frame) {
+        const double t = static_cast<double>(frame) / static_cast<double>(kRate);
+        const auto value = static_cast<isaec::i16>(
+            std::lround(std::sin(2.0 * 3.14159265358979323846 * frequency * t) * 12000.0));
+        pcm[frame * 2] = value;
+        pcm[frame * 2 + 1] = value;
+    }
+
+    isaec::engine::AudioClip clip;
+    clip.samples = pcm.data();
+    clip.frames = frames;
+    clip.channels = 2;
+    clip.sample_rate = kRate;
+
+    const isaec::i32 sound = audio.create_sound(clip);
+    const isaec::i32 channel = audio.play(sound, 1.0f, false);
+    if (sound < 0 || channel < 0) {
+        std::fprintf(stderr, "audio play failed\n");
+        return 1;
+    }
+
+    std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+
+    std::printf("audio     %.*s %d Hz %d ch\n", static_cast<int>(audio.backend_name().size()),
+                audio.backend_name().data(), audio.output_sample_rate(),
+                audio.output_channels());
+    std::printf("sound     %lld, channel %lld, %zu active\n", static_cast<long long>(sound),
+                static_cast<long long>(channel), audio.active_channels());
+    std::printf("callback  %lld frames\n", static_cast<long long>(audio.callback_frames()));
+    audio.shutdown();
+    return 0;
+}
+#endif
+
 int isaec_window_main(int argc, char** argv) {
     int cursor = 1;
     const std::string source = next_arg(argc, argv, cursor, "");
@@ -792,9 +851,20 @@ int isaec_window_main(int argc, char** argv) {
                      "[animation] [frames] [width] [height] [sheet-archive.a]"
                      "  |  isaec_window room <rooms.a> <entry> <room-index> "
                      "[frames] [width] [height]"
+                     "  |  isaec_window tone [seconds] [frequency]"
                      "  (frames 0 = play until Esc)\n");
         return 2;
     }
+
+#if ISAEC_AUDIO
+    if (source == "tone") {
+        const double tone_seconds =
+            std::strtod(next_arg(argc, argv, cursor, "1.0").c_str(), nullptr);
+        const double tone_frequency =
+            std::strtod(next_arg(argc, argv, cursor, "440").c_str(), nullptr);
+        return run_tone(tone_seconds, tone_frequency);
+    }
+#endif
 
     if (source == "anm2") {
         const std::string archive_path = next_arg(argc, argv, cursor, "");

@@ -7,8 +7,8 @@
 
 namespace isaec::engine {
 
-Engine::Engine(Renderer& renderer, const EngineConfig& config, Clock& clock)
-    : renderer_(&renderer), clock_(&clock), config_(config) {}
+Engine::Engine(Renderer& renderer, Audio& audio, const EngineConfig& config, Clock& clock)
+    : renderer_(&renderer), audio_(&audio), clock_(&clock), config_(config) {}
 
 Engine::~Engine() = default;
 
@@ -51,6 +51,10 @@ bool Engine::start() {
         return false;
     }
 
+    // Audio failure is reported, not fatal: headless CI and a phone in silent
+    // mode both lack an output device, and neither should stop the frame loop.
+    audio_ready_ = audio_->initialize(config_.audio_sample_rate, 2);
+
     // Prime the frame clock so the first tick does not see a full delta.
     last_frame_ = clock_->elapsed_seconds();
     running_ = true;
@@ -60,6 +64,8 @@ bool Engine::start() {
 void Engine::stop() noexcept {
     if (!running_) return;
     running_ = false;
+    audio_->shutdown();
+    audio_ready_ = false;
     renderer_->shutdown();
 }
 

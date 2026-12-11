@@ -9,6 +9,7 @@ option(ISAEC_BUILD_TESTS "Build the test suite" ON)
 option(ISAEC_WITH_LUA "Build the Lua binding layer when Lua 5.3 is available" ON)
 option(ISAEC_WITH_WINDOW "Build the SDL2 windowed renderer when SDL2 is available" ON)
 option(ISAEC_WITH_PNG "Build the PNG decoder when libpng is available" ON)
+option(ISAEC_WITH_AUDIO "Build the SDL2 audio backend when SDL2 is available" ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
@@ -134,6 +135,14 @@ if(ISAEC_WITH_WINDOW)
   endif()
 endif()
 
+set(ISAEC_AUDIO_FOUND OFF)
+if(ISAEC_WITH_AUDIO AND ISAEC_SDL_FOUND)
+  set(ISAEC_AUDIO_FOUND ON)
+  message(STATUS "isaec: SDL2 audio backend enabled")
+elseif(ISAEC_WITH_AUDIO)
+  message(STATUS "isaec: no SDL2, the SDL2 audio backend will not be built")
+endif()
+
 # ---------------------------------------------------------------------------
 # Core library
 # ---------------------------------------------------------------------------
@@ -149,6 +158,7 @@ add_library(isaec_core
   src/engine/sandbox.cpp
   src/engine/animation.cpp
   src/engine/framebuffer.cpp
+  src/engine/audio_mixer.cpp
   src/data/source.cpp
   src/data/collection.cpp
   src/data/codec.cpp
@@ -214,6 +224,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_executable(isaec_headless
   src/platform/null_renderer.cpp
+  src/platform/null_audio.cpp
   src/platform/null_main.cpp
 )
 target_link_libraries(isaec_headless PRIVATE isaec_core isaec_lua)
@@ -238,6 +249,11 @@ target_compile_options(isaec_lzw_oracle PRIVATE
 # the test run are meant to stay simple.
 # ---------------------------------------------------------------------------
 if(ISAEC_SDL_FOUND)
+  set(ISAEC_SDL_AUDIO_SRC)
+  if(ISAEC_AUDIO_FOUND)
+    set(ISAEC_SDL_AUDIO_SRC src/platform/sdl_audio.cpp)
+  endif()
+
   if(ANDROID)
     # SDLActivity loads "SDL2" and then "main", and calls SDL_main in the
     # latter. The executable form does not exist on Android.
@@ -246,8 +262,12 @@ if(ISAEC_SDL_FOUND)
       src/platform/sdl_renderer.cpp
       src/platform/sdl_main.cpp
       src/platform/sdl_input.cpp
+      ${ISAEC_SDL_AUDIO_SRC}
     )
     target_compile_definitions(main PRIVATE ISAEC_ANDROID=1)
+    if(ISAEC_AUDIO_FOUND)
+      target_compile_definitions(main PRIVATE ISAEC_AUDIO=1)
+    endif()
     target_link_libraries(main PRIVATE isaec_core SDL2::SDL2)
     target_compile_options(main PRIVATE
       $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>
@@ -257,8 +277,12 @@ if(ISAEC_SDL_FOUND)
       src/platform/sdl_renderer.cpp
       src/platform/sdl_main.cpp
       src/platform/sdl_input.cpp
+      ${ISAEC_SDL_AUDIO_SRC}
     )
     target_link_libraries(isaec_window PRIVATE isaec_core SDL2::SDL2)
+    if(ISAEC_AUDIO_FOUND)
+      target_compile_definitions(isaec_window PRIVATE ISAEC_AUDIO=1)
+    endif()
     target_compile_options(isaec_window PRIVATE
       $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>
     )

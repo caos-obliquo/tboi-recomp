@@ -1,6 +1,7 @@
 #include "isaec/engine/clock.hpp"
 #include "isaec/engine/engine.hpp"
 #include "isaec/engine/renderer.hpp"
+#include "isaec/platform/null_audio.hpp"
 #include "isaec/platform/null_renderer.hpp"
 
 #include <cstdio>
@@ -35,8 +36,9 @@ int main(int argc, char** argv) {
     }
 
     isaec::platform::NullRenderer renderer;
+    isaec::platform::NullAudio audio;
     isaec::engine::SteadyClock clock;
-    isaec::engine::Engine engine(renderer, config, clock);
+    isaec::engine::Engine engine(renderer, audio, config, clock);
 
     if (!engine.mount(root)) {
         std::fprintf(stderr, "no data source under %s\n", root.c_str());
@@ -48,6 +50,8 @@ int main(int argc, char** argv) {
                 renderer.backend_name().data());
     std::printf("data      %s\n", engine.data()->describe().c_str());
     std::printf("viewport  %d x %d\n", config.viewport_width, config.viewport_height);
+    std::printf("audio     %.*s %d Hz %d ch\n", static_cast<int>(audio.backend_name().size()),
+                audio.backend_name().data(), config.audio_sample_rate, 2);
 
     if (!engine.start()) {
         std::fprintf(stderr, "engine start failed\n");
@@ -65,5 +69,9 @@ int main(int argc, char** argv) {
     std::printf("draws     %lld\n", static_cast<long long>(renderer.draw_calls()));
     std::printf("presented %lld\n", static_cast<long long>(renderer.presented()));
     std::printf("textures  %lld live\n", static_cast<long long>(renderer.live_textures()));
+    std::printf("sounds    %lld created, %lld played, %lld refused\n",
+                static_cast<long long>(audio.sounds_created()),
+                static_cast<long long>(audio.plays()),
+                static_cast<long long>(audio.refused_plays()));
     return 0;
 }
