@@ -51,14 +51,15 @@ public:
     // SDL backend performs before its first draw of a frame.
     void clear(u8 red, u8 green, u8 blue, u8 alpha = 255) noexcept;
 
-    // Composites one image using the transform and tint in `call`.
+    // Composites one image using the transform, tint and blend mode in `call`.
     //
     // `call.texture` is ignored: the source is named directly by `source`, so
     // the framebuffer has no handle table and tests need no renderer. A source
     // rect with a non-positive width or height means the whole image. The rect
     // is clipped to the source first; the transformed result is clipped to the
     // target. Zero or non-finite scale, and non-finite position or rotation,
-    // draw nothing.
+    // draw nothing. BlendMode::multiply ignores source alpha by definition, so
+    // its call is never dropped for having no visible alpha.
     void composite(const RgbaView& source, const DrawCall& call) noexcept;
 
 private:

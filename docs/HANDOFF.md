@@ -1451,6 +1451,73 @@ palette application, shaders and GPU-specific rounding are unmodelled; the
 framebuffer defines this engine's output, it does not reproduce Nicalis' output.
 The runtime tick-rate question from §38 is unchanged.
 
+## 40. Renderer blend modes and the first pixel-level backend test (#5)
+
+`Renderer` could already draw a textured quad (the SDL2 slice), but nothing
+measured a pixel and `DrawCall` had no blend mode, so "the backend supports what
+the game draws" was an assertion about code rather than about output.
+
+`engine::BlendMode` is now part of `DrawCall`:
+
+| mode | definition | SDL2 |
+|---|---|---|
+| `alpha` (default) | source-over; `out_a = sa + da(1-sa)` | `SDL_BLENDMODE_BLEND` |
+| `additive` | `out_c = min(1, sc*sa + dc)`; `out_a = min(1, sa+da)` | `SDL_BLENDMODE_ADD` |
+| `multiply` | `out_c = sc*dc`, destination alpha retained | `SDL_BLENDMODE_MOD` |
+
+`multiply` deliberately ignores source alpha and the call's alpha, matching
+`SDL_BLENDMODE_MOD` and `glBlendFunc(GL_DST_COLOR, GL_ZERO)`. That is a surface
+operation, not alpha-weighted darkening; defining it that way is what lets the
+software compositor and the SDL backend agree instead of each inventing a
+variant. `Framebuffer::composite` implements all three, so a caller that
+composites itself and a caller that draws directly through a backend get the
+same result. `SdlRenderer::submit` sets the blend mode per draw (one texture can
+be additive in one call and normal in the next).
+
+The backend gained `read_pixels(std::vector<u8>&)`, valid between `submit` and
+`present`. It exists so a test can assert the frame instead of trusting a
+counter, and it is also the natural basis for a future screenshot path.
+
+`tests/test_sdl_renderer.cpp` forces `SDL_VIDEODRIVER=dummy` and covers:
+
+- a textured quad at a destination offset with 2x scale;
+- alpha at 0.5 over the opaque black clear (`128,128,128`);
+- additive red then green producing yellow;
+- multiply by mid grey over white producing `128,128,128`;
+- `destroy_texture` twice, plus negative and out-of-range handles, with live
+  count intact, dead-slot draws dropped before SDL, and no handle reuse;
+- `update_texture` keeping the handle while replacing pixels, refusing a size
+  mismatch and a short buffer;
+- an uninitialized renderer reading nothing and treating calls as inert.
+
+`tests/test_null_renderer.cpp` covers the headless backend's lifecycle: rejected
+uploads, update/handle validation, double destroy, draw/present counters,
+shutdown dropping textures. The null backend previously had no test at all.
+
+Verification: `./build/tests/isaec_tests` reports **206 cases, 0 failed** in
+this checkout. A fresh Debug build at `/tmp/opencode/isaec-asan-issue5`, configured
+with `-fsanitize=address,undefined -fno-omit-frame-pointer`, also reports **206
+cases, 0 failed**. The historical CI sanitizer run passed CTest 1/1, but its log
+does not print the internal case count; the earlier claim of 201 CI cases is
+unsupported and should not be repeated.
+
+CI previously installed only `libpng-dev`, so `ISAEC_SDL_FOUND` was false on
+Linux and `isaec_window` was never compiled there; a change could break the
+windowed backend and every job would stay green. `ci.yml` now installs
+`libsdl2-dev` in the build, warnings and sanitizer jobs, which is what makes the
+ASan/UBSan acceptance real.
+
+**Not established:** which blend mode the shipping game selects per draw. The
+three modes are the engine's defined vocabulary, not a recovered game rule.
+Static string/xref inspection of the installed binary found `glBlendFunc`
+references in epoxy lazy-resolution stubs, not proven application draw sites;
+Kuna also found no direct call xrefs to that resolver stub. The previous direct
+callsite probe is therefore not yet operational. Next probe: establish the
+application's computed/dynamic path through epoxy dispatch, then identify actual
+per-draw calls and recover their factors. Do not infer factors from resolver
+setup or unresolved GL table targets. Also still unmodelled: bilinear filtering,
+palettes, shaders, GPU rounding, and the vsync gate (#66).
+
 ## 41. The ANM2 runner binds every spritesheet by resource hash (#145)
 
 The runner used to compare the one CLI PNG entry against the document's sheet

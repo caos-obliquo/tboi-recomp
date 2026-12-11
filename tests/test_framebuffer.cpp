@@ -290,3 +290,64 @@ ISAEC_TEST(framebuffer_rejects_corrupt_transforms_without_writing) {
     CHECK(is_color(framebuffer, 0, 0, 255, 255, 255));
     CHECK(is_color(framebuffer, 2, 2, 255, 255, 255));
 }
+
+ISAEC_TEST(framebuffer_additive_accumulates_light_and_clamps) {
+    Framebuffer framebuffer;
+    REQUIRE(framebuffer.resize(1, 1));
+    framebuffer.clear(0, 0, 255, 255);
+
+    const Image red = solid(1, 1, 255, 0, 0);
+    DrawCall call;
+    call.blend = BlendMode::additive;
+    framebuffer.composite(view(red), call);
+    CHECK(is_color(framebuffer, 0, 0, 255, 0, 255));
+
+    // A second additive pass would reach 510 red; it must clamp at 255.
+    framebuffer.composite(view(red), call);
+    CHECK(is_color(framebuffer, 0, 0, 255, 0, 255));
+}
+
+ISAEC_TEST(framebuffer_additive_scales_by_source_alpha) {
+    Framebuffer framebuffer;
+    REQUIRE(framebuffer.resize(1, 1));
+    framebuffer.clear(0, 0, 0, 255);
+
+    const Image white = solid(1, 1, 255, 255, 255);
+    DrawCall call;
+    call.blend = BlendMode::additive;
+    call.alpha = 0.5f;
+    framebuffer.composite(view(white), call);
+
+    CHECK(is_color(framebuffer, 0, 0, 128, 128, 128, 255));
+}
+
+ISAEC_TEST(framebuffer_multiply_darkens_and_keeps_destination_alpha) {
+    Framebuffer framebuffer;
+    REQUIRE(framebuffer.resize(1, 1));
+    framebuffer.clear(200, 100, 50, 255);
+
+    const Image half = solid(1, 1, 128, 128, 128);
+    DrawCall call;
+    call.blend = BlendMode::multiply;
+    framebuffer.composite(view(half), call);
+
+    // 200 * 128 / 255 = 100.4, 100 -> 50.2, 50 -> 25.1; alpha untouched.
+    CHECK(is_color(framebuffer, 0, 0, 100, 50, 25, 255));
+}
+
+ISAEC_TEST(framebuffer_multiply_ignores_source_and_call_alpha) {
+    Framebuffer framebuffer;
+    REQUIRE(framebuffer.resize(1, 1));
+    framebuffer.clear(200, 100, 50, 200);
+
+    // A fully transparent texel and a zero call alpha still multiply: this is
+    // SDL_BLENDMODE_MOD semantics, not alpha-weighted darkening, and pinning it
+    // keeps the backend and this compositor from drifting apart.
+    const Image invisible_half = solid(1, 1, 128, 128, 128, 0);
+    DrawCall call;
+    call.blend = BlendMode::multiply;
+    call.alpha = 0.0f;
+    framebuffer.composite(view(invisible_half), call);
+
+    CHECK(is_color(framebuffer, 0, 0, 100, 50, 25, 200));
+}

@@ -1,50 +1,77 @@
-# HANDOFF — packed STB room lists (#156)
+# HANDOFF — renderer backend, blend modes, and the GL blend probe (#5)
 
-Session state; durable record: `docs/HANDOFF.md` §45,
-`docs/reimplementation-references.md`.
+Session state; durable record: `docs/HANDOFF.md` §40, `README.md` Progress,
+`docs/binding-surface-findings.md` (addresses only).
 
 ## Goal
 
-Draw a real room from the shipped `rooms.a` instead of only white-box geometry.
-The packed payload is the binary STB room format; no room XML exists in any
-archive.
+Give #5 a backend that draws real pixels, and find out which blend factors the
+shipping game actually selects, so the engine's blend vocabulary is a recovered
+rule instead of a design choice.
 
-## Changed files
+## What exists
 
-- `include/isaec/data/rooms.hpp`, `src/data/rooms.cpp` (new): bounds-checked
-  parser for the Rebirth/Repentance STB layout, restoring the stored `-1`
-  coordinates and `width-2`/`height-2` dimensions.
-- `src/platform/sdl_main.cpp`: new `room` route (`rooms.a entry index [frames]
-  [width] [height]`) prints room metadata and draws floor, walls, door openings
-  and spawn markers on the 64x64 white tile.
-- `tests/test_rooms.cpp` (new, 5 cases), `tests/CMakeLists.txt`,
-  `CMakeLists.txt`.
-- `README.md`, `docs/HANDOFF.md` §45, `docs/reimplementation-references.md`,
-  this file.
+- `feature/5-gpu-renderer-blend-modes` (PR #144, head `da82b5b`, 10/10 checks
+  passing): `DrawCall` carries `blend`, rotation, pivot and RGB tint;
+  `BlendMode::{alpha,additive,multiply}` is implemented in both
+  `engine::Framebuffer` and `SdlRenderer` (`SDL_BLENDMODE_BLEND`/`ADD`/`MOD`);
+  `NullRenderer` validates every call and stays valid for headless CI.
+- This branch `fix/5-renderer-test-counts` sits on `da82b5b` and corrects two
+  stale documents only; it changes no code and no test behaviour.
 
 ## Verified commands and results
 
-- `cmake --build build -j2 --target isaec_tests isaec_window` — exit 0.
-- `./build/tests/isaec_tests` — `190 cases, 0 failed` (185 baseline + 5).
-- `xvfb-run`-style Xvfb :98, software renderer:
-  `build/isaec_window room <game>/resources/packed/rooms.a 1 0 300 1280 720`
-  prints `rooms entry 1, 572 rooms, showing index 0`, room type 0 variant 0
-  difficulty 1, 15x9, 4 doors, 0 spawns, cell 64 px; capture shows the floor
-  plan with four door gaps.
-- All 13 packed lists parse to exact byte consumption except depths (entry 7,
-  decoded 318,647 of 382,561 bytes; 443 of 503 rooms readable).
-- `git diff --check` — clean.
+Run in the PR source (`da82b5b`), on the two builds named:
 
-## Open questions
+- `cmake -S . -B /tmp/opencode/isaec-normal-issue5 -DCMAKE_BUILD_TYPE=Debug`
+  then `cmake --build ... --target isaec_tests` then
+  `/tmp/opencode/isaec-normal-issue5/tests/isaec_tests`
+  — `206 cases, 0 failed`.
+- `/tmp/opencode/isaec-asan-issue5` configured with
+  `-DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"`
+  — `206 cases, 0 failed`, and `ctest` 1/1 passed.
+- CI run 48515689735 / `asan-ubsan`: `ctest` 1/1 passed. The log does **not**
+  print the test executable's internal case count.
 
-- Tiles, props, entity types and room transitions are not decoded; the route
-  draws a floor plan, not a playable stage.
-- Entry 7 is truncated in the shipped archive.
-- The `room` route and the `play` route are not joined yet.
+## Retraction
+
+The earlier claim "201 cases in the CI sanitizer job" is unsupported. The CI
+log proves the run passed, not a 201-case total. Both fresh local
+configurations above produce 206. `README.md` and `docs/HANDOFF.md` §40 were
+corrected in this branch; #5 carries the same correction.
+
+## Not established
+
+- Which blend mode the shipping game selects per draw. The three modes are this
+  engine's defined vocabulary, not a recovered game rule.
+- Bilinear filtering, palette application, shaders, GPU rounding, vsync (#66).
+
+## Blocked probe, and what would clear it
+
+Static inspection of the installed `isaac-ng.exe` (PE x86, sha256
+`c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`) puts every
+`glBlendFunc` reference in an epoxy lazy-resolution stub: the stub resolves the
+pointer, caches it, and tail-jumps. Kuna finds no call xref to that stub either.
+So the old "read the arguments at the `glBlendFunc` call sites" probe is not
+operational yet — there is no application callsite identified to read.
+
+Next probe, in order:
+
+1. Establish how application GL calls reach epoxy dispatch (computed/register
+   indirection through the global table), rather than assuming a direct call.
+2. Only then recover the per-draw factors at the real caller.
+3. Do not infer factors from resolver setup or from GL table targets that land
+   inside unrelated mega-functions.
+
+Full static evidence from the Ghidra session is outside the repo at
+`/tmp/opencode/isaac-blend-evidence-latest.json` (35,118,935 bytes, 117 records,
+2 unknowns). It is a static export, not a replay; it proves no runtime
+invocation.
 
 ## Exact next step
 
-Review/merge the PR stack (#146 -> #149 -> #153 -> #155 -> this); then either
-decode tile/prop records inside an STB room or join a parsed room to the
-playable route. Runtime tick rate (#138) is still blocked on a user-supplied
-Lua trace.
+Review and merge this docs branch, then merge PR #144 so #5's first four
+acceptance criteria are on `main`; either continue the epoxy dispatch probe
+above or move to a playability issue with a live target. Root `HANDOFF.md` in
+the original checkout `/home/caos/src/isaac-engine` was uncommitted and
+user-owned; it was not touched.
