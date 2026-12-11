@@ -1022,6 +1022,61 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-11
+
+### Merged: [#167](https://github.com/caos-obliquo/tboi-recomp/pull/167) — docs(agents): state the scheduling-failure rule and the real context count
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 1 changed, +7/-1.
+
+<details>
+<summary>Pull request body</summary>
+
+Resolves #18.
+
+## What changed
+
+`AGENTS.md` §6 now says **10** required contexts (it claimed 9; `android-apk` is the tenth, verified against `branches/main/protection`) and separates two failure modes that §6 previously collapsed:
+
+- a required context whose **name is wrong** (fix the name), and
+- a required context that cannot be **scheduled** (demote it, record the coverage loss).
+
+## Why
+
+#18 recorded `macos-arm64` waiting for a runner on every run and being cancelled, which blocks every merge for a reason no code change can fix. It was removed from the workflow in `a77ccc1` and no `macos` job remains; the protected list no longer contains it. The rule that would have prevented the wait was missing, so it is now written down.
+
+## Not established
+
+This is a documentation change only. It does not restore Apple Silicon coverage; that would need a runner class this repository can actually schedule.
+
+</details>
+
+#### Closes
+
+- [`x`] [#18](https://github.com/caos-obliquo/tboi-recomp/issues/18) macos-arm64 job never dispatches and blocks every merge (closed)
+
+#### Commits
+
+- `d5f88456` docs(agents): state the scheduling-failure rule and the real context …
+  …count [#18](https://github.com/caos-obliquo/tboi-recomp/issues/18)
+  §6 claimed 9 required contexts; the protected list holds 10 (android-apk was
+  added later). It also had no rule for a required context that never dispatches,
+  which is the failure #18 recorded: macos-arm64 was removed in a77ccc1 because it
+  waited for a runner and was cancelled on every run, not because its name was
+  wrong.
+  The new bullet separates the two failures and says the coverage loss is
+  recorded, so the next person does not re-add a job that cannot be scheduled.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `AGENTS.md` | 7 | 1 |
+
+#### Documentation
+
+- `AGENTS.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
