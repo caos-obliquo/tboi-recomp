@@ -34,6 +34,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"TimedRechargeCooldown", "0x008bdf80", "0x008bdfe0"},
                 PropertySpec{"VarData", "0x008bdf80", "0x008bdfe0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "BitSet128",
@@ -45,6 +48,16 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"h", "0x008bc3c0", "0x008bc420"},
                 PropertySpec{"l", "0x008bc3c0", "0x008bc420"},
+            },
+            {
+                MetamethodSpec{"__band", 1, 1},
+                MetamethodSpec{"__bnot", 1, 1},
+                MetamethodSpec{"__bor", 1, 1},
+                MetamethodSpec{"__bxor", 1, 1},
+                MetamethodSpec{"__call", 0, 1},
+                MetamethodSpec{"__eq", 1, 1},
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__tostring", 0, 1},
             },
         },
         ClassSpec{
@@ -68,6 +81,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Name", "0x008bc540", "0x008bc5b0"},
                 PropertySpec{"PickupSubtype", "0x008bc790", "0x008bc4e0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "CardConfigList",
@@ -77,6 +93,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Size", "0x008c3630", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
             },
         },
         ClassSpec{
@@ -97,6 +117,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"R", "0x0089f590", "0x0089f500"},
                 PropertySpec{"RO", "0x0089f590", "0x0089f500"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__mul", 1, 1},
+            },
         },
         ClassSpec{
             "Config",
@@ -116,6 +140,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"ShouldAddCostumeOnPickup", 0, 1, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "Costume",
@@ -131,6 +158,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Priority", "0x008bd250", "0x008bd2b0"},
                 PropertySpec{"SkinColor", "0x008bd560", "0x008bd5f0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "CostumeConfigList",
@@ -141,6 +171,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"Size", "0x008c3510", ""},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
+            },
         },
         ClassSpec{
             "EffectList",
@@ -150,6 +184,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Size", "0x008c3450", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
             },
         },
         ClassSpec{
@@ -259,6 +297,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Velocity", "0x0089e0b0", "0x0089e020"},
                 PropertySpec{"Visible", "0x0089dc90", "0x0089dc20"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "EntityBomb",
@@ -272,6 +313,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"IsFetus", "0x0089aee0", "0x0089ae70"},
                 PropertySpec{"RadiusMultiplier", "0x0089ae00", "0x0089ad70"},
             },
+            {},
         },
         ClassSpec{
             "EntityEffect",
@@ -298,6 +340,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Timeout", "0x008bef40", "0x008befa0"},
                 PropertySpec{"m_Height", "0x008bee70", "0x008beed0"},
             },
+            {},
         },
         ClassSpec{
             "EntityFamiliar",
@@ -345,6 +388,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"ShootDirection", "0x008bf210", "0x008bf270"},
                 PropertySpec{"State", "0x008bf210", "0x008bf270"},
             },
+            {},
         },
         ClassSpec{
             "EntityKnife",
@@ -368,6 +412,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Scale", "0x008c04f0", "0x008c0550"},
                 PropertySpec{"TearFlags", "0x0089a810", "0x0089a770"},
             },
+            {},
         },
         ClassSpec{
             "EntityLaser",
@@ -417,6 +462,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"TearFlags", "0x0089abf0", "0x0089ab50"},
                 PropertySpec{"Timeout", "0x008bfdf0", "0x008bfe50"},
             },
+            {},
         },
         ClassSpec{
             "EntityList",
@@ -426,6 +472,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Size", "0x0089e150", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
             },
         },
         ClassSpec{
@@ -472,6 +522,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"V1", "0x008bf980", "0x008bfa20"},
                 PropertySpec{"V2", "0x008bf980", "0x008bfa20"},
             },
+            {},
         },
         ClassSpec{
             "EntityPickup",
@@ -497,6 +548,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Touched", "0x0089bcd0", "0x0089bc60"},
                 PropertySpec{"Wait", "0x0089bdb0", "0x0089bd40"},
             },
+            {},
         },
         ClassSpec{
             "EntityPlayer",
@@ -780,6 +832,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"TearRange", "0x008be6b0", "0x008be710"},
                 PropertySpec{"TearsOffset", "0x0089c650", "0x0089c5a0"},
             },
+            {},
         },
         ClassSpec{
             "EntityProjectile",
@@ -808,6 +861,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Scale", "0x0089b850", "0x0089b7c0"},
                 PropertySpec{"WiggleFrameOffset", "0x0089b760", "0x0089b6f0"},
             },
+            {},
         },
         ClassSpec{
             "EntityPtr",
@@ -817,6 +871,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Ref", "0x008a0600", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -832,6 +889,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"SpawnerVariant", "0x008bb9c0", "0x008bb960"},
                 PropertySpec{"Type", "0x008bb900", "0x008bb960"},
                 PropertySpec{"Variant", "0x008bb9c0", "0x008bb960"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -866,6 +926,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"TearIndex", "0x0089c790", ""},
                 PropertySpec{"WaitFrames", "0x008be2b0", "0x008be310"},
             },
+            {},
         },
         ClassSpec{
             "Entry",
@@ -876,6 +937,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Type", "0x008c1c30", "0x008c1c90"},
                 PropertySpec{"Variant", "0x008c1cf0", "0x008c1d50"},
                 PropertySpec{"Weight", "0x008c1db0", "0x008c1e10"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -893,6 +957,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"Unload", 0, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "FontRenderSettings",
@@ -912,6 +979,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"SetMissingCharacterOverride", 1, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "Game",
@@ -1006,6 +1076,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"ScreenShakeOffset", "0x00899030", "0x00898f80"},
                 PropertySpec{"TimeCounter", "0x008c2850", "0x008c28b0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "GridEntity",
@@ -1042,6 +1115,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"State", "0x0089a570", "0x0089a4a0"},
                 PropertySpec{"VarData", "0x0089a510", "0x0089a4a0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "GridEntityDesc",
@@ -1056,6 +1132,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"VarData", "0x008c05c0", "0x008c0620"},
                 PropertySpec{"VariableSeed", "0x008c0680", "0x008c0620"},
                 PropertySpec{"Variant", "0x008c0680", "0x008c0620"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -1095,6 +1174,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"TargetRoomIndex", "0x00899b70", "0x00899b00"},
                 PropertySpec{"TargetRoomType", "0x008c09b0", "0x008c0a10"},
             },
+            {},
         },
         ClassSpec{
             "GridEntityPit",
@@ -1107,6 +1187,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"HasLadder", "0x008c13d0", "0x008c1430"},
             },
+            {},
         },
         ClassSpec{
             "GridEntityPoop",
@@ -1120,6 +1201,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"StateAnimation", "0x008c1180", "0x008c11f0"},
                 PropertySpec{"UnderPlayer", "0x008c1300", "0x008c1360"},
             },
+            {},
         },
         ClassSpec{
             "GridEntityPressurePlate",
@@ -1132,6 +1214,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"NextGreedAnimation", "0x008c1940", "0x008c19c0"},
                 PropertySpec{"TimerPlate", "0x008c17a0", "0x008c1830"},
             },
+            {},
         },
         ClassSpec{
             "GridEntityRock",
@@ -1147,6 +1230,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"FrameCnt", "0x008c1620", "0x008c1680"},
                 PropertySpec{"RubbleAnim", "0x008c14a0", "0x008c1510"},
             },
+            {},
         },
         ClassSpec{
             "GridEntitySpikes",
@@ -1155,6 +1239,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"Timeout", "0x008c1b70", "0x008c1bd0"},
             },
+            {},
         },
         ClassSpec{
             "GridEntityTNT",
@@ -1163,6 +1248,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"FrameCnt", "0x008c16e0", "0x008c1740"},
             },
+            {},
         },
         ClassSpec{
             "HUD",
@@ -1181,6 +1267,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"Update", 0, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "Item",
@@ -1224,6 +1313,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Tags", "0x008bd190", "0x008bd1f0"},
                 PropertySpec{"Type", "0x008bccf0", "0x008bcd50"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "ItemConfigList",
@@ -1233,6 +1325,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Size", "0x008c3570", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
             },
         },
         ClassSpec{
@@ -1257,6 +1353,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"ResetTrinkets", 0, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "KColor",
@@ -1267,6 +1366,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Blue", "0x008bb420", "0x008bb480"},
                 PropertySpec{"Green", "0x008bb420", "0x008bb480"},
                 PropertySpec{"Red", "0x008bb420", "0x008bb480"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -1340,6 +1442,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"GreedModeWave", "0x00899560", "0x008994f0"},
                 PropertySpec{"LeaveDoor", "0x00899710", "0x008994f0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "MusicManager",
@@ -1366,6 +1471,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"VolumeSlide", 2, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "PathFinder",
@@ -1386,6 +1494,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"UpdateGridIndex", 0, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "PillConfigList",
@@ -1395,6 +1506,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Size", "0x008c35d0", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
             },
         },
         ClassSpec{
@@ -1415,6 +1530,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"MimicCharge", "0x008bc850", "0x008bc8b0"},
                 PropertySpec{"Name", "0x008bc910", "0x008bc980"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "PosVel",
@@ -1423,6 +1541,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"Position", "0x008bde40", "0x008bdee0"},
                 PropertySpec{"Velocity", "0x008bde40", "0x008bdee0"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -1454,6 +1575,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"VelocityMulti", "0x008bbe80", "0x008bbee0"},
                 PropertySpec{"WiggleFrameOffset", "0x008bc270", "0x008bc2d0"},
             },
+            {
+                MetamethodSpec{"__call", 0, 1},
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "QueueItemData",
@@ -1463,6 +1588,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Charge", "0x008bdb90", "0x008bdbf0"},
                 PropertySpec{"Item", "0x008bda60", "0x008bdb00"},
                 PropertySpec{"Touched", "0x0089e220", "0x0089e1b0"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -1476,6 +1604,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"SetSeed", 0, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__call", 0, 1},
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "Room",
@@ -1616,6 +1748,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Weight", "0x008c2290", ""},
                 PropertySpec{"Width", "0x008c2350", ""},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "RoomConfigEntries",
@@ -1626,6 +1762,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"Size", "0x008c33f0", ""},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
+            },
         },
         ClassSpec{
             "RoomConfigSpawns",
@@ -1635,6 +1775,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Size", "0x008c3390", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
             },
         },
         ClassSpec{
@@ -1671,6 +1815,11 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"SurpriseMiniboss", "0x008998c0", "0x00899850"},
                 PropertySpec{"VisitedCount", "0x008c26d0", "0x008c2410"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
+            },
         },
         ClassSpec{
             "SFXManager",
@@ -1687,6 +1836,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"StopLoopingSounds", 0, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "Seeds",
@@ -1721,6 +1873,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"String2Seed", 0, 1, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "Spawn",
@@ -1734,6 +1889,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"SumWeights", "0x008c2000", "0x008c2060"},
                 PropertySpec{"X", "0x008c1e80", "0x008c1ee0"},
                 PropertySpec{"Y", "0x008c1e80", "0x008c1ee0"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -1787,6 +1945,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Rotation", "0x0089e870", "0x0089e7e0"},
                 PropertySpec{"Scale", "0x0089e970", "0x0089e8e0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "TearParams",
@@ -1801,6 +1962,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"TearScale", "0x008bd990", "0x008bd9f0"},
                 PropertySpec{"TearVariant", "0x008bd690", "0x008bd6f0"},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "TemporaryEffect",
@@ -1810,6 +1974,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"Cooldown", "0x008bdd80", "0x008bdde0"},
                 PropertySpec{"Count", "0x008bdd80", "0x008bdde0"},
                 PropertySpec{"Item", "0x008bdc50", "0x008bdcf0"},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
             },
         },
         ClassSpec{
@@ -1835,6 +2002,9 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"RemoveTrinketEffect", 0, 0, false},
             },
             {},
+            {
+                MetamethodSpec{"__gc", 0, 0},
+            },
         },
         ClassSpec{
             "Vector",
@@ -1860,6 +2030,15 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"X", "0x008bb2e0", "0x008bb340"},
                 PropertySpec{"Y", "0x008bb2e0", "0x008bb340"},
             },
+            {
+                MetamethodSpec{"__add", 1, 1},
+                MetamethodSpec{"__div", 1, 1},
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__mul", 1, 1},
+                MetamethodSpec{"__sub", 1, 1},
+                MetamethodSpec{"__tostring", 0, 1},
+                MetamethodSpec{"__unm", 0, 1},
+            },
         },
         ClassSpec{
             "VectorList",
@@ -1870,6 +2049,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             {
                 PropertySpec{"Size", "0x008c34b0", ""},
             },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
+            },
         },
         ClassSpec{
             "intValues",
@@ -1879,6 +2062,10 @@ inline std::vector<ClassSpec> isaac_api_spec() {
             },
             {
                 PropertySpec{"Size", "0x008c32d0", ""},
+            },
+            {
+                MetamethodSpec{"__gc", 0, 0},
+                MetamethodSpec{"__len", 0, 1},
             },
         },
         ClassSpec{
@@ -1895,6 +2082,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"IsButtonTriggered", 0, 1, false},
                 MethodSpec{"IsMouseBtnPressed", 0, 1, false},
             },
+            {},
             {},
         },
         ClassSpec{
@@ -1959,6 +2147,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 MethodSpec{"WorldToScreenDistance", 0, 1, false},
             },
             {},
+            {},
         },
         ClassSpec{
             "Options",
@@ -1993,6 +2182,7 @@ inline std::vector<ClassSpec> isaac_api_spec() {
                 PropertySpec{"UseBorderlessFullscreen", "0x00897770", ""},
                 PropertySpec{"VSync", "0x00897770", ""},
             },
+            {},
         },
     };
 }

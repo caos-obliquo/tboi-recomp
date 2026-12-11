@@ -43,12 +43,22 @@ struct PropertySpec {
     std::string setter;
 };
 
+// One metamethod of a generated API table. The name is the Lua metamethod key
+// itself (`__len`, `__add`, `__call`, ...). `argc` and `returns` are the shape
+// census values, like MethodSpec's.
+struct MetamethodSpec {
+    std::string name;
+    int argc = 0;
+    int returns = 0;
+};
+
 // A generated API table for one class.
 struct ClassSpec {
     std::string name;
     std::string parent;
     std::vector<MethodSpec> methods;
     std::vector<PropertySpec> properties;
+    std::vector<MetamethodSpec> metamethods;
 };
 
 // A whole API surface, as produced by the generator.
@@ -62,7 +72,8 @@ struct ApiSpec {
 // and method, so an unimplemented surface fails loudly at the call site rather
 // than silently returning nil.
 //
-// Returns the number of methods registered.
+// Returns the number of members registered (methods, properties and
+// metamethods; a property with a setter counts once).
 std::size_t apply(const ApiSpec& spec, Binding& binding);
 
 // The shared trampoline: raises a Lua error when a binding is missing.

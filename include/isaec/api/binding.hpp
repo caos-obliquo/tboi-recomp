@@ -98,12 +98,22 @@ public:
     bool register_property(std::string_view cls, std::string_view prop, NativeFunction getter,
                            NativeFunction setter = nullptr);
 
+    // Add a metamethod. Unlike a method, which lives in __index, a metamethod is
+    // a key on the class table itself (__len, __add, __call, ...), because the
+    // class table is the instance metatable. Re-registering a key replaces its
+    // function, matching register_method.
+    bool register_metamethod(std::string_view cls, std::string_view metamethod, NativeFunction fn);
+
     // Resolve `method` starting at `cls`, walking __parent until found.
     // Returns nullptr when neither the class nor any ancestor defines it.
     [[nodiscard]] NativeFunction resolve(std::string_view cls, std::string_view method) const;
 
     // Resolve a property the same way.
     [[nodiscard]] PropertyBinding resolve_property(std::string_view cls, std::string_view prop) const;
+
+    // Resolve a metamethod starting at `cls`, walking __parent until found.
+    [[nodiscard]] NativeFunction resolve_metamethod(std::string_view cls,
+                                                    std::string_view metamethod) const;
 
     // Immediate base class of `cls`, or empty for a root or unknown class.
     [[nodiscard]] std::string_view parent_of(std::string_view cls) const;
@@ -137,12 +147,18 @@ private:
         NativeFunction setter = nullptr;
     };
 
+    struct MetamethodSlot {
+        std::string name;
+        NativeFunction fn = nullptr;
+    };
+
     struct ClassEntry {
         std::string name;
         std::string parent;
         NativeFunction constructor = nullptr;
         std::vector<MethodSlot> methods;
         std::vector<PropertySlot> properties;
+        std::vector<MetamethodSlot> metamethods;
     };
 
     ClassEntry* find(std::string_view cls);

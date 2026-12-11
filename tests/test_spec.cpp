@@ -8,6 +8,14 @@
 #include <set>
 #include <string>
 
+#if ISAEC_HAS_LUA
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+}
+#endif
+
 namespace {
 
 using isaec::api::ApiSpec;
@@ -19,6 +27,7 @@ using isaec::api::Binding;
 constexpr std::size_t kExpectedClasses = 67;        // 64 classes + 3 namespaces
 constexpr std::size_t kExpectedMethods = 1003;      // 938 class + 65 namespace
 constexpr std::size_t kExpectedProperties = 461;    // 434 class + 27 namespace
+constexpr std::size_t kExpectedMetamethods = 76;    // every class's metamethod list
 
 }  // namespace
 
@@ -28,12 +37,15 @@ ISAEC_TEST(spec_recovers_the_expected_surface) {
 
     std::size_t methods = 0;
     std::size_t properties = 0;
+    std::size_t metamethods = 0;
     for (const auto& cls : classes) {
         methods += cls.methods.size();
         properties += cls.properties.size();
+        metamethods += cls.metamethods.size();
     }
     CHECK(methods == kExpectedMethods);
     CHECK(properties == kExpectedProperties);
+    CHECK(metamethods == kExpectedMetamethods);
 }
 
 ISAEC_TEST(spec_applies_to_the_binding_core) {
@@ -45,9 +57,9 @@ ISAEC_TEST(spec_applies_to_the_binding_core) {
     isaec::api::reset_trampoline_table();
     const std::size_t registered = isaec::api::apply(spec, binding);
 
-    // Methods and properties are both registered, each behind the
+    // Methods, properties and metamethods are all registered, each behind the
     // not-implemented trampoline; the table records one entry per registration.
-    CHECK(registered == kExpectedMethods + kExpectedProperties);
+    CHECK(registered == kExpectedMethods + kExpectedProperties + kExpectedMetamethods);
     CHECK(binding.class_count() == kExpectedClasses);
     CHECK(binding.has_class("Entity"));
     CHECK(binding.has_class("EntityPlayer"));
@@ -161,12 +173,61 @@ ISAEC_TEST(spec_registers_every_method_and_property_as_resolvable) {
     CHECK(binding.resolve("Vector", "X") == nullptr);
     CHECK(binding.resolve_property("Vector", "Length").getter == nullptr);
 
+    // Vector carries seven metamethods in the spec; they resolve under their
+    // own key and are not visible as ordinary methods.
+    CHECK(binding.resolve_metamethod("Vector", "__add") != nullptr);
+    CHECK(binding.resolve_metamethod("Vector", "__gc") != nullptr);
+    CHECK(binding.resolve_metamethod("Vector", "__tostring") != nullptr);
+    CHECK(binding.resolve_metamethod("Vector", "Length") == nullptr);
+    CHECK(binding.resolve("Vector", "__add") == nullptr);
+
     isaec::api::reset_trampoline_table();
     isaec::api::apply(spec, binding);
     const auto& trampolines = isaec::api::trampoline_table();
-    CHECK(trampolines.size() == kExpectedMethods + kExpectedProperties);
+    CHECK(trampolines.size()
+          == kExpectedMethods + kExpectedProperties + kExpectedMetamethods);
     // Trampolines are recorded methods-first, then properties, so the first
     // entry is the first class that has a method: BitSet128.Get.
     CHECK(trampolines.front().class_name == "BitSet128");
     CHECK(trampolines.front().method_name == "Get");
+    // The metamethod entries are recorded last.
+    CHECK(trampolines.back().class_name == "intValues");
+    CHECK(trampolines.back().method_name == "__len");
 }
+
+#if ISAEC_HAS_LUA
+ISAEC_TEST(spec_installs_a_raising_metamethod_on_the_class_table) {
+    lua_State* L = luaL_newstate();
+    REQUIRE(L != nullptr);
+    luaL_openlibs(L);
+
+    Binding binding;
+    binding.attach(L);
+
+    ApiSpec spec;
+    spec.source = "test";
+    spec.classes.push_back(isaec::api::ClassSpec{
+        "Foo", "", {}, {},
+        {isaec::api::MetamethodSpec{"__len", 0, 1}},
+    });
+
+    isaec::api::reset_trampoline_table();
+    CHECK(isaec::api::apply(spec, binding) == 1);
+
+    // The class table is the instance metatable, so __len is dispatched by Lua
+    // itself and the stub still fails loudly with the class and key named.
+    lua_getfield(L, LUA_REGISTRYINDEX, "Foo");
+    REQUIRE(lua_istable(L, -1));
+    lua_createtable(L, 0, 0);
+    lua_insert(L, -2);
+    lua_setmetatable(L, -2);
+    lua_setglobal(L, "foo");
+
+    CHECK(luaL_dostring(L, "return pcall(function() return #foo end)") == LUA_OK);
+    CHECK(lua_toboolean(L, -2) == 0);
+    const std::string error = lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "";
+    CHECK(error.find("Foo:__len is not implemented") != std::string::npos);
+    lua_pop(L, 1);
+    lua_close(L);
+}
+#endif

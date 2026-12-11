@@ -250,6 +250,20 @@ def emit_header(source, classes, namespaces):
             lines.append("            },")
         else:
             lines.append("            {},")
+        if cls["metamethods"]:
+            lines.append("            {")
+            for mm in cls["metamethods"]:
+                lines.append(
+                    '                MetamethodSpec{"%s", %d, %d},'
+                    % (
+                        cxx_escape(mm["name"]),
+                        mm["argc"] if mm["argc"] is not None else 0,
+                        mm["returns"] if mm["returns"] is not None else 0,
+                    )
+                )
+            lines.append("            },")
+        else:
+            lines.append("            {},")
         lines.append("        },")
     lines += [
         "    };",
@@ -279,9 +293,10 @@ def main():
 
     total = sum(len(c["methods"]) for c in classes + namespaces)
     props = sum(len(c["properties"]) for c in classes + namespaces)
+    metas = sum(len(c["metamethods"]) for c in classes + namespaces)
     print(
-        "generated %d classes / %d namespaces / %d methods / %d properties"
-        % (len(classes), len(namespaces), total, props)
+        "generated %d classes / %d namespaces / %d methods / %d properties / %d metamethods"
+        % (len(classes), len(namespaces), total, props, metas)
     )
     print("  " + SPEC_JSON)
     print("  " + SPEC_HEADER)

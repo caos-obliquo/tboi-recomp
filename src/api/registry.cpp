@@ -108,6 +108,23 @@ std::size_t apply(const ApiSpec& spec, Binding& binding) {
         }
     }
 
+    // Metamethods go on the class table itself, which is the instance
+    // metatable, so the stub is registered exactly like a method but under a
+    // top-level Lua metamethod key.
+    for (const auto& cls : spec.classes) {
+        for (const auto& meta : cls.metamethods) {
+            if (meta.name.empty()) continue;
+
+            table_storage().push_back(
+                TrampolineInfo{cls.name, meta.name, meta.argc, meta.returns});
+
+            if (binding.register_metamethod(cls.name, meta.name,
+                                            not_implemented_trampoline())) {
+                ++registered;
+            }
+        }
+    }
+
 #if ISAEC_HAS_LUA
     // With Lua present, the trampoline is swapped for one that raises. The
     // stub above exists so the core links and tests run without an interpreter.
@@ -140,6 +157,11 @@ std::size_t apply(const ApiSpec& spec, Binding& binding) {
                         lua_setfield(L, -2, prop.name.c_str());
                     }
                     lua_pop(L, 1);
+                }
+                for (const auto& meta : cls.metamethods) {
+                    if (meta.name.empty()) continue;
+                    install_raising(L, cls.name.c_str(), meta.name.c_str());
+                    lua_setfield(L, -2, meta.name.c_str());
                 }
             }
             lua_pop(L, 1);

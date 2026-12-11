@@ -226,6 +226,44 @@ bool Binding::register_property(std::string_view cls, std::string_view prop, Nat
     return true;
 }
 
+bool Binding::register_metamethod(std::string_view cls, std::string_view metamethod,
+                                  NativeFunction fn) {
+    if (fn == nullptr || metamethod.empty()) return false;
+    auto* entry = find(cls);
+    if (entry == nullptr) return false;
+
+    bool replaced = false;
+    for (auto& slot : entry->metamethods) {
+        if (slot.name == metamethod) {
+            slot.fn = fn;
+            replaced = true;
+            break;
+        }
+    }
+    if (!replaced) {
+        entry->metamethods.push_back(MetamethodSlot{std::string(metamethod), fn});
+    }
+    std::sort(entry->metamethods.begin(), entry->metamethods.end(),
+              [](const MetamethodSlot& a, const MetamethodSlot& b) { return a.name < b.name; });
+
+#if ISAEC_HAS_LUA
+    if (state_ != nullptr) {
+        auto* L = static_cast<lua_State*>(state_);
+        // The class table is the instance metatable, so a metamethod is a
+        // top-level key, not a member of __index.
+        lua_getfield(L, LUA_REGISTRYINDEX, cls.data());  // NOLINT
+        if (lua_istable(L, -1)) {
+            lua_pushcfunction(L, reinterpret_cast<lua_CFunction>(fn));
+            lua_setfield(L, -2, metamethod.data());
+        }
+        lua_pop(L, 1);
+    }
+#else
+    (void)fn;
+#endif
+    return true;
+}
+
 NativeFunction Binding::resolve(std::string_view cls, std::string_view method) const {
     // Walk up the __parent chain. Bounded by class count so a cycle introduced
     // by a malformed spec cannot hang the caller.
@@ -259,6 +297,21 @@ PropertyBinding Binding::resolve_property(std::string_view cls, std::string_view
         current = entry->parent;
     }
     return binding;
+}
+
+NativeFunction Binding::resolve_metamethod(std::string_view cls,
+                                           std::string_view metamethod) const {
+    std::string_view current = cls;
+    for (usize hops = 0; hops <= classes_.size(); ++hops) {
+        const auto* entry = find(current);
+        if (entry == nullptr) return nullptr;
+        for (const auto& slot : entry->metamethods) {
+            if (slot.name == metamethod) return slot.fn;
+        }
+        if (entry->parent.empty()) return nullptr;
+        current = entry->parent;
+    }
+    return nullptr;
 }
 
 std::string_view Binding::parent_of(std::string_view cls) const {

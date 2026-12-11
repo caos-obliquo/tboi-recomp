@@ -1771,3 +1771,52 @@ resampler; and the game's own channel count, volume curve and overflow policy
 have not been measured, so the 16-voice refusal rule is this engine's decision,
 not a recovered one. No game audio is used by any test: the sine is generated in
 memory.
+
+## 47. Metamethods are a first-class binding member (#35)
+
+The generated spec had carried 76 metamethods since it was first written, and
+nothing registered them: `ClassSpec` had methods and properties only, so
+`tools/gen-api-spec.py` parsed the list and dropped it before emitting the C++
+header. A class's `__len`, `__add` or `__call` therefore existed as a fact in
+`bindings/isaac-api-spec.json` and as nothing at all at runtime.
+
+`Binding` now treats a metamethod as its own member kind. Unlike a method, which
+lives inside the class's `__index` table, a metamethod is a top-level key on the
+class table itself, because that table *is* the instance metatable.
+`register_metamethod(cls, key, fn)` installs it there, `resolve_metamethod`
+walks the `__parent` chain the same way `resolve` does, and re-registering a key
+replaces its function instead of appending a duplicate. Without Lua every call
+is a validated no-op, so the core stays testable and linkable on hosts with no
+interpreter, exactly like methods and properties.
+
+`MetamethodSpec` carries the name and the shape-census `argc`/`returns`, and
+`apply()` registers each one behind `not_implemented_trampoline()`, records it
+in the trampoline table, and — with Lua attached — swaps in the raising closure
+that names the class and key. A script that indexes or calls an unimplemented
+metamethod now fails loudly instead of seeing `nil`.
+
+Measured on this branch:
+
+- `python3 tools/gen-api-spec.py` — `generated 64 classes / 3 namespaces /
+  1003 methods / 461 properties / 76 metamethods`; `bindings/isaac-api-spec.json`
+  is byte-identical to before (the JSON always carried them), and the generated
+  header now emits them.
+- `./build/tests/isaec_tests` — **236 cases, 0 failed** (232 before, plus
+  `binding_registers_metamethods`,
+  `binding_metamethods_resolve_through_the_parent_chain`,
+  `binding_installs_metamethods_on_the_class_table` and
+  `spec_installs_a_raising_metamethod_on_the_class_table`).
+- The two spec cases assert the applied surface is 1540 members
+  (1003 + 461 + 76) and that the trampoline table's last entry is the last
+  metamethod in spec order, `intValues:__len`.
+- The Lua case registers `Foo.__len`, sets that class table as a plain table's
+  metatable, and asserts `#foo` returns the value the C function pushed. A
+  second case applies a one-class spec and asserts `#foo` raises
+  `Foo:__len is not implemented`.
+
+**Not established:** the 76 spec metamethods are registered but still stubs.
+Seventeen of them have hand-written native implementations (6 `Vector`,
+6 `BitSet128`, 5 `RNG`-adjacent) and those classes still install their own
+metatables directly in `*_lua.cpp` instead of going through `Binding`; moving
+them onto `register_metamethod` is a separate change. No game metamethod
+semantics were recovered here — only the wiring from spec to runtime.
