@@ -183,7 +183,7 @@ smaller and more precise, never to round up.
 ## 6. Branching and repository settings
 
 `main` is protected. Direct pushes, force pushes and branch deletion are
-blocked; all 9 CI check contexts are required; history must be linear; review
+blocked; all 10 CI check contexts are required; history must be linear; review
 threads must be resolved.
 
 - **One branch per issue.** Prefix `feature/`, `fix/`, `add/` or `docs/`,
@@ -194,6 +194,12 @@ threads must be resolved.
   required context blocks every merge forever, which is worse than a red build.
 - **Adding a CI job means adding its context to the protected list in the same
   change.** A job that is not required is decorative.
+- **A required context that cannot be *scheduled* is a different failure from
+  one whose *name* is wrong.** `macos-arm64` was required and never dispatched:
+  every run waited for a runner and was cancelled, which blocks every merge for
+  a reason no code change can fix. Demote such a job to non-blocking, record
+  the coverage loss here, and remove it from the required list in the same
+  change; do not wait indefinitely for a scheduler problem to clear.
 
 **Required approvals are 0, deliberately.** This repository has one
 collaborator: the owner. GitHub does not count a PR author's own approval, so
