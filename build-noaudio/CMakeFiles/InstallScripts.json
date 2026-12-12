@@ -1,9 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"/home/caos/.local/share/opencode/worktree/e7768f/fix/176-raising-closure-names/build-noaudio/cmake_install.cmake",
-		"/home/caos/.local/share/opencode/worktree/e7768f/fix/176-raising-closure-names/build-noaudio/third_party/cmake_install.cmake",
-		"/home/caos/.local/share/opencode/worktree/e7768f/fix/176-raising-closure-names/build-noaudio/tests/cmake_install.cmake"
-	],
-	"Parallel" : false
-}
