@@ -261,23 +261,21 @@ void install_vector_class(Binding& binding) {
     // other value classes.
     ValueClass::install(L, kVectorClassName);
 
-    // The arithmetic metamethods live on the metatable of the instances.
-    ValueClass::push_metatable(L, kVectorClassName);
-    if (lua_istable(L, -1)) {
-        lua_pushcfunction(L, vector_meta_add);
-        lua_setfield(L, -2, "__add");
-        lua_pushcfunction(L, vector_meta_sub);
-        lua_setfield(L, -2, "__sub");
-        lua_pushcfunction(L, vector_meta_mul);
-        lua_setfield(L, -2, "__mul");
-        lua_pushcfunction(L, vector_meta_div);
-        lua_setfield(L, -2, "__div");
-        lua_pushcfunction(L, vector_meta_unm);
-        lua_setfield(L, -2, "__unm");
-        lua_pushcfunction(L, vector_meta_tostring);
-        lua_setfield(L, -2, "__tostring");
+    // The arithmetic metamethods go through the binding core, which writes the
+    // class table and the instance metatable together. Registering them by hand
+    // here is how the two tables drifted apart.
+    const struct {
+        const char* name;
+        lua_CFunction fn;
+    } kMetamethods[] = {
+        {"__add", vector_meta_add},      {"__sub", vector_meta_sub},
+        {"__mul", vector_meta_mul},      {"__div", vector_meta_div},
+        {"__unm", vector_meta_unm},      {"__tostring", vector_meta_tostring},
+    };
+    for (const auto& meta : kMetamethods) {
+        binding.register_metamethod(kVectorClassName, meta.name,
+                                    reinterpret_cast<NativeFunction>(meta.fn));
     }
-    lua_pop(L, 1);
 
     // The methods. register_method replaces the stub the generated spec
     // installed, in the binding core and in the class table's __index table.

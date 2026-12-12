@@ -1969,3 +1969,52 @@ than returning noise.
 
 PR #147 carried this material but was branched before the handoff grew; it is
 superseded by this section.
+
+## 51. One metamethod path, one metatable per value class (#178)
+
+#170 wired the spec's 76 metamethods into `Binding`, but a registered metamethod
+could never run for a value class. `Binding::register_class` keeps the class
+table at `LUA_REGISTRYINDEX[class]`; `ValueClass` creates a *second* table in
+`__isaec_value_metatables` and makes that the instance metatable. Methods and
+properties still worked because one `__index` function on the instance metatable
+reads the class table's `__propget`/`__index`. Lua dispatches operators from the
+instance metatable only, so `__len` on the class table was unreachable — `#v`
+returned 0 instead of raising.
+
+`Binding` remains the source of truth. `register_metamethod` now writes the class
+table and calls `set_value_metamethod`, which mirrors the key onto the instance
+metatable when one exists; `push_class_metatable` copies the class table's
+metamethods when it creates that metatable, so a registration that happens before
+the class is installed is picked up later. `apply()` also copies the raising
+closure it installs, so an unimplemented operator fails through Lua's dispatch
+rather than returning a no-op. `__gc` is the exception: it stays the harmless
+`not_implemented_trampoline` on the class table, because the collector invokes
+whatever the instance metatable holds and a raise there happens inside a
+collection.
+
+The 17 native metamethods now register through the same call instead of writing
+their own metatable by hand: Vector `__add,__sub,__mul,__div,__unm,__tostring`,
+BitSet128 `__band,__bor,__bxor,__bnot,__eq,__tostring`, Color `__mul`. The
+`__call` constructor stays where it was — on a table used as the *class table's*
+metatable — because it makes the class callable, not its instances.
+
+Measured on this branch:
+
+- `./build/tests/isaec_tests` — **239 cases, 0 failed** (237 before).
+- `-DISAEC_WITH_AUDIO=OFF` — **231 cases, 0 failed**.
+- `-fsanitize=address,undefined` — **239 cases, 0 failed**, no diagnostics.
+- New case `spec_metamethods_reach_value_class_instances`: a one-class spec puts
+  a raising `__len` on `Vector`, a real `ValueClass` instance is created, and
+  `#v` raises `Vector:__len is not implemented`. Removing the copy makes it
+  return a number instead, which is the captured pre-fix behaviour.
+- New case `spec_gc_stub_does_not_raise_from_the_collector`: after applying a
+  spec with only `__gc`, invoking the class table's `__gc` directly returns
+  normally, and collecting an instance does not raise. Skipping the raising swap
+  for `__gc` makes the direct call fail, so the control isolates the skip.
+
+**Not established:** only Vector, BitSet128 and Color instances were exercised
+through Lua here; the other value classes keep their existing hand-installed
+pieces. Whether the shipping game's metatables are one table or two is not
+measured — this makes our two agree, which is what the engine needs, not a claim
+about the original's layout. The 49 `__gc` entries in the spec are still stubs;
+no class has a real finalizer.

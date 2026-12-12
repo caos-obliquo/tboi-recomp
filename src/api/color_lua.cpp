@@ -154,13 +154,11 @@ void install_color_class(Binding& binding) {
     // has to exist first: apply the generated spec before this call.
     ValueClass::install(L, kColorClassName);
 
-    // The multiplication metamethod mutates the left operand.
-    ValueClass::push_metatable(L, kColorClassName);
-    if (lua_istable(L, -1)) {
-        lua_pushcfunction(L, color_meta_mul);
-        lua_setfield(L, -2, "__mul");
-    }
-    lua_pop(L, 1);
+    // The multiplication metamethod mutates the left operand. It goes through
+    // the binding core, which writes both the class table and the instance
+    // metatable.
+    binding.register_metamethod(kColorClassName, "__mul",
+                                reinterpret_cast<NativeFunction>(color_meta_mul));
 
     struct Method {
         const char* name;
