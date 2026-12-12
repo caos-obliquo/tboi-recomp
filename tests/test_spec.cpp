@@ -1,5 +1,6 @@
 #include "isaec/api/binding.hpp"
 #include "isaec/api/generated/isaac_api_spec.hpp"
+#include "isaec/api/lua_value.hpp"
 #include "isaec/api/registry.hpp"
 
 #include "test_harness.hpp"
@@ -288,6 +289,78 @@ ISAEC_TEST(spec_raising_closures_name_their_own_member) {
         CHECK(error.find(probe.expected) != std::string::npos);
         lua_pop(L, 2);
     }
+    lua_close(L);
+}
+#endif
+
+#if ISAEC_HAS_LUA
+ISAEC_TEST(spec_metamethods_reach_value_class_instances) {
+    lua_State* L = luaL_newstate();
+    REQUIRE(L != nullptr);
+    luaL_openlibs(L);
+
+    Binding binding;
+    binding.attach(L);
+
+    ApiSpec spec;
+    spec.source = "test";
+    spec.classes.push_back(isaec::api::ClassSpec{
+        "Vector", "", {}, {}, {isaec::api::MetamethodSpec{"__len", 0, 1}},
+    });
+
+    isaec::api::reset_trampoline_table();
+    REQUIRE(isaec::api::apply(spec, binding) == 1);
+
+    // A value class creates a second metatable, the one Lua dispatches
+    // operators from. #v has to reach the raising stub through it.
+    isaec::api::ValueClass::install(L, "Vector");
+    isaec::api::ValueClass::push(L, "Vector", 8);
+    lua_setglobal(L, "v");
+
+    CHECK(luaL_dostring(L, "return pcall(function() return #v end)") == LUA_OK);
+    CHECK(lua_toboolean(L, -2) == 0);
+    const std::string error = lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "";
+    CHECK(error.find("Vector:__len is not implemented") != std::string::npos);
+    lua_pop(L, 2);
+    lua_close(L);
+}
+
+ISAEC_TEST(spec_gc_stub_does_not_raise_from_the_collector) {
+    lua_State* L = luaL_newstate();
+    REQUIRE(L != nullptr);
+    luaL_openlibs(L);
+
+    Binding binding;
+    binding.attach(L);
+
+    ApiSpec spec;
+    spec.source = "test";
+    spec.classes.push_back(isaec::api::ClassSpec{
+        "Bar", "", {}, {}, {isaec::api::MetamethodSpec{"__gc", 0, 0}},
+    });
+
+    isaec::api::reset_trampoline_table();
+    REQUIRE(isaec::api::apply(spec, binding) == 1);
+
+    // apply() must leave __gc as the harmless trampoline: the collector calls
+    // whatever the class table holds, so a raising closure here would throw
+    // from inside a collection. Calling it directly proves which one it is.
+    lua_getfield(L, LUA_REGISTRYINDEX, "Bar");
+    lua_getfield(L, -1, "__gc");
+    lua_remove(L, -2);
+    CHECK(lua_pcall(L, 0, 0, 0) == LUA_OK);
+    lua_pop(L, 1);
+
+    isaec::api::ValueClass::install(L, "Bar");
+    isaec::api::ValueClass::push(L, "Bar", 8);
+    lua_setglobal(L, "b");
+    lua_pushnil(L);
+    lua_setglobal(L, "b");  // drop the last reference so the finalizer runs
+
+    CHECK(luaL_dostring(L, "return pcall(function() collectgarbage('collect') end)")
+          == LUA_OK);
+    CHECK(lua_toboolean(L, -1) == 1);
+    lua_pop(L, 1);
     lua_close(L);
 }
 #endif

@@ -31,8 +31,59 @@ void push_metatables_table(lua_State* L) {
     lua_setfield(L, LUA_REGISTRYINDEX, kMetatablesKey);
 }
 
+// Class-table keys that describe the class rather than an operator. They must
+// not be copied onto the instance metatable: __index and __newindex there are
+// the dispatch functions, and __propget/__propset only make sense on the class
+// table the dispatcher reads.
+bool is_structural_key(const char* key) {
+    static const char* const kStructural[] = {
+        "__class", "__parent", "__index", "__newindex", "__propget",
+        "__propset", "__const", "__type", "__name",
+    };
+    for (const char* structural : kStructural) {
+        if (std::strcmp(structural, key) == 0) return true;
+    }
+    return false;
+}
+
+// True for a Lua metamethod key: `__`-prefixed and not one of the structural
+// keys above. `__gc` is a metamethod like any other here; apply() is what keeps
+// it a no-op on the class table, because the collector calls whatever the
+// instance metatable holds.
+bool is_metamethod_key(const char* key) {
+    if (key == nullptr || key[0] != '_' || key[1] != '_') return false;
+    return !is_structural_key(key);
+}
+
+// Copies the class table's metamethods onto the metatable on top of the stack.
+// The class table is the binding core's `registry[class_name]`; the metatable
+// being built is the one Lua dispatches from, so each function has to exist on
+// both. Called only when the metatable is created, because
+// set_value_metamethod keeps an existing one current.
+void copy_class_metamethods(lua_State* L, const char* class_name) {
+    const int target = lua_gettop(L);
+    lua_getfield(L, LUA_REGISTRYINDEX, class_name);
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        return;
+    }
+    lua_pushnil(L);
+    while (lua_next(L, -2) != 0) {
+        // key at -2, value at -1, class table at -3.
+        if (lua_type(L, -2) == LUA_TSTRING && lua_isfunction(L, -1) &&
+            is_metamethod_key(lua_tostring(L, -2))) {
+            lua_pushvalue(L, -2);  // the key
+            lua_pushvalue(L, -2);  // the function
+            lua_settable(L, target);
+        }
+        lua_pop(L, 1);  // the value; the key stays for lua_next
+    }
+    lua_pop(L, 1);  // the class table
+}
+
 // The metatable of `class_name`, created on first use. The metatable carries
-// the type name, a no-op collector hook and the read and write dispatch.
+// the type name, a no-op collector hook, the read and write dispatch, and any
+// metamethod the class table already has.
 void push_class_metatable(lua_State* L, const char* class_name) {
     push_metatables_table(L);
     lua_getfield(L, -1, class_name);
@@ -42,11 +93,12 @@ void push_class_metatable(lua_State* L, const char* class_name) {
     }
     lua_pop(L, 1);
 
-    lua_createtable(L, 0, 6);
+    lua_createtable(L, 0, 8);
     lua_pushstring(L, class_name);  // NOLINT(google-runtime-printf)
     lua_setfield(L, -2, "__name");
     lua_pushcfunction(L, [](lua_State* /*state*/) -> int { return 0; });
     lua_setfield(L, -2, "__gc");
+    copy_class_metamethods(L, class_name);
 
     // Remember it for the next instance: the metatables table is below the
     // metatable and the copy on the top of the stack.
@@ -161,6 +213,68 @@ int value_newindex_dispatch(lua_State* L) {
 #endif  // ISAEC_HAS_LUA
 
 }  // namespace
+
+#if ISAEC_HAS_LUA
+namespace {
+
+// Pushes the metatables table and the class's metatable. Returns true with both
+// on the stack, false with nothing left when the class has no value metatable
+// yet — which only means the class is not installed as a value class, or that
+// install() has not run and will copy the class table on creation.
+bool push_existing_value_metatable(lua_State* L, const char* class_name) {
+    push_metatables_table(L);
+    lua_getfield(L, -1, class_name);
+    if (lua_istable(L, -1)) return true;
+    lua_pop(L, 2);
+    return false;
+}
+
+}  // namespace
+#endif
+
+bool set_value_metamethod(void* state, const char* class_name, const char* key, void* fn) {
+#if ISAEC_HAS_LUA
+    if (state == nullptr || class_name == nullptr || key == nullptr || fn == nullptr) {
+        return false;
+    }
+    if (!is_metamethod_key(key)) return false;
+    auto* L = as_state(state);
+    if (!push_existing_value_metatable(L, class_name)) return false;
+    lua_pushcfunction(L, reinterpret_cast<lua_CFunction>(fn));
+    lua_setfield(L, -2, key);
+    lua_pop(L, 2);
+    return true;
+#else
+    (void)state;
+    (void)class_name;
+    (void)key;
+    (void)fn;
+    return false;
+#endif
+}
+
+bool set_value_metamethod_from_stack(void* state, const char* class_name, const char* key,
+                                     int index) {
+#if ISAEC_HAS_LUA
+    if (state == nullptr || class_name == nullptr || key == nullptr) return false;
+    if (!is_metamethod_key(key)) return false;
+    auto* L = as_state(state);
+    // Resolve a relative index before anything is pushed, so the caller can
+    // keep using the value's original position.
+    if (index < 0 && index > LUA_REGISTRYINDEX) index = lua_gettop(L) + index + 1;
+    if (!push_existing_value_metatable(L, class_name)) return false;
+    lua_pushvalue(L, index);
+    lua_setfield(L, -2, key);
+    lua_pop(L, 2);
+    return true;
+#else
+    (void)state;
+    (void)class_name;
+    (void)key;
+    (void)index;
+    return false;
+#endif
+}
 
 void ValueClass::install(void* state, const char* class_name) {
 #if ISAEC_HAS_LUA

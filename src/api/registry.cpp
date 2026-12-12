@@ -10,6 +10,7 @@
 // identity. The dispatcher resolves that from a registration-order table.
 
 #include "isaec/api/registry.hpp"
+#include "isaec/api/lua_value.hpp"
 
 #include <string>
 #include <vector>
@@ -103,9 +104,10 @@ std::size_t apply(const ApiSpec& spec, Binding& binding) {
         }
     }
 
-    // Metamethods go on the class table itself, which is the instance
-    // metatable, so the stub is registered exactly like a method but under a
-    // top-level Lua metamethod key.
+    // Metamethods are members of the class table under their own operator key,
+    // not of __index. register_metamethod mirrors them onto the value-class
+    // instance metatable when one exists, which is the table Lua dispatches
+    // operators from.
     for (const auto& cls : spec.classes) {
         for (const auto& meta : cls.metamethods) {
             if (meta.name.empty()) continue;
@@ -155,7 +157,17 @@ std::size_t apply(const ApiSpec& spec, Binding& binding) {
                 }
                 for (const auto& meta : cls.metamethods) {
                     if (meta.name.empty()) continue;
+                    // __gc is called by the collector, not by a script. A
+                    // raising stub there would throw from inside a collection,
+                    // so the class table keeps the harmless no-op trampoline
+                    // registered above and the instance metatable keeps its own
+                    // no-op finalizer.
+                    if (meta.name == "__gc") continue;
                     install_raising(L, cls.name.c_str(), meta.name.c_str());
+                    // The same closure goes on the value-class metatable, which
+                    // is the table Lua dispatches operators from.
+                    set_value_metamethod_from_stack(binding.state(), cls.name.c_str(),
+                                                    meta.name.c_str(), -1);
                     lua_setfield(L, -2, meta.name.c_str());
                 }
             }

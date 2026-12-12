@@ -122,10 +122,9 @@ void install_bitset128_class(Binding& binding) {
 
     ValueClass::install(L, kBitSet128ClassName);
 
-    // The instance metatable carries the metamethods. The `l` and `h`
-    // properties come from the generated field class, which has to have been
-    // installed already.
-    ValueClass::push_metatable(L, kBitSet128ClassName);
+    // The `l` and `h` properties come from the generated field class, which has
+    // to have been installed already. The metamethods go through the binding
+    // core so the class table and the instance metatable cannot drift apart.
     struct Metamethod {
         const char* name;
         lua_CFunction fn;
@@ -136,10 +135,9 @@ void install_bitset128_class(Binding& binding) {
         {"__eq", bitset_meta_eq},       {"__tostring", bitset_meta_tostring},
     };
     for (const auto& method : kMetamethods) {
-        lua_pushcfunction(L, method.fn);
-        lua_setfield(L, -2, method.name);
+        binding.register_metamethod(kBitSet128ClassName, method.name,
+                                    reinterpret_cast<NativeFunction>(method.fn));
     }
-    lua_pop(L, 1);
 
     struct Method {
         const char* name;

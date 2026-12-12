@@ -12,6 +12,7 @@
 //      so the inheritance model is testable on a host with no interpreter.
 
 #include "isaec/api/binding.hpp"
+#include "isaec/api/lua_value.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -249,14 +250,18 @@ bool Binding::register_metamethod(std::string_view cls, std::string_view metamet
 #if ISAEC_HAS_LUA
     if (state_ != nullptr) {
         auto* L = static_cast<lua_State*>(state_);
-        // The class table is the instance metatable, so a metamethod is a
-        // top-level key, not a member of __index.
+        // The class table is where the binding core keeps the member, but it
+        // is not what Lua dispatches an operator from: value classes create a
+        // separate instance metatable (lua_value.cpp). Write both, and keep
+        // the instance metatable current when it already exists.
         lua_getfield(L, LUA_REGISTRYINDEX, cls.data());  // NOLINT
         if (lua_istable(L, -1)) {
             lua_pushcfunction(L, reinterpret_cast<lua_CFunction>(fn));
             lua_setfield(L, -2, metamethod.data());
         }
         lua_pop(L, 1);
+        set_value_metamethod(state_, cls.data(), metamethod.data(),
+                             reinterpret_cast<void*>(fn));
     }
 #else
     (void)fn;

@@ -4,6 +4,27 @@
 
 namespace isaec::api {
 
+// Copies `key` onto the value-class metatable of `class_name`, creating nothing.
+// This is how a metamethod registered on the class table (the table the binding
+// core owns) reaches the table Lua actually uses for an instance: the two are
+// distinct, and a metamethod is dispatched by Lua from the instance metatable,
+// not through the class table's __index dispatcher.
+//
+// Returns false when the class has no value metatable yet. That is not a
+// failure: the metatable is created from the class table on first use, so a
+// registration that happens earlier is picked up then. `__gc` is copied like
+// any other key: apply() keeps it harmless on the class table, which is where
+// the copy comes from (see registry.cpp).
+bool set_value_metamethod(void* state, const char* class_name, const char* key, void* fn);
+
+// The same, for a function already on `state`'s Lua stack at `index` (an
+// absolute index is safest; a relative one is resolved before anything is
+// pushed). apply() uses it so the closure that raises "not implemented" is
+// shared, not re-created, and the instance metatable sees the same function as
+// the class table.
+bool set_value_metamethod_from_stack(void* state, const char* class_name, const char* key,
+                                     int index);
+
 // Support for Lua value classes.
 //
 // A value class is a userdata type with a metatable. Its members do not live
