@@ -412,6 +412,170 @@ hits, as did mode 0x00 bogocrypt1 over the same bytes. They are therefore an
 unresolved third arm. The decoder fails them explicitly instead of returning
 noise, and no claim in this document depends on them.
 
+### 9.7 Address correction for the PRNG chain (measured 2026-12-07)
+
+The VAs quoted in §9.0-§9.2 for the PRNG do **not** resolve to PRNG code in the
+shipped `isaac-ng.exe` (the same SHA256 as §9.0). Re-reading the image this
+session found:
+
+| quoted as | what is actually there |
+|---|---|
+| `0xaa93e0` PRNG | an LZ bit-reader / table routine |
+| `0xa89d70` stored-block XOR | `int3` padding; `0xa89d80` is OpenGL texture code |
+| `0xa89f80` MiniZ wrapper | stub to `0xb3b850` |
+
+The real 64-bit LCG is at **`0xaca460`**, called from `0xaaad8a` and `0xaaae13`.
+Its multiplier bytes `2d f4 51 58` / `2d 7f 95 4c` sit at file offsets
+`0x6c98a1` / `0x6c98a6` -> VAs `0xaca4a1` / `0xaca4a6`. The seed preparation
+and the 256-word generation loop match §9.2's written formulas, with one
+addition: the output word is computed from the **old** state before the state is
+advanced, then 256 dwords are stored.
+
+Two further routines were not in the earlier chain:
+
+- **`0xaca520`** refills a 256-dword table with ISAAC-like shifts
+  (13, 6, 2, 16), state at `[ecx+0x804]` / `[ecx+0x808]`.
+- **`0xaaae30`** walks that table one byte at a time and XORs it into the
+  payload, refilling every 256 dwords through `0xaca520`.
+- Class methods `0xaaad20` (seed 0) and `0xaaadb0` (seed argument) allocate a
+  `0x810`-byte state and call `0xaca460`.
+
+This makes the untested hypothesis for the 2647 unresolved entries: stored
+chunks are XORed with the **table-refilled stream** (`0xaaae30` + `0xaca520`),
+not with raw LCG words. The earlier 1826-candidate brute force in §9.5 varied
+seed formulas but not this refill, so its zero-hit result does not rule it out.
+
+Measured on failing entries this session: `repentance.a` entries 531-535 are
+sequences of `0x400` chunks (flag set on the final chunk only), assemble to
+exactly the declared size, and their payload is random-looking (printable ratio
+~0.38, zero ratio ~0.005). Entry 536 starts with a compressed chunk (`len 232`)
+but its declared size (17,863) exceeds its span (4,639) and inflate fails.
+Entries 531-535 have no name in the shipped manifest. This is compatible with
+"stored chunks are ciphertext whose arm is selected by a field not yet
+identified" and is recorded here rather than acted on: **no XOR is applied by
+the production decoder**, and no claim in this document depends on the third arm.
+
+### 9.8 The mode 0x02 reader, read end to end
+
+Decompiling the callers of the wrapper settles what feeds it, and sharpens the
+contradiction above instead of resolving it.
+
+`0xa88c20` initialises the reader. It resets the source offset
+(`[esi+0x18]`), produced count (`[esi+0xc20]`), output position (`[esi+0xc1c]`)
+and EOF flag (`[esi+0xc28]`), then switches on the mode byte at
+`[[esi+4]+4]`:
+
+| mode | action |
+|---|---|
+| 1 | LZ path (`0xaa64a0` then `0xaa6270`) |
+| 2 | `0xaaadb0` with the entry's special hash `[entry+8]`, on the object at `[esi+0x14]`, then the source callback `entry+0xc` |
+| other | seed `([entry+8] ^ 0xf9524287) \| 1`, same callback |
+
+`0xa88cc0` is the mode-2 reader. Its object holds the source stream at
+`[edi+0xc]`, the source offset at `[edi+0x18]`, a chunk buffer at `[edi+0x1c]`,
+the output buffer at `[edi+0x81c]`, the produced count at `[edi+0xc20]`, the
+output position at `[edi+0xc1c]`, the EOF flag at `[edi+0xc28]` and the PRNG
+object at `[edi+0x14]`. Each step reads a `u32 raw`, sets
+`len = raw & 0x7fffffff` and `flag = raw >> 31`, rejects `len >= 0x800`, reads
+`len` bytes into `[edi+0x1c]`, and calls:
+
+```
+0xaab040(dst=[edi+0x81c], dst_size=0x400,
+         src=[edi+0x1c], src_size=len, flag)
+```
+
+with `ecx = [edi+0x14]`, the special-hash-seeded PRNG object. `0xa89060` is the
+same pattern for the streamed variant.
+
+The wrapper itself is:
+
+```
+if (state->stored_flag == 0) {
+    stored = (flag == 0 && src_size == dst_size);
+    state->stored_flag = stored;
+    if (!stored) {
+        inflate(dst, dst_size, src, src_size, (flag ^ 1) * 2);
+        return produced;
+    }
+}
+memcpy(dst, src, src_size);
+xor_stream(state, dst, src_size);   // 0xaaae30
+return src_size;
+```
+
+So the stored arm is selected when the chunk is not the final chunk and its
+length equals the 1024-byte destination. It copies the bytes and then XORs them
+with the table-refilled stream. `0xaa6890`, the compressed arm, is a full
+standard zlib inflater, which is what `decode_chunked` already does.
+
+**The apparent contradiction is resolved by measurement.** Entries that decode
+today contain no `0x400` chunks at all: across the 1155 decoded entries the
+stored chunk count is zero (`decoded_with_stored = 0`). Every one of the 2647
+entries that fail to decode contains at least one stored chunk
+(`failing_with_stored = 2647`). The native stored arm therefore applies exactly
+to the unresolved third arm and never touches a payload the production decoder
+already decodes. §9.0's sentence about 203 PNGs mixing `0x400` chunks with
+DEFLATE chunks is retracted: those PNGs are compressed-only. The "stored chunk
+= copy" rule is a description of the *decoded* arm only; the native code XORs
+the third arm after copying it.
+
+Consequences for #110: compressed mode-2 chunks need standard zlib, not a
+bespoke MiniZ port, and the corrected PRNG transcription applies to an arm the
+1155 decoded entries do not exercise. The 2647 unresolved entries stay
+unresolved, with this call path recorded so the next attempt starts from the
+reader rather than from the seed brute force.
+
+### 9.9 The stored-arm stream, transcribed and tested (measured 2026-12-07)
+
+With the reader confirmed, the stored arm's obfuscation was transcribed
+instruction by instruction from `0xaca460`, `0xaca600`, `0xaca520` and
+`0xaaae30`, then applied to the third arm. The transcription is exact as far as
+the disassembly shows:
+
+- `0xaca460(seed)`: `h = ((seed<<15)^seed)<<8 ^ (seed>>9) ^ seed`; state
+  `(h, seed)`; 256 times, emit `rotr32(((lo>>27)|(hi<<5)) ^ (hi>>13), hi>>27)`
+  from the old state, then `state = state*0x5851f42d4c957f2d + 0x7f`; then call
+  `0xaca600` and set the stream index byte to zero.
+- `0xaca600`: eight accumulators seeded with
+  `0x1367df5a, 0x95d90059, 0xc3163e4b, 0x0f421ad8,
+   0xd92a4a78, 0xa51a3c49, 0xc4efea1b, 0x30609119`;
+  two 32-pass mixing rounds over eight-word groups, first over the 256 LCG
+  words writing `table[0..255]`, then over `table` rewriting it in place. The
+  shift/add/xor order is bespoke (for example `c += d` before `b ^= c>>2`),
+  not canonical Jenkins ISAAC-64; assuming the named algorithm silently
+  changes the output.
+- `0xaca520`: `count++`, `carry += count`, then per table slot
+  `x=table[i]`, rotate `rng` by `i&3` shifts `{13,6,2,16}`, `rng ^= r`,
+  `rng += table[(i-128)&255]`, `table[i] = table[(x>>2)&255] + rng + carry`,
+  `carry = table[(table[i]>>10)&255] + x`, `mem[i] = carry`.
+- `0xaaae30`: one output byte per keystream byte, words consumed
+  little-endian from `mem[]`; refill through `0xaca520` after word 255 and
+  reset the index.
+- Seed path: `0xa88c20` mode 2 calls `0xaaadb0` with the entry's `[entry+8]`
+  field (the `specialHash` column) on the object at `[reader+0x14]`.
+
+Tested on `repentance.a` entry 531 (7730 bytes = 7 x 1024 stored + 562 final,
+`flag` set) and entry 532 (5430 bytes), with seeds `specialHash`, `nameHash`,
+`checksum`, `offset`, zero, one, and `(specialHash ^ 0xf9524287) | 1`. Every
+result stayed random: printable ratio 0.371-0.398, zero ratio 0.003-0.005, no
+PNG/XML/RIFF/Ogg magic and no zlib-inflatable output. A head-magic scan over
+the 1818 entries whose first chunk is 1024 bytes, five seeds each, found only
+single-byte `{` and `[` hits at noise frequency and no multi-byte magic.
+
+So the framing, the destination size and the special-hash seeding are all
+confirmed, but the keystream is still not reproduced. The remaining candidates
+are: the in-memory `[entry+8]` is not the on-disk field read here; the stream
+word source, index or refill ordering still differs from the transcription;
+or the third arm's plaintext is itself binary or compressed and has no
+recognisable magic. None is established. The next probe with signal is to stop
+at `0xaab040` in a running game and dump the PRNG object and the entry header
+for one failing entry, instead of searching more seed formulas. Until then the
+production decoder must keep failing these entries explicitly.
+
+Consequences for #110: compressed mode-2 chunks need standard zlib (`0xaa6890`),
+not a bespoke MiniZ port, and the corrected PRNG transcription applies only to
+the 2647 unresolved stored-chunk entries.
+
 ## 10. The mode 0x02 stored-record header
 
 Some mode 0x02 entries do not begin with their payload. Those carry a nine-byte
