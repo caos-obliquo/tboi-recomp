@@ -1022,6 +1022,2207 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-12
+
+### Merged: [#95](https://github.com/caos-obliquo/tboi-recomp/pull/95) — feat(bindings): translate the Vector and Color natives
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-18  **Files:** 11 changed, +1059/-277.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #94. Corrects #38 and #40.
+
+## What changed
+
+The `Vector` and `Color` classes were implemented from public API documentation. The native functions behind their Lua closures were read from the reference binary (`isaac-ng.exe` v1.9.7.17.J460, sha256 `3bdfc8ba...`) and translated instead.
+
+- **Vector** — 15 instance methods, `Vector.FromAngle` on the class table, `X`/`Y`, five arithmetic metamethods. `Clamp`/`Clamped` were previously absent. `Lerp`'s fourth argument is a clamp flag; it mutates the receiver and returns an alias. `Normalize`/`Resize` guard `len > 0` (zero and NaN untouched). `GetAngleDegrees` does not remap `-180 → 180`. Metamethods gained component-wise `vector * vector` and `vector / vector`.
+- **Color** — `Reset`, `SetTint`, `SetColorize`, `SetOffset`, the undocumented `Lerp`, and `__mul`. The block at offsets 16..28 is the colorize RGBA. `__mul` mutates and aliases the left operand, matching the native.
+- `Color:Lerp` and the corrected native addresses are recorded in `docs/binding-surface-findings.md` §18/§19; `README.md` Progress and `docs/HANDOFF.md` §25/§26 updated in the same commit.
+
+## Verification
+
+- `cmake --build build -j$(nproc)` succeeds.
+- `ctest --test-dir build --output-on-failure`: **119 cases, 0 failed**.
+- Oracle: 91 deterministic cases from the owned game under Wine via a probe mod, raw output outside the repository (`/tmp/opencode/isaec-oracle/raw.log`), probe removed after capture. The host was v1.9.7.12.J273, not the reference v1.9.7.17.J460: Vector natives are byte-identical after a `-0x2a640` shift except `Lerp`, which lost the clamp branch, so the reference disassembly remains authoritative for that one. `Color:Lerp` does not exist in the host and is static-only. The version difference is documented.
+
+</details>
+
+#### Closes
+
+- [`x`] [#38](https://github.com/caos-obliquo/tboi-recomp/issues/38) Vector:Lerp takes a fourth boolean argument that the public API does not document (closed)
+- [`x`] [#40](https://github.com/caos-obliquo/tboi-recomp/issues/40) Color: the four methods and __mul call into C++ that is not in the binary (closed)
+- [`x`] [#94](https://github.com/caos-obliquo/tboi-recomp/issues/94) Vector: translate the 18 native methods and prove them against the live game (closed)
+
+#### Commits
+
+- `11e27228` feat(bindings): translate the Vector and Color natives [#94]
+  The two classes were implemented from public API documentation, and the
+  documentation is wrong in several places. The native functions behind their
+  Lua closures were read from the reference binary and translated instead:
+  * Vector: Clamp and Clamped exist and are now implemented; Clamp is not a
+    class-table function. FromAngle is a class-table function, not a method.
+    Lerp's fourth argument is a clamp flag, and Lerp mutates its receiver and
+    returns an alias of it, rather than a new vector. Normalize and Resize
+    leave zero and NaN vectors untouched. GetAngleDegrees does not remap
+    -180 to 180.
+  * Color: Reset, SetTint, SetColorize, SetOffset, __mul and the undocumented
+    Lerp. The block at offsets 16..28 is the colorize RGBA, not padding.
+    The registration-time function pointers differ from the vtable slots
+    quoted in #40.
+  Semantics were checked against the owned game under Wine through a probe
+  mod (91 logged cases). The host was v1.9.7.12.J273, not the reference
+  v1.9.7.17.J460; its Vector natives are byte-identical after a -0x2a640
+  shift except Lerp, which lost the clamp branch, so the reference
+  disassembly stays authoritative there. Color:Lerp does not exist in the
+  host and is static-only. The probe was removed after capture.
+  ctest: 119 cases, 0 failed.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 12 | 9 |
+| `docs/HANDOFF.md` | 59 | 2 |
+| `docs/binding-surface-findings.md` | 192 | 133 |
+| `include/isaec/api/color.hpp` | 52 | 4 |
+| `include/isaec/api/vector.hpp` | 63 | 22 |
+| `src/api/color.cpp` | 80 | 1 |
+| `src/api/color_lua.cpp` | 94 | 1 |
+| `src/api/vector.cpp` | 114 | 25 |
+| `src/api/vector_lua.cpp` | 72 | 12 |
+| `tests/test_color.cpp` | 196 | 19 |
+| `tests/test_vector.cpp` | 125 | 49 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/binding-surface-findings.md`
+
+
+### Merged: [#98](https://github.com/caos-obliquo/tboi-recomp/pull/98) — feat(bindings): translate the RNG natives [#97]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-18  **Files:** 11 changed, +736/-18.
+
+<details>
+<summary>Pull request body</summary>
+
+## What
+
+Translates the five `RNG` natives from the reference binary into C++ and binds them to a callable `RNG` class table:
+
+- `GetSeed` `0x0040c3a0`
+- `SetSeed` `0x007e8fe0`
+- `RandomInt` `0x007e9020`
+- `RandomFloat` `0x007e9080`
+- `Next` `0x007e90f0`
+
+The 16-byte payload is a seed plus three shift counts. `SetSeed` selects one of the 81 rows at `0x00b1f4c8` and clamps the row to 80, as the v1.9.7.17 binary does. The constructor installs seed `0xaa17414f` and row 35 `{5,9,7}` and ignores its arguments. `Next` returns the new seed; `RandomInt(0)` advances and returns 0; `RandomFloat` uses the exact float at `0x00ba9ff0`.
+
+`tests/test_rng.cpp` covers the state, the clamp edges, fixed streams, the exact float values, zero-seed non-crash, callable-table shape and foreign userdata refusal. Suite: **128 cases, 0 failed**.
+
+## Oracle status (partial)
+
+The RNG probe was installed, but the Repentogon launcher did not start an `isaac-ng.exe` process in this session, so no numeric RNG fixtures were captured. The implementation is static-only for now; #97 remains open for the oracle. The host's `SetSeed` (`0x7df450`) also differs: it logs `RNG: Invalid ShiftIdx` and reads the table out of bounds instead of clamping, so it must not be used to probe that path.
+
+## Docs
+
+- `docs/binding-surface-findings.md` §25 — authoritative addresses, shift table, algorithms, zero-seed difference, tests.
+- `docs/HANDOFF.md` §27 — in flight, dead end, next probe.
+- `README.md` Progress — 362 implemented members, 28 native methods, 0/911 closure bodies.
+
+Refs #97. Does not close #97: the oracle acceptance criterion is still open.
+
+</details>
+
+#### Closes
+
+- [`x`] [#97](https://github.com/caos-obliquo/tboi-recomp/issues/97) RNG: translate the 5 native methods and validate seed streams against the live game (closed)
+
+#### Commits
+
+- `66e52b66` feat(bindings): translate the RNG natives [#97]
+  The RNG class is the first stateful value class translated from the reference binary: GetSeed (0x0040c3a0), SetSeed (0x007e8fe0), RandomInt (0x007e9020), RandomFloat (0x007e9080) and Next (0x007e90f0), plus the callable constructor and the 16-byte xorshift state.
+  The 81-row shift table at 0x00b1f4c8 is transcribed and clamped to row 80, matching v1.9.7.17. The zero seed does not abort the recompilation; that deliberate difference is documented, because the original executes INT3 there.
+  tests/test_rng.cpp brings the suite to 128 cases, 0 failed. The numeric oracle is not yet captured: the Repentogon launcher did not start a game process in this session, so #97 stays open until a v1.9.7.17 host is probed. Docs §25, HANDOFF §27 and README Progress record the measured addresses and the gap.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 2 | 0 |
+| `README.md` | 10 | 9 |
+| `docs/HANDOFF.md` | 30 | 0 |
+| `docs/binding-surface-findings.md` | 116 | 0 |
+| `include/isaec/api/color_lua.hpp` | 5 | 9 |
+| `include/isaec/api/rng.hpp` | 88 | 0 |
+| `include/isaec/api/rng_lua.hpp` | 23 | 0 |
+| `src/api/rng.cpp` | 101 | 0 |
+| `src/api/rng_lua.cpp` | 130 | 0 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_rng.cpp` | 230 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/binding-surface-findings.md`
+
+
+### Merged: [#101](https://github.com/caos-obliquo/tboi-recomp/pull/101) — feat(bindings): translate the Vector metamethod natives [#100]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-18  **Files:** 7 changed, +142/-80.
+
+<details>
+<summary>Pull request body</summary>
+
+## Summary
+
+Translates the Vector metamethods that were still documented-API guesses:
+
+- `__sub` 0xa10480, `__mul` 0xa104e0, `__div` 0xa105a0, `__unm` 0xa10660, `__tostring` 0x85e630.
+- `__mul`/`__div` scale both components by the **other vector's x component**; they are not component-wise.
+- The shared closure 0x8a8740 rejects non-Vector operands, so `v * 2`, `2 * v` and `v / 2` now raise Lua errors.
+- `__unm` flips the sign bit; `__tostring` uses the native `%g %g` format.
+- Removed the undocumented `vector_scale_divide` helper.
+
+## Divergence recorded
+
+The v1.9.7.12 Repentogon oracle host returned component-wise products and accepted scalars. The reference v1.9.7.17 binary does neither. §18.3 of `docs/binding-surface-findings.md` records both the host measurement and the reference behaviour; the reference wins for the recomp.
+
+## Verification
+
+- `cmake --build build -j$(nproc)` — succeeds (only the pre-existing third-party lua `tmpnam` warning).
+- `ctest --test-dir build --output-on-failure` — 1/1, 128 cases, 0 failed.
+- Tests cover corrected products, scalar rejection, sign-bit negation including `-0.0`, and `tostring`.
+
+## Issue
+
+References #100. Anchored to #35. Does not close #97 (RNG oracle remains open).
+
+</details>
+
+#### Closes
+
+- [` `] [#35](https://github.com/caos-obliquo/tboi-recomp/issues/35) Wire the 76 metamethods from the generated spec into the runtime binding (open)
+- [`x`] [#97](https://github.com/caos-obliquo/tboi-recomp/issues/97) RNG: translate the 5 native methods and validate seed streams against the live game (closed)
+- [`x`] [#100](https://github.com/caos-obliquo/tboi-recomp/issues/100) Vector metamethods: translate __sub/__mul/__div/__unm/__tostring and match the base binary (closed)
+
+#### Commits
+
+- `4761c2b9` feat(bindings): translate the Vector metamethod natives [#100]
+  The reference binary's __sub/__mul/__div/__unm/__tostring are now translated. __mul and __div use the other vector's x component for both components and reject non-Vector operands; the v1.9.7.12 oracle host did neither, so the divergence is documented and the reference binary wins. __unm flips the sign bit, __tostring formats with "%g %g".
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 7 | 7 |
+| `docs/HANDOFF.md` | 24 | 0 |
+| `docs/binding-surface-findings.md` | 35 | 17 |
+| `include/isaec/api/vector.hpp` | 15 | 12 |
+| `src/api/vector.cpp` | 16 | 8 |
+| `src/api/vector_lua.cpp` | 18 | 19 |
+| `tests/test_vector.cpp` | 27 | 17 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/binding-surface-findings.md`
+
+
+### Merged: [#104](https://github.com/caos-obliquo/tboi-recomp/pull/104) — feat(bindings): translate the BitSet128 natives [#103](https://github.com/caos-obliquo/tboi-recomp/issues/103)
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-18  **Files:** 10 changed, +742/-8.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #103.
+
+Translates the nine `BitSet128` natives from the reference executable
+(v1.9.7.17.J460, sha256 `3bdfc8ba...4616b`) into C++:
+
+| member | address | shape |
+|---|---|---|
+| `Get(index)` | `0x0085e560` | bool |
+| `Set(index, value)` | `0x0085e5c0` | — |
+| `__band` | `0x0085e4d0` | new value |
+| `__bor` | `0x0085e4f0` | new value |
+| `__bxor` | `0x0085e510` | new value |
+| `__bnot` | `0x00592200` | new value |
+| `__eq` | `0x0085e530` | bool |
+| `__tostring` | `0x0085e490` | text |
+| constructor | `0x008bc330` | `BitSet128(low, high)` |
+
+Behaviour recovered from the binary:
+
+- Payload is four 32-bit words; the generated field class already supplies
+  `l` at offset 0 and `h` at offset 8 as `Int64`.
+- `Get` returns false and `Set` is a no-op for a negative index or an index
+  of 128 or more — the recovered bounds check, not a Lua error.
+- The bitwise metamethods are non-mutating: they build and return a new
+  `BitSet128`. A non-`BitSet128` operand raises the native's error.
+- `__tostring` is exactly `BitSet128: %016llx%016llx`, high half first.
+
+No game-side oracle is needed: every one of these bodies is pure arithmetic
+over the payload, so the static translation is the whole result.
+
+Tests: `tests/test_bitset128.cpp` covers every word boundary, the
+out-of-range paths, set/clear, non-mutation, equality, the exact text, the
+constructor halves and the foreign-operand errors. Suite is **138 cases,
+0 failed** (was 128). Build and `ctest` both green locally.
+
+Docs: `docs/binding-surface-findings.md` §26 (authoritative addresses),
+`docs/HANDOFF.md` §29, README Progress now 372 implemented members and
+42 translated native methods.
+
+</details>
+
+#### Closes
+
+- [`x`] [#103](https://github.com/caos-obliquo/tboi-recomp/issues/103) BitSet128: translate Get/Set and the bitwise metamethods (closed)
+
+#### Commits
+
+- `1c9e0acc` feat(bindings): translate the BitSet128 natives [#103](https://github…
+  ….com/caos-obliquo/tboi-recomp/issues/103)
+  Translate the nine `BitSet128` natives from the reference executable
+  (v1.9.7.17.J460, sha256 3bdfc8ba...4616b) into C++: `Get` (0x0085e560),
+  `Set` (0x0085e5c0), `__band` (0x0085e4d0), `__bor` (0x0085e4f0),
+  `__bxor` (0x0085e510), `__bnot` (0x00592200), `__eq` (0x0085e530),
+  `__tostring` (0x0085e490) and the callable constructor (0x008bc330).
+  The payload is four 32-bit words. `Get` returns false for a negative index
+  or an index of 128 or more and `Set` ignores both, which is what the
+  recovered bounds checks do rather than a Lua error. The bitwise operators
+  build a new value and never mutate the receiver; a non-`BitSet128` operand
+  raises the same error the native does. `__tostring` prints the high half
+  first: `BitSet128: %016llx%016llx`.
+  The class table is callable, matching the other value types. `tests/
+  test_bitset128.cpp` covers every word boundary, the out-of-range paths,
+  set/clear, non-mutation, equality, the exact text, the constructor halves
+  and the foreign-operand errors; the suite is 138 cases, 0 failed (was 128).
+  Addresses and reasoning are in docs/binding-surface-findings.md §26, the
+  handoff note in docs/HANDOFF.md §29, and the Progress table in README.md
+  now reads 372 implemented members and 42 translated native methods.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 2 | 0 |
+| `README.md` | 9 | 8 |
+| `docs/HANDOFF.md` | 24 | 0 |
+| `docs/binding-surface-findings.md` | 114 | 0 |
+| `include/isaec/api/bitset128.hpp` | 79 | 0 |
+| `include/isaec/api/bitset128_lua.hpp` | 26 | 0 |
+| `src/api/bitset128.cpp` | 72 | 0 |
+| `src/api/bitset128_lua.cpp` | 187 | 0 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_bitset128.cpp` | 228 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/binding-surface-findings.md`
+
+
+### Merged: [#112](https://github.com/caos-obliquo/tboi-recomp/pull/112) — feat(codec): decode mode 0x02 chunked entries [#110]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-19  **Files:** 15 changed, +896/-252.
+
+<details>
+<summary>Pull request body</summary>
+
+Implements the mode 0x02 chunked decoder measured on the installed `repentance.a`. Closes the implementation criteria in #110.
+
+## What changed
+
+- `ArchiveCodec::decode_chunked` (`src/data/codec.cpp`): four-byte LE chunk headers, `len = raw & 0x7fffffff`, `len == 0x400` copied verbatim, every other chunk inflated with `inflateInit2(-15)`, output stops at the declared entry size and is truncated on overshoot. Rejects `len > 0x7ff`, truncated chunks and chunks that overrun the next entry offset.
+- `Archive::decode` routes non-stored mode 0x02 entries through it; stored records still copy at `offset + 9`.
+- zlib becomes a core dependency (the NDK sysroot already ships libz).
+- Retracted PRNG class, its generator and `tests/prng_fixtures.inc` deleted. Chunk tests use real raw-DEFLATE streams from `tests/zip_fixture.hpp`.
+- Python reference (`tools/isaac-archive.py`) now decodes the same framing; `decode_prng` removed.
+- Docs: §6 scope correction, §9.0 measured correction, §9.4/§9.5 rewritten, new §9.6 framing, §10 opening/10.1 corrected. HANDOFF §30.1 records the outcome. README codec row and test counts updated.
+- New `tools/probe_mode2_chunks.py` reproduces the split.
+
+## Measurements (`repentance.a`, 4180 mode 0x02 entries)
+
+| arm | entries | result |
+|---|---|---|
+| stored record | 378 | 378 PNG, all valid |
+| chunked decoded | 1155 | 203 PNG (203/203 CRC+IDAT valid), 859 XML, 20 text, 17 RIFF, 56 binary |
+| unresolved | 2647 | full declared size but no known magic, not text; fails explicitly |
+
+Opt-in test output: `4180 entries, 1533 decoded, 581 PNG, 581 PNG valid, 378 stored PNG`. Probe `--all`: `decoded=1155 failed_short=2647`, `png=203`.
+
+Two doc claims are retracted with this data:
+1. every mode 0x02 entry carries a nine-byte header — only stored records do;
+2. `0x400` chunks are PRNG-XORed — the PNG CRCs prove they are verbatim.
+
+The 2647-entry third arm is documented as open, not asserted.
+
+## Verification
+
+- `cmake --build build -j8` clean
+- `./build/tests/isaec_tests`: 145 cases, 0 failed
+- `ISAEC_TBOI_ARCHIVE=.../repentance.a ./build/tests/isaec_tests`: same, with the real-archive case green
+- `python3 tools/probe_mode2_chunks.py <archive> --all` agrees with the C++ counts
+
+No game bytes are committed; the real-archive test is silent unless the env var is set.
+
+Note: this branch contains the docs retraction commit from #111, and rewrites parts of it, so #111 can be closed as superseded once this lands.
+
+</details>
+
+#### Closes
+
+- [` `] [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) Implement MiniZ stage for mode 0x02 and correct PRNG transcription (open)
+- [`x`] [#111](https://github.com/caos-obliquo/tboi-recomp/pull/111) docs(codec): retract mode 0x02 PRNG claim, record MiniZ chain [#109] (closed)
+
+#### Commits
+
+- `897d64d8` docs(codec): retract mode 0x02 PRNG claim, record MiniZ chain [#109]
+  REA/Ghidra analysis of the shipped isaac-ng.exe shows mode 0x02 is a MiniZ chunk stream whose stored blocks are XORed by the PRNG at 0xaa93e0; the compressed path calls 0xa85710 with no PRNG XOR. The previous docs described a whole-entry PRNG keystream and therefore misdiagnosed the 1406-entry noise result. Also correct the LCG multiplier word order and seed preparation transcription. Verification only: no production code changed; implementation follows in #110.
+- `e3ba4b72` fix(codec): correct mode-0x02 PRNG seed preparation in C++ [#52]
+  The seed prep for the 64-bit LCG at 0xaa93e0 was wrong: it applied the
+  (seed>>9) XOR before the (h<<8), the binary applies it after. Proven by
+  instruction-level evidence (Ghidra read_function_instructions,
+  ev_ea9666e3e700c4a5a0be1a326b339d94056ad29f255019bd2a0a56b1d4925ab5) and
+  by Kuna 1.906 standalone decompile of 0xaa93e0.
+  Correct: h = (((seed<<15)^seed)<<8) ^ (seed>>9) ^ seed
+  (state_lo = h, state_hi = seed)
+  tests/prng_fixtures.inc regenerated from new standalone reference
+  tools/gen_prng_fixtures.py (self-contained, no import of the user-owned
+  tools/isaac-archive.py, which still carries the old prep). isaec_tests
+  108/108, ctest green.
+  NOTE: fixtures remain self-referential (C++ vs Python reference), not
+  validated against game data. Stronger check on real mode-0x02 archives
+  produced ZERO known magics on all entries tried; the keystream is a
+  stored buffer consumed through vtable slot +0xc, not an inline XOR, and
+  the dispatcher seed is *(a0+12)+8, not obviously an entry field. Mode
+  0x02 remains UNVALIDATED against the game. See docs/rea-gap-analysis.md.
+- `ca53bac2` feat(codec): decode mode 0x02 chunked entries [#110](https://github.c…
+  …om/caos-obliquo/tboi-recomp/issues/110)
+  Mode 0x02 is not a whole-entry PRNG stream. Measured on the installed
+  repentance.a: each non-stored entry is a sequence of four-byte little-endian
+  chunk headers. Length is `raw & 0x7fffffff`; the top bit is set on the final
+  chunk and nowhere else (1155/1155 decoded entries, `other = 0`). A chunk whose
+  length is exactly 0x400 is stored verbatim; every other chunk is an independent
+  raw-DEFLATE stream. Output stops at the declared entry size, never at the sum of
+  chunk lengths, because that sum walks past the entry into the next one.
+  Measured split of 4180 mode 0x02 entries: 378 stored records (378 PNGs, all
+  valid), 1155 chunked entries decoded (203 PNG, 859 XML, 20 text, 17 RIFF, 56
+  other; 203/203 PNGs pass full CRC and IDAT) and 2647 unresolved entries. The
+  2647 assemble to the declared size but match no known magic and resist the PRNG
+  and bogocrypt1 candidates tried; they now fail explicitly rather than returning
+  noise. `ArchiveCodec::decode_chunked` uses zlib `inflateInit2(-15)` and makes
+  zlib a core dependency, which the NDK sysroot already ships.
+  This retracts the docs claim that every mode 0x02 entry has a nine-byte record
+  header (only stored records do) and the claim that 0x400 chunks are PRNG-XORed
+  (the PNG CRCs prove they are verbatim). The retracted PRNG class, its fixture
+  generator and `tests/prng_fixtures.inc` are deleted. Chunk tests build real
+  raw-DEFLATE streams via `tests/zip_fixture.hpp`; the opt-in real-archive test
+  runs when `ISAEC_TBOI_ARCHIVE` is set and reported 4180 entries, 1533 decoded,
+  581 PNGs, all valid. No game bytes are committed.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 8 | 0 |
+| `README.md` | 5 | 5 |
+| `docs/HANDOFF.md` | 80 | 0 |
+| `docs/arch000-format.md` | 171 | 50 |
+| `include/isaec/data/codec.hpp` | 19 | 1 |
+| `src/data/archive.cpp` | 13 | 2 |
+| `src/data/codec.cpp` | 76 | 50 |
+| `tests/CMakeLists.txt` | 4 | 0 |
+| `tests/prng_fixtures.inc` | 0 | 26 |
+| `tests/test_archive.cpp` | 97 | 11 |
+| `tests/test_codec.cpp` | 109 | 52 |
+| `tests/zip_fixture.hpp` | 34 | 0 |
+| `tools/README.md` | 1 | 0 |
+| `tools/isaac-archive.py` | 48 | 55 |
+| `tools/probe_mode2_chunks.py` | 231 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/arch000-format.md`
+- `tools/README.md`
+
+
+### Merged: [#113](https://github.com/caos-obliquo/tboi-recomp/pull/113) — fix(android): cross-build a static libpng for arm64-v8a [#16]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-19  **Files:** 4 changed, +75/-31.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes the configure/link half of #16. The NDK sysroot has zlib but no libpng; the old toolchain forced ISAEC_WITH_PNG=OFF and the pkg-config fallback silently linked host libpng, which failed at link time.
+
+- CMake fetches pinned libpng 1.6.44 (FetchContent, static, no tests/tools) for ANDROID; host discovery unchanged.
+- toolchain-android-arm64.cmake no longer forces PNG off.
+- CI drops host libpng-dev, asserts ISAEC_PNG_FOUND=ON, and verifies the first libpng archive member is EM_AARCH64.
+
+Verification in this PR is the CI android-arm64 job; there is no NDK on the authoring host. Host build unaffected: 138 cases, 0 failed on main.
+
+Still open on #16: the APK that consumes this library (SDL2 Activity + Gradle), and an on-device decode.
+
+</details>
+
+#### Closes
+
+- [`x`] [#16](https://github.com/caos-obliquo/tboi-recomp/issues/16) Android builds link the host libpng; a cross-built one is required to ship (closed)
+
+#### Commits
+
+- `374e5b65` fix(android): cross-build a static libpng for arm64-v8a [#16](https:/…
+  …/github.com/caos-obliquo/tboi-recomp/issues/16)
+  The Android toolchain forced ISAEC_WITH_PNG=OFF because the NDK sysroot
+  ships no libpng, and the pkg-config fallback resolved against host
+  packages: configure succeeded, then the link failed with 'unable to find
+  library -lpng16'. The consequence was that an Android build could not
+  decode a single image.
+  Fetch a pinned libpng at configure time and build it static for the
+  target ABI instead. zlib is the NDK's own, found before libpng configures
+  because libpng's CMake requires a ZLIB target.
+  The CI job drops the host libpng-dev install it used to need, asserts
+  ISAEC_PNG_FOUND=ON in the cache, and reads e_machine from the first
+  archive member to prove the fetched library is AArch64 rather than a
+  host archive.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 33 | 10 |
+| `CMakeLists.txt` | 33 | 3 |
+| `README.md` | 5 | 7 |
+| `cmake/toolchain-android-arm64.cmake` | 4 | 11 |
+
+#### Documentation
+
+- `README.md`
+
+
+### Merged: [#114](https://github.com/caos-obliquo/tboi-recomp/pull/114) — feat(android): package the slice as an arm64 debug APK [#66]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-19  **Files:** 9 changed, +242/-15.
+
+<details>
+<summary>Pull request body</summary>
+
+Stacked on #113 (libpng). Retarget to main once #113 merges.
+
+- CMake: SDL2 2.32.10 via FetchContent on Android, shared; new `main` shared library target containing the slice.
+- src/platform/android_main.cpp: SDL_main adapter starting the white-box slice at 1280x720, play-until-close. No game data, no archive picker.
+- src/platform/sdl_main.cpp: main() renamed isaec_window_main; desktop main() kept behind ISAEC_ANDROID.
+- android/: Gradle project, one Activity extending SDLActivity, arm64-v8a, no vendored SDL Java (CI passes -PsdlJavaDir).
+- CI: new android-apk job builds the APK, asserts libmain.so + libSDL2.so, uploads the artifact.
+
+Not yet: on-device run, touch input, sideload doc. Those stay open on #66.
+
+</details>
+
+#### Closes
+
+- [` `] [#66](https://github.com/caos-obliquo/tboi-recomp/issues/66) Epic: Linux x86_64 and Android arm64 as first-class targets (packaging, on-device verification, frame pacing, docs) (open)
+- [` `] [#113](https://github.com/caos-obliquo/tboi-recomp/pull/113) fix(android): cross-build a static libpng for arm64-v8a [#16] (merged)
+
+#### Commits
+
+- `2a265b7e` feat(android): package the slice as an arm64 debug APK [#66](https://…
+  …github.com/caos-obliquo/tboi-recomp/issues/66)
+  The Android build produced an object file and nothing runnable: no SDL2,
+  no Activity, no APK. This adds the missing packaging while keeping every
+  third-party source out of the tree.
+  - CMake fetches SDL2 2.32.10 on Android and builds it shared, because
+    SDLActivity loads libSDL2.so by name.
+  - src/platform/android_main.cpp supplies SDL_main and starts the white-box
+    slice; sdl_main.cpp exposes isaec_window_main and keeps main() for the
+    desktop binary only.
+  - android/ is a minimal Gradle project: one Activity extending SDLActivity,
+    arm64-v8a only, no assets and no game data.
+  - A new android-apk CI job downloads SDL2 and Gradle, builds the debug APK,
+    asserts libmain.so and libSDL2.so are packaged, and uploads the artifact.
+  Still open on #66: running it on a physical device and sideload docs.
+  Touch input is not implemented; the slice is pad/keyboard only for now.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 61 | 0 |
+| `CMakeLists.txt` | 44 | 13 |
+| `android/app/build.gradle` | 51 | 0 |
+| `android/app/src/main/AndroidManifest.xml` | 19 | 0 |
+| `android/app/src/main/java/org/caos/isaec/MainActivity.java` | 15 | 0 |
+| `android/build.gradle` | 3 | 0 |
+| `android/settings.gradle` | 15 | 0 |
+| `src/platform/android_main.cpp` | 26 | 0 |
+| `src/platform/sdl_main.cpp` | 8 | 2 |
+
+
+### Merged: [#118](https://github.com/caos-obliquo/tboi-recomp/pull/118) — docs(android): record the APK that exists and the on-device gap [#66]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-19  **Files:** 3 changed, +56/-8.
+
+<details>
+<summary>Pull request body</summary>
+
+Docs-only. Updates README (APK packaging, #16 resolved), HANDOFF §12 (10 required contexts incl. android-apk), new HANDOFF §31 (measured APK contents, missing device run, Maven flake lesson), roadmap Phase 6.
+
+No code. Issue: #66.
+
+</details>
+
+#### Closes
+
+- [`x`] [#16](https://github.com/caos-obliquo/tboi-recomp/issues/16) Android builds link the host libpng; a cross-built one is required to ship (closed)
+- [` `] [#66](https://github.com/caos-obliquo/tboi-recomp/issues/66) Epic: Linux x86_64 and Android arm64 as first-class targets (packaging, on-device verification, frame pacing, docs) (open)
+
+#### Commits
+
+- `c5de400f` docs(android): record the APK that exists and the on-device gap [#66]…
+  …(https://github.com/caos-obliquo/tboi-recomp/issues/66)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 12 | 3 |
+| `docs/HANDOFF.md` | 40 | 2 |
+| `docs/roadmap.md` | 4 | 3 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#106](https://github.com/caos-obliquo/tboi-recomp/pull/106) — fix(tools): port the game's LZW chunk dictionary
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-19  **Files:** 100 changed, +29843/-3.
+
+<details>
+<summary>Pull request body</summary>
+
+## Summary
+
+Brings the C++ LZW path to parity with the Python reference and the natives recovered from the shipped binary:
+
+- one dictionary persists across the 4-byte-length-prefixed chunks of a mode-0x01 entry (only the bit reader is per-chunk)
+- code width grows **before** each read (`while (1 << width) <= next_code`), never after an insert
+- a code above `next_code` aborts the chunk, mirroring the binary's `"ERROR! wrong code %u"` early return
+- `decode_lzw` walks the **compressed** span (next entry's offset minus this one's; last entry runs to end of archive), not the recorded size (the DECOMPRESSED length, 51228 for items.xml)
+- the byte-accumulator bit reader (`acc = acc<<8 | byte; code = acc >> bits-width`) is structurally identical to `0xa85090`
+
+Native VAs (static, in disassembly): `0xa85020` emit / chain walk, `0xa850f0` dictionary init (4096 slots, `next_code=0x100`, width 8), `0xa85090` bit reader, `0xa85320` chunk decode, `0xa69090` refill buffer (passes the same dictionary object per chunk), `0xa68c50` mode dispatch.
+
+New in commit `be382ba` (previous commit `69a25ab` was Python-only):
+
+- `src/data/codec.cpp` is now the same state machine as the reference; `Archive::decode` accepts mode 0x01, passes the compressed span, and truncates to the recorded size. The old "diverges on real archives" refusal is removed.
+- `tools/gen_lzw_fixtures.py` generates six synthetic fixtures (no game bytes committed) covering width growth, multi-chunk dictionary persistence, span-vs-size behaviour and the container truncation path. Generated expectations come from `tools/isaac-archive.py`, so the C++ port is checked against the reference rather than itself.
+- `docs/arch000-format.md` §6/§6.1/§8/§9, `docs/HANDOFF.md`, `tools/README.md` and `README.md` no longer describe LZW as unrecovered; they cite the REA/Ghidra Evidence IDs for the four natives above.
+
+## Verified
+
+- `./build/tests/isaec_tests`: **141 cases, 0 failed**; `ctest --test-dir build --output-on-failure`: 1/1 passed.
+- Negative control: reinstating per-chunk `state.reset()` fails `codec_lzw_matches_reference_decoder`, `codec_lzw_dictionary_persists_across_chunks` and `archive_decode_of_an_lzw_entry_matches_the_reference_decoder`. The line was restored and the suite re-run green.
+- Python reference result (unchanged from `69a25ab`): `config.a` entry 14 (`resources/items.xml`) decodes to exactly **51228 bytes** of valid XML, first item `The Sad Onion` id=1. All 24 `config.a` entries extract at recorded sizes.
+
+## Known gaps
+
+- No game-side oracle run against the running game; agreement is between disassembly, Python and C++. A witnessed run is still needed (#79 covers the interactive-witness question). **#52 stays open** (partially advanced).
+- Mode 0x02 remains unverified and is still refused by `Archive::decode`.
+- This PR also contains `HANDOFF.md` (deepseek's handoff note, already stale) and `build-input/` (~20 MB of CMake output), committed at the owner's explicit instruction. The "commit the tool, not its output" rule is knowingly overridden by the owner for those files; the new LZW fixtures are synthetic only.
+
+Refs #52.
+
+</details>
+
+#### Closes
+
+- [`x`] [#52](https://github.com/caos-obliquo/tboi-recomp/issues/52) LZW (mode 0x01): the decoder over-produces past the recorded size; chunks after the first produce garbage (closed)
+- [` `] [#79](https://github.com/caos-obliquo/tboi-recomp/issues/79) Playtesting box: the mandatory next deliverable (definition and scope) (open)
+
+#### Commits
+
+- `25b57f1e` fix(tools): port the game's LZW chunk dictionary [#52](https://github…
+  ….com/caos-obliquo/tboi-recomp/issues/52)
+  The game's mode-0x01 decoder keeps one dictionary across the
+  4-byte-length-prefixed chunks of an entry; only the bit reader is
+  per-chunk. Code width grows BEFORE each read (while (1 << width) <=
+  next_code), never after an insert, and a code above next_code aborts
+  the chunk like the binary's "ERROR! wrong code" early return. The old
+  port reset the table per chunk and grew width after insert, so output
+  was garbage from byte 1024 = end of chunk 0 onward.
+  Verified against config.a (reference exe's install): entry 14
+  (items.xml) decodes to exactly 51228 bytes of valid XML (Sad Onion id=1
+  first); all 22 XML entries parse (ambush.xml and entry 11 are
+  multi-root, not corrupt); all 24 entries extract at recorded sizes;
+  old decoder produces garbage from byte 1024.
+  Refs #52. The C++ codec (src/data/codec.cpp decode_lzw) still carries
+  the old logic — Python reference and C++ now diverge by design; parity
+  and the arch000-format doc update are follow-ups, #52 stays open.
+  Also commits deepseek's top-level HANDOFF.md and build-input/ at the
+  owner's explicit instruction. build-input/ is CMake build output
+  (~20 MB cache/makefiles/binaries), not source.
+- `df77ea6c` fix(codec): port the reference LZW dictionary to C++ [#52]
+  The Python reference rebuilt the dictionary per chunk, grew the code width after insertion, and walked the recorded decompressed size as if it were the compressed span. The C++ codec still did all three, and Archive::decode refused mode 0x01 outright.\n\nNative evidence from REA/Ghidra on isaac-ng.exe (sha256 3bdfc8ba...): init 0xa850f0, bit reader 0xa85090, emit 0xa85020, chunk loop 0xa85320, dispatch 0xa68c50. Evidence IDs and VAs are recorded in docs/arch000-format.md 6.1 and docs/HANDOFF.md 30.\n\nC++ now mirrors the native/Python state machine, walks the compressed span, and the archive layer truncates to the recorded size. Generated fixtures and tests cover width growth, multi-chunk persistence, span-vs-size, and the container path. Negative control (per-chunk reset) fails 3 LZW tests; suite is 141 cases, 0 failed.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 40 | 0 |
+| `README.md` | 3 | 3 |
+| `build-input/CMakeCache.txt` | 454 | 0 |
+| `build-input/CMakeFiles/4.4.5/CMakeCCompiler.cmake` | 86 | 0 |
+| `build-input/CMakeFiles/4.4.5/CMakeCXXCompiler.cmake` | 103 | 0 |
+| `build-input/CMakeFiles/4.4.5/CMakeDetermineCompilerABI_C.bin` | 0 | 0 |
+| `build-input/CMakeFiles/4.4.5/CMakeDetermineCompilerABI_CXX.bin` | 0 | 0 |
+| `build-input/CMakeFiles/4.4.5/CMakeSystem.cmake` | 15 | 0 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdC/CMakeCCompilerId.c` | 945 | 0 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdC/a.out` | 0 | 0 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdCXX/CMakeCXXCompilerId.cpp` | 954 | 0 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdCXX/a.out` | 0 | 0 |
+| `build-input/CMakeFiles/CMakeConfigureLog.yaml` | 5104 | 0 |
+| `build-input/CMakeFiles/CMakeDirectoryInformation.cmake` | 16 | 0 |
+| `build-input/CMakeFiles/InstallScripts.json` | 9 | 0 |
+| `build-input/CMakeFiles/Makefile.cmake` | 169 | 0 |
+| `build-input/CMakeFiles/Makefile2` | 340 | 0 |
+| `build-input/CMakeFiles/TargetDirectories.txt` | 27 | 0 |
+| `build-input/CMakeFiles/cmake.check_cache` | 1 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/DependInfo.cmake` | 30 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/build.make` | 226 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/cmake_clean.cmake` | 25 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/cmake_clean_target.cmake` | 3 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/compiler_depend.internal` | 1430 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/compiler_depend.make` | 2048 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/compiler_depend.ts` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/depend.make` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/flags.make` | 12 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/link.txt` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/progress.make` | 10 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/archive.cpp.o.d` | 192 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/codec.cpp.o.d` | 90 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/collection.cpp.o.d` | 115 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/image.cpp.o.d` | 96 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/source.cpp.o.d` | 190 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/engine/clock.cpp.o.d` | 111 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/engine/engine.cpp.o.d` | 154 | 0 |
+| `build-input/CMakeFiles/isaec_core.dir/src/engine/input.cpp.o.d` | 41 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/DependInfo.cmake` | 25 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/build.make` | 135 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/cmake_clean.cmake` | 14 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/compiler_depend.internal` | 410 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/compiler_depend.make` | 893 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/compiler_depend.ts` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/depend.make` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/flags.make` | 10 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/link.d` | 124 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/link.txt` | 1 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/progress.make` | 4 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/src/platform/null_main.cpp.o.d` | 150 | 0 |
+| `build-input/CMakeFiles/isaec_headless.dir/src/platform/null_renderer.cpp.o.d` | 110 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/DependInfo.cmake` | 32 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/build.make` | 258 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/cmake_clean.cmake` | 29 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/cmake_clean_target.cmake` | 3 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/compiler_depend.internal` | 1314 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/compiler_depend.make` | 1774 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/compiler_depend.ts` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/depend.make` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/flags.make` | 10 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/link.txt` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/progress.make` | 12 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/binding.cpp.o.d` | 135 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/color.cpp.o.d` | 24 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/color_lua.cpp.o.d` | 123 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/field_class.cpp.o.d` | 126 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/field_classes_generated.cpp.o.d` | 24 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/lua_value.cpp.o.d` | 39 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/posvel_lua.cpp.o.d` | 125 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/registry.cpp.o.d` | 121 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/vector.cpp.o.d` | 80 | 0 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/vector_lua.cpp.o.d` | 123 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/DependInfo.cmake` | 26 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/build.make` | 150 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/cmake_clean.cmake` | 16 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/compiler_depend.internal` | 955 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/compiler_depend.make` | 1912 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/compiler_depend.ts` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/depend.make` | 2 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/flags.make` | 10 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/link.d` | 124 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/link.txt` | 1 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/progress.make` | 5 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/src/platform/sdl_input.cpp.o.d` | 236 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/src/platform/sdl_main.cpp.o.d` | 185 | 0 |
+| `build-input/CMakeFiles/isaec_window.dir/src/platform/sdl_renderer.cpp.o.d` | 281 | 0 |
+| `build-input/CMakeFiles/progress.marks` | 1 | 0 |
+| `build-input/CTestTestfile.cmake` | 8 | 0 |
+| `build-input/Makefile` | 905 | 0 |
+| `build-input/Testing/Temporary/CTestCostData.txt` | 2 | 0 |
+| `build-input/Testing/Temporary/LastTest.log` | 120 | 0 |
+| `build-input/cmake_install.cmake` | 88 | 0 |
+| `build-input/isaec_headless` | 0 | 0 |
+| `build-input/isaec_window` | 0 | 0 |
+| `build-input/tests/CMakeFiles/CMakeDirectoryInformation.cmake` | 16 | 0 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/DependInfo.cmake` | 34 | 0 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/build.make` | 279 | 0 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/cmake_clean.cmake` | 32 | 0 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/compiler_depend.internal` | 2211 | 0 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/compiler_depend.make` | 2959 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+
+
+### Merged: [#108](https://github.com/caos-obliquo/tboi-recomp/pull/108) — feat(tools): add game-side LZW oracle [#107]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-19  **Files:** 7 changed, +223/-3.
+
+<details>
+<summary>Pull request body</summary>
+
+Game-side oracle for the mode 0x01 LZW work tracked by #107, itself a follow-up to #52. **Do not merge yet** — this is for review only.
+
+### What lands
+
+- `src/tools/lzw_oracle.cpp`: reads an archive path at runtime, requires mode `0x01`, decodes every entry through `Archive::decode`, and writes a framed binary stream to stdout (u32 LE index, u32 LE decoded size, raw bytes). Ships no game data.
+- `tools/check_lzw_oracle.py`: loads `tools/isaac-archive.py`, runs the C++ oracle on a user-supplied archive, parses the framed stream, and compares every entry byte-for-byte with the Python reference. It also parses any XML entry and checks `items.xml` is exactly 51228 bytes and contains The Sad Onion (`id="1"`).
+- `CMakeLists.txt`: new `isaec_lzw_oracle` target, links only `isaec_core`, same `-Wall -Wextra` as the other executables.
+- `include/isaec/data/archive.hpp`: stale comment claiming mode `0x01` diverges/gets refused replaced — mode `0x01` now decodes via the compressed span and truncates to the recorded size; only non-stored mode `0x02` is refused.
+- Docs: `docs/HANDOFF.md` §31, `README.md` #107 row, `tools/README.md` checker row.
+
+### Evidence
+
+- `cmake --build build -j4` — green (only the pre-existing vendored-Lua `tmpnam` warning).
+- `ctest --test-dir build --output-on-failure` — 1/1 passed; `isaec_tests` 141 cases, 0 failed.
+- `python3 tools/check_lzw_oracle.py . "$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth/resources/packed/config.a"` — `entries: 24 (C++ records: 24)`, `result: 24/24 entries match`, exit 0. Entry 14 (`items.xml`) = 51228 bytes, sha256 prefix `4fbad99276`; entry 0 = 25894 bytes, prefix `e88c04f127`.
+- Negative control 1: per-chunk `state.reset()` in `decode_lzw` (`src/data/codec.cpp`) → checker `3/24 entries match`, exit 1 (21 BYTE mismatches). Restored; checker green again.
+- Negative control 2: `span = size` instead of `cipher_span(index)` in `Archive::decode` (`src/data/archive.cpp`) → oracle exits 1 (`entry 9 runs past the end of the file`). Restored; checker green again.
+- `git diff --check` clean. No game bytes committed.
+
+### REA / Ghidra references
+
+`isaac-ng.exe` SHA256 `3bdfc8bae0dc7e334b76009d0ad45dfbb16ee5f00c06ffbc3a0094e34d44616b`; mode dispatch `0xa68c50`; init `0xa850f0` (`ev_2ba7fae00f476b26809b438919f98d5f79ea9ab52bb30d9d99b40a3ff9939edd`); bit reader `0xa85090` (`ev_022dd8441b68bb8c05295291c706d5d4c3ce7141b14d471b0290afe8c337b690`); emit `0xa85020` (`ev_7e10cbc6d1e68acef69eb4da7e34bfa2845aa5793a7b77352d107fc3a0414a99`); chunk loop `0xa85320` (`ev_8f84fe3f86c05c3868f6e941f6039201a6865ca0993510ef59215363fb12152e`). These were cited in docs and in the #52/#107 issue comments.
+
+### Scope / stacking
+
+- This branch starts at `be382ba` on `fix/52-lzw-decoder`, so the diff against `main` currently also shows the two commits from #106 / PR #106. If #106 lands first this PR shrinks to just `6484eb4`. No merge performed here.
+- Mode `0x02` PRNG remains unverified and refused — explicitly out of scope.
+- Issues #52 and #107 were closed with Resolved evidence comments; this PR is the remaining review artifact.
+
+</details>
+
+#### Closes
+
+- [`x`] [#52](https://github.com/caos-obliquo/tboi-recomp/issues/52) LZW (mode 0x01): the decoder over-produces past the recorded size; chunks after the first produce garbage (closed)
+- [` `] [#106](https://github.com/caos-obliquo/tboi-recomp/pull/106) fix(tools): port the game's LZW chunk dictionary (merged)
+- [`x`] [#107](https://github.com/caos-obliquo/tboi-recomp/issues/107) Game-side oracle for mode 0x01 LZW parity (#52 follow-up) (closed)
+
+#### Commits
+
+- `f3eba4e1` feat(tools): add a game-side oracle for the LZW decoder [#107](https:…
+  …//github.com/caos-obliquo/tboi-recomp/issues/107)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 9 | 0 |
+| `README.md` | 2 | 0 |
+| `docs/HANDOFF.md` | 27 | 0 |
+| `include/isaec/data/archive.hpp` | 4 | 3 |
+| `src/tools/lzw_oracle.cpp` | 59 | 0 |
+| `tools/README.md` | 1 | 0 |
+| `tools/check_lzw_oracle.py` | 121 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `tools/README.md`
+
+
+### Merged: [#122](https://github.com/caos-obliquo/tboi-recomp/pull/122) — docs(handoff): record the LZW oracle as implemented [#107]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-23  **Files:** 2 changed, +12/-11.
+
+<details>
+<summary>Pull request body</summary>
+
+Follow-up to #108. README row #107 now says done, HANDOFF §31 says implemented/run/negative-controlled, and §32's suite count is corrected from 152 to the measured 148.
+
+</details>
+
+#### Closes
+
+- [`x`] [#107](https://github.com/caos-obliquo/tboi-recomp/issues/107) Game-side oracle for mode 0x01 LZW parity (#52 follow-up) (closed)
+- [` `] [#108](https://github.com/caos-obliquo/tboi-recomp/pull/108) feat(tools): add game-side LZW oracle [#107] (merged)
+
+#### Commits
+
+- `8ad4e27e` docs(handoff): record the LZW oracle as implemented and correct the s…
+  …uite count [#107](https://github.com/caos-obliquo/tboi-recomp/issues/107)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 11 | 10 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+
+
+### Merged: [#127](https://github.com/caos-obliquo/tboi-recomp/pull/127) — feat(data): parse ANM2 animation documents [#124]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-23  **Files:** 10 changed, +988/-17.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes the Phase 1 loader gate in docs/roadmap.md.
+
+Adds `isaec::data::parse_anm2`: a hand-rolled reader for the ANM2 XML dialect (no XML dependency), producing spritesheets, layers, nulls, events and per-animation root/layer/null timelines with triggers. Frame fields are position, pivot, crop, size, delay, scale, rotation, RGBA tint and offsets, visible, interpolated.
+
+Evidence, run 2026-11-23 against user-owned installs with `ISAEC_TBOI_ARCHIVE`:
+| archive | entries | decoded | PNG valid | ANM2 parsed | root+layer frames |
+| repentance.a | 4180 | 1533 | 581 | 833/833 | 88147 |
+| afterbirthp.a | 10367 | 3472 | 971 | 2249/2249 | 193801 |
+| afterbirth.a | 2647 | 1102 | 0 | 1022/1022 | 63549 |
+
+Suite 148 -> 159 cases, 0 failed. Synthetic fixtures only; no game bytes.
+
+Two tolerances came from the data, not from guessing: `Name="" FrameNum="0"` placeholders exist in shipped documents, and some animations reference layers the document does not define. Both are kept (blank animations are never found by name; dangling ids are counted in `Anm2::dangling_references`), while structural damage is still fatal.
+
+Docs: new docs/anm2-format.md; HANDOFF §34 plus duplicate §31 renumbered to §33; roadmap Phase 1 loader ticked; README progress row. Note this exceeds the 250-line guideline (~700 lines of code+fixtures); splitting the parser from its tests would leave neither half reviewable.
+
+</details>
+
+#### Commits
+
+- `43beddb6` feat(data): parse ANM2 animation documents [#124](https://github.com/…
+  …caos-obliquo/tboi-recomp/issues/124)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `README.md` | 3 | 2 |
+| `docs/HANDOFF.md` | 38 | 2 |
+| `docs/anm2-format.md` | 102 | 0 |
+| `docs/roadmap.md` | 3 | 3 |
+| `include/isaec/data/anm2.hpp` | 129 | 0 |
+| `src/data/anm2.cpp` | 386 | 0 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_anm2.cpp` | 309 | 0 |
+| `tests/test_archive.cpp` | 16 | 10 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#131](https://github.com/caos-obliquo/tboi-recomp/pull/131) — feat(engine): play ANM2 animations and draw a real document [#128]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-24  **Files:** 13 changed, +1086/-64.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #128.
+
+Adds the player the #124 loader was missing, plus one visible path.
+
+## What landed
+- `AnimationPlayer` (`include/isaec/engine/animation.hpp`, `src/engine/animation.cpp`): root/layer/null timelines advance from each key's `Delay` at `Info@Fps`; fractional frames accumulate; whole frames are crossed monotonically; `Loop` wraps at `FrameNum`; non-looping animations clamp and report `finished()`.
+- Pose composition: additive position/rotation, multiplicative percent scales, per-channel tint, `visible` = root AND track AND null `Show`.
+- Triggers: stable-sorted by `AtFrame`, fired once on crossing, drainable, re-armed on every wrap including multi-loop updates.
+- `DrawCall` gains rotation, pivot and RGB tint; `SdlRenderer` applies them with `SDL_RenderCopyExF` and `SDL_SetTextureColorMod`.
+- `isaec_window anm2 <archive> <anm2-entry> <png-entry> [animation|-] [frames] [width] [height] [sheet-archive]`.
+
+## Evidence
+- `./build/tests/isaec_tests` — **169 cases, 0 failed**, including the required negative control: a one-tick key reaches the next key where the real `Delay` timeline does not.
+- Xvfb run, 90 fixed frames: `repentance.a` entry 20 (`Idle`, fps 30, FrameNum 8, loop) with `afterbirthp.a` entry 7205 (`resources/gfx/eraser_tears.png`) — 90 draws, 90 presented, animation frame 4, exit 0.
+- `git diff --check` clean; no game bytes added.
+
+## Limitations (also in `docs/anm2-format.md`)
+- No interpolation: keys marked `Interpolated` are held.
+- `seconds * Fps` matches decompiled crossing logic but is not runtime-verified against the executable.
+- `repentance.a` resolves 0/4180 names and no document's sheet decodes in the same container, so the sheet lookup is basename-only and the run needs a second archive.
+- Archive open copies per character (37 s for 633 MB) — tracked as #130, not a playback defect.
+
+</details>
+
+#### Closes
+
+- [` `] [#124](https://github.com/caos-obliquo/tboi-recomp/issues/124) Load ANM2 animations (spritesheet, layers, nulls, frame timeline) (open)
+- [`x`] [#128](https://github.com/caos-obliquo/tboi-recomp/issues/128) Play ANM2 animations in the windowed build (closed)
+- [`x`] [#130](https://github.com/caos-obliquo/tboi-recomp/issues/130) Archive open is quadratic-slow on large containers (37 s for a 633 MB archive) (closed)
+
+#### Commits
+
+- `bdfd721b` feat(engine): play ANM2 animations and draw a real document [#128](ht…
+  …tps://github.com/caos-obliquo/tboi-recomp/issues/128)
+  The #124 loader produced data that nothing consumed. This adds the player
+  and one visible path.
+  AnimationPlayer advances root, layer and null timelines from each key's
+  Delay at Info@Fps, keeps the fractional remainder, crosses whole frames
+  monotonically, holds Loop animations at FrameNum and reports finished() for
+  non-looping ones. Poses compose additively for position and rotation,
+  multiplicatively for the percent scales and per-channel tint. Triggers are
+  stable-sorted by AtFrame, delivered once when crossed, drained by the
+  caller, and re-armed on every wrap, including when one update spans several
+  loops.
+  DrawCall gains rotation, pivot and RGB tint; the SDL backend applies them
+  through SDL_RenderCopyExF and SDL_SetTextureColorMod. isaec_window gains an
+  anm2 route that opens a document archive, parses one entry, decodes one
+  spritesheet PNG (optionally from a second archive) and draws each layer's
+  cropped pose.
+  Evidence: 169 synthetic cases pass, including a negative control showing a
+  one-tick key reaches the next key when the real Delay timeline does not. A
+  90-frame Xvfb run drew repentance.a entry 20 (Idle, fps 30, FrameNum 8)
+  with afterbirthp.a entry 7205 as its sheet: 90 draws, 90 presented,
+  animation frame 4. That sheet is cross-archive because repentance.a resolves
+  0 of 4180 names and has no decodable sheet for its own documents; the lookup
+  is basename-only.
+  Not established: interpolation (Interpolated keys are held), runtime parity
+  of the seconds-to-frames conversion, and framebuffer compositing beyond
+  submission order. The two-archive run spends 61.8 s before its first frame
+  because Archive::open copies per character; that is #130, not playback.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `HANDOFF.md` | 44 | 40 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 45 | 5 |
+| `docs/anm2-format.md` | 61 | 10 |
+| `docs/roadmap.md` | 4 | 2 |
+| `include/isaec/engine/animation.hpp` | 100 | 0 |
+| `include/isaec/engine/renderer.hpp` | 12 | 1 |
+| `src/engine/animation.cpp` | 235 | 0 |
+| `src/platform/sdl_main.cpp` | 233 | 2 |
+| `src/platform/sdl_renderer.cpp` | 21 | 3 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_anm2_player.cpp` | 328 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#133](https://github.com/caos-obliquo/tboi-recomp/pull/133) — fix(data): read archive containers with one sized read [#130]
+
+**Author:** @caos-obliquo  **Merged:** 2026-11-24  **Files:** 5 changed, +109/-28.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #130.
+
+`Archive::open` copied the container through `std::istreambuf_iterator`, one character per iterator increment. On `afterbirthp.a` (633,600,463 bytes) that measured **37,316 ms** before the first byte was parsed; every large-archive CLI run looked like a hang.
+
+The reader now seeks to the end, sizes the blob once, and issues a single `read()`.
+
+Measured with `ISAEC_TBOI_ARCHIVE=<archive> ./build/tests/isaec_tests`:
+
+| container | bytes | open |
+| --- | --- | --- |
+| `repentance.a` | 385,003,320 | 155.8 ms |
+| `afterbirthp.a` | 633,600,463 | 293.4 ms |
+
+Decode results are unchanged: 1533 decoded / 581 valid PNG for `repentance.a`, 3472 / 971 for `afterbirthp.a`, stored PNG 378 / 598. The #128 runner now finishes its 90-frame budget in 5.2 s wall instead of 61.8 s.
+
+New opt-in test `archive_real_container_opens_with_one_sized_read` prints the open time and fails above 2000 ms for containers of 64 MiB or more, so a regression is caught where the corpus exists. Suite: 170 cases, 0 failed.
+
+Not claimed: any behavioural change beyond read speed. Offset validation, stored detection and decode results are unchanged.
+
+Note: the issue body said `repentance.a` was 18 MB; the installed file is 385,003,320 bytes. Corrected on the issue.
+
+</details>
+
+#### Closes
+
+- [`x`] [#128](https://github.com/caos-obliquo/tboi-recomp/issues/128) Play ANM2 animations in the windowed build (closed)
+- [`x`] [#130](https://github.com/caos-obliquo/tboi-recomp/issues/130) Archive open is quadratic-slow on large containers (37 s for a 633 MB archive) (closed)
+
+#### Commits
+
+- `f1a2af17` fix(data): read archive containers with one sized read [#130](https:/…
+  …/github.com/caos-obliquo/tboi-recomp/issues/130)
+  Archive::open copied through std::istreambuf_iterator, one character per iterator increment. On afterbirthp.a (633,600,463 bytes) that measured 37,316 ms before the first byte was parsed, which made every large-archive CLI run look like a hang.
+  Seek to the end, resize once, and issue a single read(). Measured on this host: repentance.a (385,003,320 bytes) opens in 155.8 ms, afterbirthp.a in 293.4 ms. Decode results are unchanged: 1533 decoded/581 PNG for repentance.a and 3472/971 for afterbirthp.a. The #128 runner drops from 61.8 s wall to 5.2 s.
+  The new opt-in test archive_real_container_opens_with_one_sized_read prints the open time and fails above 2000 ms for containers of 64 MiB or more.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 19 | 17 |
+| `docs/HANDOFF.md` | 29 | 4 |
+| `docs/anm2-format.md` | 4 | 3 |
+| `src/data/archive.cpp` | 19 | 4 |
+| `tests/test_archive.cpp` | 38 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+
+
+### Merged: [#136](https://github.com/caos-obliquo/tboi-recomp/pull/136) — feat(engine): blend ANM2 keys marked Interpolated [#135]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-04  **Files:** 8 changed, +249/-71.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #135
+
+## What landed
+- `AnimationPlayer` now blends a key marked `Interpolated` toward its successor across the key's own `Delay`: position, pivot, scale, rotation, tint and colour offsets.
+- Crop, size, `Delay` and visibility stay on the current key; a `Delay="1"` key samples only at fraction 0, so it never shows a blend.
+- Non-interpolated keys still hold, and interpolation restarts at 0 after a loop.
+- Easing strings (`EaseIn`/`EaseOut`/`EaseInOut`) are treated as non-interpolated; they are an editor-era extension.
+
+## Evidence
+- 50,217 of 77,727 `<Frame>` elements in the 805 decodable `repentance.a` documents carry `Interpolated="true"`.
+- Rule graded **oracle-agreed** (Wofsauge ANM2 docs, HHHFFei `IsaacAnimation2Gif`, `anm2ed`), not captured: REA resolves every `Interpolated` string reference into parser `FUN_004100a1`, and no named sampler exists.
+- Tests: midpoint 25 at frame 4 of an 8-tick key, 87.5 at frame 7, exact successor value at frame 8, a `false` key holding, crop unblended, loop restart. Suite: 173 cases, 0 failed.
+- `isaec_window anm2` on `repentance.a` entry 20 + `afterbirthp.a` entry 7205 is unchanged: 90 frames/draws/presented, animation frame 4, triggers 0.
+- No game bytes committed.
+
+</details>
+
+#### Closes
+
+- [`x`] [#135](https://github.com/caos-obliquo/tboi-recomp/issues/135) Blend ANM2 keyframes marked Interpolated (closed)
+
+#### Commits
+
+- `c121351f` feat(engine): blend ANM2 keys marked Interpolated [#135](https://gith…
+  …ub.com/caos-obliquo/tboi-recomp/issues/135)
+  AnimationPlayer held every key until its Delay elapsed, so the 50,217 of
+  77,727 shipped <Frame> elements carrying Interpolated="true" (805 decodable
+  repentance.a documents) played as stepped poses.
+  A key marked Interpolated now blends toward the next key across its own
+  Delay: position, pivot, scale, rotation, tint and colour offsets. Crop, size,
+  Delay and visibility stay on the current key; a Delay="1" key samples only at
+  fraction 0, so it shows no blend. The rule is oracle-agreed (Wofsauge's ANM2
+  spec, HHHFFei's IsaacAnimation2Gif notes, anm2ed) rather than captured: REA
+  puts every Interpolated string reference inside the XML parser FUN_004100a1
+  and found no named sampler, and the PDB carries no names. Easing strings are
+  treated as non-interpolated.
+  Tests cover a midpoint, a non-interpolated hold, crop remaining unblended and
+  interpolation restarting after a loop: 173 cases, 0 failed. The 90-frame
+  runner output is unchanged.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 17 | 23 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 27 | 5 |
+| `docs/anm2-format.md` | 11 | 3 |
+| `docs/roadmap.md` | 4 | 2 |
+| `include/isaec/engine/animation.hpp` | 5 | 3 |
+| `src/engine/animation.cpp` | 74 | 34 |
+| `tests/test_anm2_player.cpp` | 110 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#140](https://github.com/caos-obliquo/tboi-recomp/pull/140) — fix(engine): advance ANM2 playback one frame per update tick
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-04  **Files:** 11 changed, +563/-103.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes part of #138.
+
+The engine converted wall-clock seconds with the document's `Info@Fps`. The shipped game does not: `tools/probe_anm2_fps.py` proves the parser has no `Info` element and no `Fps` attribute name, and the only frame advance is `current + [controller+0x104]` in `Animation::Update` with the field initialised to literal `1.0f`.
+
+This PR:
+
+- adds the named probe with five ANM2 string/xref positive controls and an unreferencable-address negative control;
+- adds `AnimationPlayer::update_ticks(n)` as the game rule;
+- keeps `update(seconds)` as a convenience converting at the assumed 60 Hz;
+- records the measurement in `docs/binding-surface-findings.md` §27 and `docs/HANDOFF.md` §38.
+
+Not claimed: update ticks per wall-clock second. #138 stays open for the user-supplied `Sprite:GetFrame()` runtime trace.
+
+Verification: 173 cases 0 failed; probe exit 0; `isaec_window anm2` 90 frames/draws/presented, animation frame 1, 1.507 s.
+
+</details>
+
+#### Closes
+
+- [` `] [#138](https://github.com/caos-obliquo/tboi-recomp/issues/138) Prove the ANM2 seconds-to-frames conversion at runtime (named probe: probe_anm2_fps) (open)
+
+#### Commits
+
+- `d32a19c8` fix(engine): advance ANM2 playback one frame per update tick [#138]
+  The shipped binary has no ANM2 Info/Fps attribute name. The only frame
+  advance is current + a literal 1.0 per Animation::Update call, proven by
+  tools/probe_anm2_fps.py with string/xref positive controls and an
+  unreferencable-address negative control. AnimationPlayer now exposes
+  update_ticks(n); update(seconds) converts at an assumed 60 Hz.
+  The tick rate itself is not captured at runtime, so #138 remains open for a
+  Sprite:GetFrame() trace. The 90-frame runner reports animation frame 1.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 26 | 20 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 48 | 8 |
+| `docs/anm2-format.md` | 23 | 15 |
+| `docs/binding-surface-findings.md` | 79 | 0 |
+| `docs/roadmap.md` | 2 | 1 |
+| `include/isaec/engine/animation.hpp` | 15 | 2 |
+| `src/engine/animation.cpp` | 35 | 25 |
+| `tests/test_anm2_player.cpp` | 31 | 31 |
+| `tools/README.md` | 25 | 0 |
+| `tools/probe_anm2_fps.py` | 278 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/binding-surface-findings.md`
+- `docs/roadmap.md`
+- `tools/README.md`
+
+
+### Merged: [#141](https://github.com/caos-obliquo/tboi-recomp/pull/141) — feat(engine): composite ANM2 layers into an engine framebuffer
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-04  **Files:** 16 changed, +728/-41.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #139.
+
+## What changed
+
+`isaec_window anm2` used to submit every layer directly to SDL, so layer
+composition was the backend's source-over and untestable. This adds
+`isaec::engine::Framebuffer`, an RGBA8 top-left-origin target with:
+
+- source-over with per-call RGB tint and clamped alpha;
+- nearest-neighbour scaling (clamped to 64), zero/non-finite transforms dropped;
+- pivot at destination `(x, y)`, pivot coordinates relative to `src`;
+- clockwise rotation in degrees;
+- source-rect and target-edge clipping, no out-of-bounds writes;
+- deterministic submission order.
+
+`Renderer` gains `update_texture`, implemented by `SdlRenderer` (SDL_UpdateTexture)
+and `NullRenderer` (validated no-op). The ANM2 runner clears, composites,
+uploads once, submits one full-viewport quad, and presents. It reports
+`framebuffer <w>x<h>` and `composited <n>`.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> 185 cases, 0 failed (173 baseline + 12).
+- `xvfb-run ... build/isaec_window anm2 <repentance.a> 20 7205 - 90 1280 720 <afterbirthp.a>`
+  -> frames 90, composited 90, draws 90, presented 90, triggers 0, textures 0 live.
+- `git diff --check` clean.
+
+## Not established
+
+Pixel parity with the game. Bilinear filtering, palettes, shaders and GPU
+rounding are unmodelled (#139). The animation frame index varies with wall-clock
+`dt`; the run above reports frame 7 at 1.606 s, not a fixed golden value.
+
+</details>
+
+#### Closes
+
+- [`x`] [#139](https://github.com/caos-obliquo/tboi-recomp/issues/139) Composite ANM2 playback into an engine framebuffer with a defined blend (closed)
+
+#### Commits
+
+- `e75be65e` feat(engine): composite ANM2 layers into an engine framebuffer [#139]…
+  …(https://github.com/caos-obliquo/tboi-recomp/issues/139)
+  The ANM2 runner submitted every layer straight to SDL, so the final frame was
+  whatever the backend's source-over produced and no test could assert a pixel.
+  `engine::Framebuffer` now owns the blend: RGBA8, top-left origin, source-over,
+  multiplicative tint, clamped alpha, nearest scale, pivot at the destination
+  point, clockwise rotation, and clipping at the source and target edges.
+  `Renderer` gains `update_texture` so the composed frame is uploaded once per
+  presentation without recreating the handle. Both backends implement it, which
+  keeps the Android build on the same source. The runner clears, composites,
+  uploads, and presents one full-viewport quad; it reports `framebuffer <w>x<h>`
+  and `composited <n>` while `draws` now counts the presentation quad.
+  Tests cover clear/order/tint/alpha/transparent calls, nearest scale, pivot,
+  90-degree clockwise rotation, all-edge clipping, source rects, and corrupt
+  transforms. Suite 185 cases, 0 failed. The 90-frame evidence still reports
+  90 frames/draws/presented and 0 triggers; its animation frame moved from 1 to 7
+  because the index derives from wall-clock dt and the extra upload lengthened the
+  run, not because the tick rule changed.
+  Bilinear filtering, palettes, shaders and GPU rounding remain unmodelled, so
+  this is a defined compositor, not pixel parity with the game.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `HANDOFF.md` | 32 | 30 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 54 | 0 |
+| `docs/anm2-format.md` | 6 | 2 |
+| `docs/roadmap.md` | 4 | 1 |
+| `include/isaec/engine/framebuffer.hpp` | 72 | 0 |
+| `include/isaec/engine/renderer.hpp` | 8 | 0 |
+| `include/isaec/platform/null_renderer.hpp` | 2 | 0 |
+| `include/isaec/platform/sdl_renderer.hpp` | 2 | 0 |
+| `src/engine/framebuffer.cpp` | 189 | 0 |
+| `src/platform/null_renderer.cpp` | 14 | 0 |
+| `src/platform/sdl_main.cpp` | 34 | 7 |
+| `src/platform/sdl_renderer.cpp` | 16 | 0 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_framebuffer.cpp` | 292 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/anm2-format.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) — fix(anm2): resolve every spritesheet by resource path hash
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 4 changed, +155/-53.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #145.
+
+## Problem
+
+`run_anm2` matched the single CLI PNG entry to document sheet paths by base
+name, case-sensitively. The player document names
+`characters/costumes/Character_001_Isaac.png`; the archive entry is lowercase.
+The sheet stayed unresolved, ghost layers were drawn against the Isaac sheet,
+and the sprite came out garbled.
+
+## Fix
+
+- resolve every `Anm2Spritesheet` independently with `resource_name_hash`
+  (ASCII case folded), trying the path as written, document-relative,
+  `resources/gfx/` and `resources/`;
+- search the sheet archive first, then the document archive;
+- decode each resolved sheet once and select it per layer by `spritesheet_id`;
+- keep the CLI PNG entry as fallback for unresolved/undecodable sheets.
+
+## Evidence
+
+Player document (afterbirthp.a entry 99) against graphics.a entry 302:
+
+```
+sheet      id 0 384 x 320 characters/costumes/Character_001_Isaac.png
+sheet      id 1 192 x 64 Characters/costumes/ghost.png
+```
+
+Body composites to a 72x66 non-black box at 4x. `big_isaac.anm2` resolves its
+costume sheet but `big_isaac.png` is an undecodable mode 0x02 entry (#110).
+
+`./build/tests/isaec_tests` -> 185 cases, 0 failed. `git diff --check` clean.
+
+## Not established
+
+A complete Isaac: WalkDown has no head frames and cross-document head/body
+assembly is not modelled. This PR fixes sheet binding, not character assembly.
+
+</details>
+
+#### Closes
+
+- [` `] [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) Implement MiniZ stage for mode 0x02 and correct PRNG transcription (open)
+- [`x`] [#145](https://github.com/caos-obliquo/tboi-recomp/issues/145) ANM2 runner matches spritesheet names case-sensitively, garbling multi-sheet documents (closed)
+
+#### Commits
+
+- `c4d1fca6` fix(anm2): resolve every spritesheet by resource path hash [#145](htt…
+  …ps://github.com/caos-obliquo/tboi-recomp/issues/145)
+  The runner compared the single CLI PNG entry against document sheet paths by
+  base name, case-sensitively. The shipped player document names
+  "characters/costumes/Character_001_Isaac.png" while the archive entry is
+  lowercase, so the sheet stayed unresolved, ghost layers were drawn against the
+  Isaac sheet, and the sprite came out garbled.
+  Each Anm2Spritesheet is now resolved independently through
+  resource_name_hash (which folds ASCII case) over candidates relative to the
+  document, the graphics root and the raw path; the sheet archive is searched
+  before the document archive. Every resolved sheet is decoded once and selected
+  per layer by spritesheet_id, with the CLI entry kept as fallback.
+  Evidence on the shipped archives: the player document binds both sheets
+  (384x320 costume, 192x64 ghost) and composites a 72x66 body at 4x. big_isaac's
+  costume sheet also resolves; its own sheet is an undecodable mode 0x02 entry,
+  so that document still waits on #110. The player WalkDown timeline has no head
+  frames, so a complete Isaac is not claimed. Suite 185 cases, 0 failed.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 20 | 29 |
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 39 | 0 |
+| `src/platform/sdl_main.cpp` | 95 | 23 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+
+
+### Merged: [#159](https://github.com/caos-obliquo/tboi-recomp/pull/159) — feat(anm2): play the sibling head track so the player draws a whole pose
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 3 changed, +77/-3.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #148. Replacement for #149, which GitHub closed when its stacked base branch was deleted after #146 merged.
+
+The player document splits one pose across two animations: WalkDown owns the body frames and HeadDown owns the head frames for the same layers. The runner now plays the matching Head<direction> sibling as a second layer track and falls back to it for layers with no frame in the requested walk. Documents without a Head* sibling are unchanged.
+
+Verified: 185 tests on the branch, Xvfb capture shows Isaac's head above the body (bbox 112x138 vs 72x66 before). Merged #146 content is already on main, so this diff is only the head track.
+
+</details>
+
+#### Closes
+
+- [` `] [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) fix(anm2): resolve every spritesheet by resource path hash (merged)
+- [`x`] [#148](https://github.com/caos-obliquo/tboi-recomp/issues/148) ANM2 runner renders the player body and head as one animation, producing a headless sprite (closed)
+- [`x`] [#149](https://github.com/caos-obliquo/tboi-recomp/pull/149) feat(anm2): play the sibling head track so the player draws a whole pose (closed)
+
+#### Commits
+
+- `021e3de7` feat(anm2): play the sibling head track so the player draws a whole p…
+  …ose [#148](https://github.com/caos-obliquo/tboi-recomp/issues/148)
+  The player document keeps body frames in WalkDown and head frames in HeadDown;
+  the runner played one animation and rendered a headless body. A requested Walk*
+  now builds a second AnimationPlayer for the exact Head* sibling, advances it
+  with the same dt, and takes a layer pose from it when the body animation has no
+  crop for that layer. Documents without a sibling are unchanged.
+  Capture with the real player document reports `head HeadDown (second layer
+  track)` and a 112x138 non-black bbox instead of 72x66. Suite stays at 185 cases.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 33 | 0 |
+| `src/platform/sdl_main.cpp` | 43 | 2 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+
+
+### Merged: [#153](https://github.com/caos-obliquo/tboi-recomp/pull/153) — feat(anm2): drive the player document with keyboard input
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 4 changed, +197/-27.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #152. Stacked on #149 (merge #146, then #149, then this).
+
+## What changed
+
+- New `isaec_window play` route with the same arguments as `anm2`:
+  `play <archive> <anm2-entry> <png-entry> [animation] [frames] [w] [h] [sheet-archive]`.
+- Arrows/WASD pick `Walk<direction>` plus the sibling `Head<direction>` track;
+  no key asks for `Idle<direction>` and falls back to the walk pose when the
+  document has none.
+- Character pans at 220 px/s, clamped to 40% of the viewport; Esc quits;
+  `frames 0` is unbounded and the existing fixed 16666 us sleep keeps it at 60 Hz.
+- `anm2` route and counters unchanged; `playing <animation>` added to the summary.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> 185 cases, 0 failed.
+- Xvfb :98 + software renderer + XTest holding `d` for 900 ms:
+  `WalkDown` -> `WalkRight`, 360 frames, `playing WalkRight`, 6.045 s; capture
+  shows Isaac facing right with head and body.
+- `git diff --check` clean.
+
+## Not established
+
+Runner convenience, not the game's controller: no room, collision, camera,
+entity list, gamepad, costume hiding or non-walk states. The pan is window-space.
+
+</details>
+
+#### Closes
+
+- [` `] [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) fix(anm2): resolve every spritesheet by resource path hash (merged)
+- [`x`] [#149](https://github.com/caos-obliquo/tboi-recomp/pull/149) feat(anm2): play the sibling head track so the player draws a whole pose (closed)
+- [`x`] [#152](https://github.com/caos-obliquo/tboi-recomp/issues/152) Drive the player document with keyboard input in a walkable window (vertical slice stage 1) (closed)
+
+#### Commits
+
+- `37238250` feat(anm2): drive the player document with keyboard input [#152]
+  The runner could draw a real player document but nothing moved it. The new
+  `play` route keeps the same archive arguments and adds arrows/WASD: the held
+  direction selects `Walk<direction>` and the sibling `Head<direction>` track,
+  the composed character pans at 220 px/s clamped to the viewport, and Esc quits.
+  With no key held it asks for `Idle<direction>`; the shipped document has none,
+  so it keeps the walk pose behind an `idle_fallback` flag instead of retrying the
+  request every frame.
+  The loop was already paced by a fixed 16666 us sleep, so the route is 60 Hz
+  without a new pacing path. The `anm2` route and its counters are unchanged.
+  Verified on Xvfb with XTest holding `d`: WalkDown -> WalkRight, 360 frames,
+  `playing WalkRight`, 6.045 s, capture shows Isaac facing right with head and
+  body. Suite 185 cases, 0 failed. No room, collision, camera, gamepad, costume
+  hiding or non-walk state is modelled; the pan is window-space, not world
+  coordinates.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 24 | 23 |
+| `README.md` | 14 | 1 |
+| `docs/HANDOFF.md` | 40 | 0 |
+| `src/platform/sdl_main.cpp` | 119 | 3 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+
+
+### Merged: [#155](https://github.com/caos-obliquo/tboi-recomp/pull/155) — feat(anm2): give the playable route a room with walls
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 4 changed, +115/-33.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #154. Stacked on #153 (merge #146 -> #149 -> #153 -> this).
+
+## What changed
+
+- The `play` route composites a plain room behind the player: 70% x 65% of the
+  viewport, centred, 16 px walls, floor RGB 36/36/44, walls 150/150/160.
+- Fills use a 64x64 white tile because the compositor clamps scale to 64; a 1x1
+  source covered only a corner.
+- Player centre clamped to the interior inset by wall + 72 px, so the ~112x138
+  sprite at 4x zoom stays inside.
+- Summary prints `position <x>, <y> (room px)`. `anm2` unchanged.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> 185 cases, 0 failed.
+- Xvfb + XTest hold `d`: final `position 808, 233 (room px)`, capture shows
+  Isaac inside the room at the right wall.
+- `git diff --check` clean.
+
+## Not established
+
+White-box geometry, not a game stage: no stage tiles, doors, obstacles, camera
+or entity collision; the centre is clamped, not the sprite bounds.
+
+</details>
+
+#### Closes
+
+- [` `] [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) fix(anm2): resolve every spritesheet by resource path hash (merged)
+- [`x`] [#149](https://github.com/caos-obliquo/tboi-recomp/pull/149) feat(anm2): play the sibling head track so the player draws a whole pose (closed)
+- [` `] [#153](https://github.com/caos-obliquo/tboi-recomp/pull/153) feat(anm2): drive the player document with keyboard input (merged)
+- [`x`] [#154](https://github.com/caos-obliquo/tboi-recomp/issues/154) Give the playable player route a room with walls and clamped movement (closed)
+
+#### Commits
+
+- `3825baf6` feat(anm2): give the playable route a room with walls [#154]
+  The play route panned the player in an empty window. It now composites a plain
+  room behind the sprite and clamps the player's centre to the interior, inset by
+  the wall plus 72 px so the 4x sprite stays inside. The room uses a 64x64 white
+  tile because the compositor clamps scale to 64; a 1x1 source covered only a
+  corner.
+  The summary reports `position <x>, <y> (room px)`, so movement can be checked
+  without reading pixels. The `anm2` route is unchanged.
+  Verified with XTest holding `d`: final position 808, 233 (room px), 72 px from
+  the inner wall edge, capture shows Isaac fully inside the room. Suite 185 cases,
+  0 failed. The room is white-box geometry, not a stage: no tile data, doors,
+  obstacles, camera or entity collision.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `HANDOFF.md` | 18 | 23 |
+| `README.md` | 8 | 4 |
+| `docs/HANDOFF.md` | 33 | 0 |
+| `src/platform/sdl_main.cpp` | 56 | 6 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+
+
+### Merged: [#157](https://github.com/caos-obliquo/tboi-recomp/pull/157) — feat(rooms): parse packed STB room lists and draw a floor plan
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-10  **Files:** 10 changed, +653/-22.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #156.
+
+## What changed
+
+- `isaec::data::parse_rooms` (`include/isaec/data/rooms.hpp`, `src/data/rooms.cpp`): bounds-checked parser for the Rebirth/Repentance STB layout used by `resources/packed/rooms.a` — count; type, variant, difficulty, name, weight; stored `width-2`/`height-2`; doors and spawns with value-1 coordinates; entity records.
+- `isaec_window room <rooms.a> <entry> <index> [frames] [width] [height]`: prints the room's metadata and draws its floor plan (floor, walls, door openings, spawn markers) with the 64x64 white tile.
+- `tests/test_rooms.cpp`: full synthetic room, empty list, implausible counts, truncation at every structural boundary, name past the entry.
+- README, `docs/HANDOFF.md` §45, `docs/reimplementation-references.md` (Basement Renovator credited, nothing vendored), root HANDOFF.
+
+## Verification
+
+- `./build/tests/isaec_tests` -> **190 cases, 0 failed** (185 baseline + 5).
+- Xvfb :98 software: `room rooms.a 1 0 300 1280 720` -> `rooms entry 1, 572 rooms, showing index 0`, 15x9, 4 doors, 0 spawns; capture shows the real 15x9 floor plan with four door gaps.
+- All 13 packed lists parse to exact byte consumption except depths (entry 7: 318,647 of 382,561 bytes; 443 of 503 rooms).
+- `git diff --check` clean.
+
+## Not established
+
+Tiles, props, entity types, room transitions and the truncated depths list. This draws real room geometry, not a playable stage; it is not yet joined to the `play` route.
+
+</details>
+
+#### Closes
+
+- [`x`] [#156](https://github.com/caos-obliquo/tboi-recomp/issues/156) Parse packed STB room lists and render a real room floor plan (closed)
+
+#### Commits
+
+- `fec2a2fc` feat(rooms): parse packed STB room lists and draw a floor plan [#156]…
+  …(https://github.com/caos-obliquo/tboi-recomp/issues/156)
+  No room XML exists in any shipped archive; `resources/packed/rooms.a` holds
+  the binary STB stage lists. This adds a bounds-checked parser for the
+  Rebirth/Repentance variant (u32 count; u32 type, u32 variant, u8 difficulty,
+  u16 name length, name, f32 weight, stored width-2/height-2, doors, spawns,
+  then door and spawn records with value-1 coordinates) and a `room` route that
+  prints a room's metadata and draws its floor plan with walls, door openings
+  and spawn markers.
+  Every packed list parses to exact byte consumption except the truncated
+  depths entry (318,647 of 382,561 bytes; 443 of 503 rooms). The basement list
+  is 572 rooms and the cellar 570. Tests cover a full synthetic room, an empty
+  list, implausible counts, truncation at each structural boundary, and a name
+  past the entry. Suite 190 cases, 0 failed.
+  Tiles, props, entity types and room transitions remain undecoded, so this is
+  real room geometry, not a playable stage.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `HANDOFF.md` | 37 | 22 |
+| `README.md` | 15 | 0 |
+| `docs/HANDOFF.md` | 46 | 0 |
+| `docs/reimplementation-references.md` | 13 | 0 |
+| `include/isaec/data/rooms.hpp` | 67 | 0 |
+| `src/data/rooms.cpp` | 184 | 0 |
+| `src/platform/sdl_main.cpp` | 140 | 0 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_rooms.cpp` | 149 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/reimplementation-references.md`
+
+
+### Merged: [#164](https://github.com/caos-obliquo/tboi-recomp/pull/164) — docs(renderer): correct the suite count and the state of the GL blend probe [#5]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 15 changed, +689/-56.
+
+<details>
+<summary>Pull request body</summary>
+
+Docs-only follow-up to #144; #5 stays open.
+
+## Why
+
+`README.md` and `docs/HANDOFF.md` §40 said **201 cases**, and §40 further said
+the same 201 pass under local ASan/UBSan. Both statements are stale, and the
+second one was never evidenced: the `asan-ubsan` CI log for run 48515689735
+records `ctest` 1/1 and never prints the test executable's case count.
+
+## Re-measured
+
+On the PR #144 source (`da82b5b`), commands as recorded in `docs/HANDOFF.md`
+§40:
+
+| build | result |
+|---|---|
+| `/tmp/opencode/isaec-normal-issue5` (Debug) | `206 cases, 0 failed` |
+| `/tmp/opencode/isaec-asan-issue5` (Debug + `-fsanitize=address,undefined`) | `206 cases, 0 failed`, ctest 1/1 |
+
+## Also corrected
+
+The named next probe told the reader to read arguments at the game's
+`glBlendFunc` call sites. Static inspection of the installed `isaac-ng.exe`
+(PE x86, sha256 `c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`)
+puts every `glBlendFunc` reference inside an epoxy lazy-resolution stub, and
+Kuna finds no call xref to that stub, so no application callsite exists to read
+yet. §40 now names the real next probe and warns against inferring factors from
+resolver setup or from GL table targets inside unrelated mega-functions.
+
+`HANDOFF.md` is rewritten for this session so the next agent does not start from
+the #156 room handoff.
+
+No code, test or CI behaviour changes.
+
+## Not established
+
+Which blend mode the shipping game selects per draw; bilinear filtering,
+palettes, shaders, GPU rounding; vsync (#66).
+
+</details>
+
+#### Closes
+
+- [` `] [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5) Implement a real GPU renderer backend (portable, Android-first) (open)
+- [` `] [#66](https://github.com/caos-obliquo/tboi-recomp/issues/66) Epic: Linux x86_64 and Android arm64 as first-class targets (packaging, on-device verification, frame pacing, docs) (open)
+- [`x`] [#144](https://github.com/caos-obliquo/tboi-recomp/pull/144) feat(renderer): BlendMode + pixel-verified SDL2 + headless tests [#5] (closed)
+- [`x`] [#156](https://github.com/caos-obliquo/tboi-recomp/issues/156) Parse packed STB room lists and render a real room floor plan (closed)
+
+#### Commits
+
+- `da82b5b5` feat(renderer): add BlendMode enum with alpha/additive/multiply and b…
+  …ackend pixel tests [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)
+  Renderer had a textured quad path but DrawCall carried no blend mode and no
+  test asserted a pixel, so "supports the game's blending" was unmeasured.
+  DrawCall now carries `blend` plus rotation, pivot and RGB tint, and BlendMode
+  defines alpha (source-over), additive (min(1, sc*sa+dc)) and multiply
+  (sc*dc). Framebuffer and SdlRenderer implement the same three modes; SDL maps
+  them to BLEND/ADD/MOD. NullRenderer validates every call and retains nothing.
+  Tests add the null lifecycle (5), SDL dummy-driver pixel reads (7) and four
+  framebuffer blend cases. Suite 206 cases, 0 failed. CI installs libsdl2-dev so
+  the Linux jobs compile the windowed backend.
+  Which blend mode the shipping game selects per draw is not established; the
+  next probe is the GL blend constants at the draw path.
+- `e2390848` docs(renderer): correct the suite count and the state of the GL blend…
+  … probe [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)
+  `README.md` and `docs/HANDOFF.md` §40 claimed 201 cases, and §40 also claimed
+  that the same 201 passed in a local ASan/UBSan build. Both numbers are stale:
+  the test executable now prints 206, because the PR #144 source carries tests
+  that the 201 arithmetic did not count.
+  Re-measured on the PR source at `da82b5b`:
+  - normal Debug build at `/tmp/opencode/isaec-normal-issue5` — 206 cases, 0
+    failed;
+  - ASan/UBSan build at `/tmp/opencode/isaec-asan-issue5` with the same flags as
+    the `asan-ubsan` job — 206 cases, 0 failed, ctest 1/1.
+  The CI run 48515689735 / `asan-ubsan` log only records `ctest` 1/1 and never
+  prints the internal case count, so "201 in CI" was unsupported. CI proves the
+  run passed, not a total of 201. That retraction stays visible in §40 rather
+  than being quietly replaced.
+  The named next probe was also wrong in a way that would waste a session: it said
+  to read the arguments at the game's `glBlendFunc` call sites. Static inspection
+  of the installed `isaac-ng.exe` resolves every `glBlendFunc` reference into an
+  epoxy lazy-resolution stub (resolve, cache, tail-jump), and Kuna finds no call
+  xref to that stub, so there is no application callsite to read yet. §40 now
+  names the actual next probe: establish the computed/dynamic path through epoxy
+  dispatch first, and never infer factors from resolver setup or from GL table
+  targets that land inside unrelated mega-functions.
+  `HANDOFF.md` is rewritten for this session so the next agent starts from the
+  current state instead of the #156 room handoff.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 18 | 3 |
+| `.gitignore` | 2 | 0 |
+| `HANDOFF.md` | 63 | 36 |
+| `README.md` | 7 | 4 |
+| `docs/HANDOFF.md` | 67 | 0 |
+| `docs/roadmap.md` | 8 | 3 |
+| `include/isaec/engine/framebuffer.hpp` | 3 | 2 |
+| `include/isaec/engine/renderer.hpp` | 30 | 0 |
+| `include/isaec/platform/sdl_renderer.hpp` | 7 | 0 |
+| `src/engine/framebuffer.cpp` | 34 | 8 |
+| `src/platform/sdl_renderer.cpp` | 27 | 0 |
+| `tests/CMakeLists.txt` | 17 | 0 |
+| `tests/test_framebuffer.cpp` | 61 | 0 |
+| `tests/test_null_renderer.cpp` | 104 | 0 |
+| `tests/test_sdl_renderer.cpp` | 241 | 0 |
+
+#### Documentation
+
+- `HANDOFF.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#167](https://github.com/caos-obliquo/tboi-recomp/pull/167) — docs(agents): state the scheduling-failure rule and the real context count
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 1 changed, +7/-1.
+
+<details>
+<summary>Pull request body</summary>
+
+Resolves #18.
+
+## What changed
+
+`AGENTS.md` §6 now says **10** required contexts (it claimed 9; `android-apk` is the tenth, verified against `branches/main/protection`) and separates two failure modes that §6 previously collapsed:
+
+- a required context whose **name is wrong** (fix the name), and
+- a required context that cannot be **scheduled** (demote it, record the coverage loss).
+
+## Why
+
+#18 recorded `macos-arm64` waiting for a runner on every run and being cancelled, which blocks every merge for a reason no code change can fix. It was removed from the workflow in `a77ccc1` and no `macos` job remains; the protected list no longer contains it. The rule that would have prevented the wait was missing, so it is now written down.
+
+## Not established
+
+This is a documentation change only. It does not restore Apple Silicon coverage; that would need a runner class this repository can actually schedule.
+
+</details>
+
+#### Closes
+
+- [`x`] [#18](https://github.com/caos-obliquo/tboi-recomp/issues/18) macos-arm64 job never dispatches and blocks every merge (closed)
+
+#### Commits
+
+- `d5f88456` docs(agents): state the scheduling-failure rule and the real context …
+  …count [#18](https://github.com/caos-obliquo/tboi-recomp/issues/18)
+  §6 claimed 9 required contexts; the protected list holds 10 (android-apk was
+  added later). It also had no rule for a required context that never dispatches,
+  which is the failure #18 recorded: macos-arm64 was removed in a77ccc1 because it
+  waited for a runner and was cancelled on every run, not because its name was
+  wrong.
+  The new bullet separates the two failures and says the coverage loss is
+  recorded, so the next person does not re-add a job that cannot be scheduled.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `AGENTS.md` | 7 | 1 |
+
+#### Documentation
+
+- `AGENTS.md`
+
+
+### Merged: [#165](https://github.com/caos-obliquo/tboi-recomp/pull/165) — feat(audio): injected Audio interface with null and SDL2 backends
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 18 changed, +1416/-14.
+
+<details>
+<summary>Pull request body</summary>
+
+Resolves #64.
+
+## What changed
+
+`isaec::engine::Audio` mirrors `Renderer` and is injected into `Engine`; the engine never constructs it. Two backends: `NullAudio` (counts every call, keeps the headless build valid) and `SdlAudio` (mixes through one platform-free `engine::AudioMixer`, plays through SDL2). `ISAEC_WITH_AUDIO=OFF` removes the SDL audio dependency entirely.
+
+Contract (documented in `include/isaec/engine/audio.hpp`): stereo signed-16 output at the configured rate; 16 concurrent voices; a 17th `play()` is refused, never steals a voice; linear volume clamped to 0..1 with NaN→0; looping and one-shot; sound handles never reused; `destroy_sound` stops its voices; `shutdown` idempotent; no resampler, so a clip must match the output rate.
+
+## Evidence (run on the rebased head, main `bf2f525`)
+
+| check | result |
+|---|---|
+| `./build/tests/isaec_tests` | **232 cases, 0 failed** |
+| ASan+UBSan build | **232 cases, 0 failed**, no diagnostics |
+| `-DISAEC_WITH_AUDIO=OFF` | all targets build, **224 cases, 0 failed**, no audio object linked |
+| `./build/isaec_window tone 0.3 440` | `audio sdl2 48000 Hz 2 ch`, `callback 13312 frames` (real device) |
+| `./build/isaec_headless <install> 20` | `audio null 48000 Hz 2 ch`, `sounds 0 created, 0 played, 0 refused` |
+| SDL dummy driver | `test_sdl_audio.cpp` asserts exact pulled samples and a live callback |
+
+The tests generate a 440 Hz sine in memory. No game audio is read, shipped or committed.
+
+## Not established
+
+- No game `sfx`/music call is hooked; that needs the Lua binding layer.
+- No archive music streaming, no resampler.
+- The game's own channel count, volume curve and overflow policy are not recovered; 16 voices and refuse-new are this engine's defined choice.
+
+Rebased onto `main` after #144, which is why the count moved from the 216 in the first push to 232.
+
+</details>
+
+#### Closes
+
+- [`x`] [#64](https://github.com/caos-obliquo/tboi-recomp/issues/64) Audio: no audio code exists anywhere in the tree — add an injected Audio interface with null and SDL2 backends (closed)
+- [`x`] [#144](https://github.com/caos-obliquo/tboi-recomp/pull/144) feat(renderer): BlendMode + pixel-verified SDL2 + headless tests [#5] (closed)
+
+#### Commits
+
+- `f85a2e4c` feat(audio): add an injected Audio interface with null and SDL2 backe…
+  …nds [#64](https://github.com/caos-obliquo/tboi-recomp/issues/64)
+  Before this commit a grep for `audio` across `src/`, `include/` and `tests/`
+  returned zero hits: the engine could present a frame but could not play a
+  sound, which is not a working game.
+  `engine::Audio` mirrors `Renderer`: protected constructor, no copying, and a
+  documented contract (stereo S16, 16 voices, a 17th play refused rather than
+  stealing the oldest, linear clamped volume, sound handles never reused).
+  `Engine` takes it by reference next to `Renderer` and `Clock`; audio
+  initialization is non-fatal so a headless CI host still ticks.
+  `engine::AudioMixer` is platform-free so the mixing rules are unit-tested
+  without a device. `NullAudio` counts calls and keeps the headless build valid;
+  `SdlAudio` copies clips, mixes through the same mixer, and runs that path from
+  SDL's callback, refusing any device format other than the requested one.
+  `ISAEC_WITH_AUDIO` gates the SDL backend; OFF builds clean.
+  Evidence: `./build/tests/isaec_tests` 216 cases, 0 failed (208 with audio OFF),
+  ASan/UBSan 216/0, `isaec_window tone 0.3 440` consumed 13312 callback frames,
+  `SDL_AUDIODRIVER=dummy` asserts exact pulled samples. Tests generate a sine in
+  memory; no game audio is used.
+  Not established: no game sfx/music hooks (needs the Lua binding layer), no
+  music streaming, no resampler, and the game's own channel/volume policy is
+  unmeasured, so the 16-voice refusal rule is this engine's decision.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 24 | 0 |
+| `README.md` | 1 | 0 |
+| `docs/HANDOFF.md` | 63 | 0 |
+| `docs/roadmap.md` | 7 | 3 |
+| `include/isaec/engine/audio.hpp` | 99 | 0 |
+| `include/isaec/engine/audio_mixer.hpp` | 67 | 0 |
+| `include/isaec/engine/engine.hpp` | 20 | 7 |
+| `include/isaec/platform/null_audio.hpp` | 84 | 0 |
+| `include/isaec/platform/sdl_audio.hpp` | 100 | 0 |
+| `src/engine/audio_mixer.cpp` | 128 | 0 |
+| `src/engine/engine.cpp` | 8 | 2 |
+| `src/platform/null_audio.cpp` | 106 | 0 |
+| `src/platform/null_main.cpp` | 9 | 1 |
+| `src/platform/sdl_audio.cpp` | 188 | 0 |
+| `src/platform/sdl_main.cpp` | 70 | 0 |
+| `tests/CMakeLists.txt` | 9 | 1 |
+| `tests/test_audio.cpp` | 267 | 0 |
+| `tests/test_sdl_audio.cpp` | 166 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#151](https://github.com/caos-obliquo/tboi-recomp/pull/151) — docs(map): add the engine map and progress ledger
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-11  **Files:** 3 changed, +184/-0.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #150.
+
+Adds two root documents generated from measured data already in the repo:
+
+- `MAP.md` — binary facts (9,539,592 bytes, sha256 `c8337b…`, native x86-64 MSVC, 4,236 functions, `.text` 0x739014), runtime stack from imports (OPENGL32, OpenAL32, Lua5.3.3r, steam_api, EOSSDK, libcurl), subsystem inventory, difficulty class, and the side-by-side verification method.
+- `PROGRESS.md` — measured totals and a per-subsystem table (container, mode 0x02, ANM2, renderer, frame loop, Lua, input, audio, menus/save, Linux, Android) with blocker and next probe.
+
+README links both. Addresses stay in `docs/binding-surface-findings.md` and the format docs; no game bytes.
+
+Verification: `./build/tests/isaec_tests` -> 185 cases, 0 failed; `git diff --check` clean. No production code.
+
+</details>
+
+#### Closes
+
+- [`x`] [#150](https://github.com/caos-obliquo/tboi-recomp/issues/150) Map the shipped engine and track recompilation progress (MAP.md + PROGRESS.md) (closed)
+
+#### Commits
+
+- `efba516d` docs(map): refresh the progress ledger after the renderer and audio w…
+  …ork [#150](https://github.com/caos-obliquo/tboi-recomp/issues/150)
+  PROGRESS.md still claimed a 185-case main suite and an open 201-case PR #144.
+  Main is 232 cases after the renderer and audio work landed (224 with audio
+  off), #144 was closed as superseded because its commit reached main through
+  PR #164's squash, and the renderer/audio rows now state what landed and what
+  is still unmeasured. README gains the MAP.md and PROGRESS.md links.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `MAP.md` | 132 | 0 |
+| `PROGRESS.md` | 46 | 0 |
+| `README.md` | 6 | 0 |
+
+#### Documentation
+
+- `MAP.md`
+- `PROGRESS.md`
+- `README.md`
+
+
+### Merged: [#170](https://github.com/caos-obliquo/tboi-recomp/pull/170) — feat(bindings): wire the 76 spec metamethods into the binding core
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-12  **Files:** 10 changed, +501/-7.
+
+<details>
+<summary>Pull request body</summary>
+
+Partially advances #35; the issue stays open until the native metamethod implementations go through the same path.
+
+## What changed
+
+- `engine::api::Binding` gained `register_metamethod` / `resolve_metamethod` and a `MetamethodSlot` per class. A metamethod is installed as a top-level key on the class table (the instance metatable), not inside `__index`; re-registration replaces, unknown classes are rejected, and the no-Lua build stays a validated no-op.
+- `ClassSpec` gained `MetamethodSpec{name, argc, returns}`, and `tools/gen-api-spec.py` now emits metamethods into the generated header. The JSON output is byte-identical because it always carried them; before this change the generator parsed the list and dropped it.
+- `apply()` registers every spec metamethod behind `not_implemented_trampoline()`, records it in the trampoline table, and swaps in the raising closure when Lua is attached.
+
+## Evidence
+
+- `python3 tools/gen-api-spec.py` → `generated 64 classes / 3 namespaces / 1003 methods / 461 properties / 76 metamethods`; `git diff bindings/isaac-api-spec.json` empty.
+- `./build/tests/isaec_tests` → **236 cases, 0 failed** (232 on main).
+- New cases: registration/replacement, inheritance, real Lua `#foo` dispatch returning the pushed value, and a spec-applied `__len` stub raising `Foo:__len is not implemented`.
+- Spec totals now assert 1540 members (1003 + 461 + 76) and `intValues:__len` as the last trampoline entry in spec order.
+
+## Not established
+
+- The 76 spec metamethods are registered but remain stubs; no game metamethod semantics were recovered here.
+- Seventeen native metamethods (6 `Vector`, 6 `BitSet128`, 5 `RNG`-adjacent) still install their own metatables directly in `*_lua.cpp` instead of going through `Binding`; moving them is the next step.
+
+</details>
+
+#### Closes
+
+- [` `] [#35](https://github.com/caos-obliquo/tboi-recomp/issues/35) Wire the 76 metamethods from the generated spec into the runtime binding (open)
+
+#### Commits
+
+- `508fd89c` feat(bindings): wire the 76 spec metamethods into the binding core [#…
+  …35](https://github.com/caos-obliquo/tboi-recomp/issues/35)
+  ClassSpec carried no metamethod list, so tools/gen-api-spec.py parsed the 76
+  metamethods out of the recovered surface and dropped them before emitting the
+  generated header. Nothing registered a metamethod either: register_method puts
+  a member in __index, but a metamethod belongs on the class table itself, which
+  is the instance metatable.
+  Binding now has register_metamethod/resolve_metamethod and a MetamethodSlot per
+  class; apply() registers each spec metamethod behind the not-implemented
+  trampoline, records it, and swaps in the raising closure when Lua is attached.
+  MetamethodSpec and the generator emit name plus shape-census argc/returns. The
+  JSON spec is unchanged because it always carried the list.
+  Suite 236 cases, 0 failed (232 before). New cases cover registration and
+  replacement, inheritance, an actual Lua __len dispatch through the class table,
+  and a spec-applied stub raising "Foo:__len is not implemented".
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 49 | 0 |
+| `include/isaec/api/binding.hpp` | 16 | 0 |
+| `include/isaec/api/generated/isaac_api_spec.hpp` | 190 | 0 |
+| `include/isaec/api/registry.hpp` | 12 | 1 |
+| `src/api/binding.cpp` | 53 | 0 |
+| `src/api/registry.cpp` | 22 | 0 |
+| `tests/test_binding.cpp` | 77 | 0 |
+| `tests/test_spec.cpp` | 64 | 3 |
+| `tools/gen-api-spec.py` | 17 | 2 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+
+
+### Merged: [#173](https://github.com/caos-obliquo/tboi-recomp/pull/173) — fix(ci): accumulate the changelog on one catch-up branch instead of one checkless PR per merge
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-12  **Files:** 3 changed, +279/-57.
+
+<details>
+<summary>Pull request body</summary>
+
+Replaces the per-merge release PR with one accumulating catch-up branch.
+
+Rebased onto `main` after #170 merged into `8efefef`; the HANDOFF section is now §48 (the metamethod work took §47).
+
+## Why the previous approach was wrong (retracted)
+
+The first commit on this branch dispatched `ci.yml` on each release PR, on the
+theory that branch protection only needs check runs by name on the head SHA.
+That was measured and disproved: dispatch run `48710917864` put all ten required
+check runs on `release/pr-151` head `4c196827` (`check-runs` → `total_count: 10`,
+all `SUCCESS`), but the PR's GraphQL `statusCheckRollup` stayed **null** and
+`mergeStateStatus` stayed **BLOCKED** with `mergeable: MERGEABLE`. A
+`workflow_dispatch` run is not attached to the pull request, so it cannot satisfy
+protection. `docs/HANDOFF.md` §48 records the disproof instead of the claim.
+
+## What this does instead
+
+`#81` (eight merges → 0.1.12) and `#87` (three → 0.1.15) already fixed this
+situation by hand; this automates that pattern:
+
+- `tools/release.py record-missing` lists merged PRs, skips already-recorded ones
+  and `chore(release)` titles, takes everything merged after the newest recorded
+  merge, bumps the patch **once**, and writes one `## [x.y.z]` section with one
+  full block per PR. `compose_version_section` now delegates to
+  `compose_pr_block` / `compose_multi_section`.
+- `version.yml` runs it on `main`, force-pushes to the single long-lived branch
+  `release/changelog`, and opens or refreshes the **one** open PR for it. Skipping
+  still covers `chore(release)` and `release/*`.
+- The catch-up PR is still token-authored, so it is checkless. Landing it is one
+  admin merge, or `gh pr close`/`gh pr reopen` with a personal token to start CI
+  normally. The PR body says this.
+
+## Evidence
+
+- On a copy of the tree: `record-missing` → `0.1.17 -> 0.1.18   (26 PRs: #95,
+  #98, #101, #104, #112, #113, #114, #118, #106, #108, #122, #127, #131, #133,
+  #136, #140, #141, #146, #159, #153, #155, #157, #164, #167, #165, #151)`;
+  `release.py check` → `changelog ok for 0.1.18`; a second run prints
+  `nothing to record`.
+- `bump-notes --pr 91` on a second copy reproduces the existing 0.1.17 block
+  except for issues that have since closed, so the split did not alter per-PR
+  output.
+- Workflow YAML parses; every `run:` block passes `bash -n` after extraction.
+
+## Not established
+
+- The workflow has not run end to end; its trigger is a merge to `main`, so the
+  first merge after this lands is the test. It should open the 0.1.18 catch-up
+  carrying the 26 merges above plus every later merge (#170 and this PR).
+- The close/reopen CI path for token-authored PRs follows the event model but has
+  not been measured here.
+
+Refs #172
+
+</details>
+
+#### Closes
+
+- [` `] [#81](https://github.com/caos-obliquo/tboi-recomp/pull/81) chore(release): record the eight unrecorded merges since v0.1.4 (bump to 0.1.12) [#74] (merged)
+- [` `] [#87](https://github.com/caos-obliquo/tboi-recomp/pull/87) chore(release): record the three release-workflow merges (bump to 0.1.15) [#74] (merged)
+- [` `] [#95](https://github.com/caos-obliquo/tboi-recomp/pull/95) feat(bindings): translate the Vector and Color natives (merged)
+- [` `] [#98](https://github.com/caos-obliquo/tboi-recomp/pull/98) feat(bindings): translate the RNG natives [#97] (merged)
+- [` `] [#101](https://github.com/caos-obliquo/tboi-recomp/pull/101) feat(bindings): translate the Vector metamethod natives [#100] (merged)
+- [` `] [#104](https://github.com/caos-obliquo/tboi-recomp/pull/104) feat(bindings): translate the BitSet128 natives [#103](https://github.com/caos-obliquo/tboi-recomp/issues/103) (merged)
+- [` `] [#106](https://github.com/caos-obliquo/tboi-recomp/pull/106) fix(tools): port the game's LZW chunk dictionary (merged)
+- [` `] [#108](https://github.com/caos-obliquo/tboi-recomp/pull/108) feat(tools): add game-side LZW oracle [#107] (merged)
+- [` `] [#112](https://github.com/caos-obliquo/tboi-recomp/pull/112) feat(codec): decode mode 0x02 chunked entries [#110] (merged)
+- [` `] [#113](https://github.com/caos-obliquo/tboi-recomp/pull/113) fix(android): cross-build a static libpng for arm64-v8a [#16] (merged)
+- [` `] [#114](https://github.com/caos-obliquo/tboi-recomp/pull/114) feat(android): package the slice as an arm64 debug APK [#66] (merged)
+- [` `] [#118](https://github.com/caos-obliquo/tboi-recomp/pull/118) docs(android): record the APK that exists and the on-device gap [#66] (merged)
+- [` `] [#122](https://github.com/caos-obliquo/tboi-recomp/pull/122) docs(handoff): record the LZW oracle as implemented [#107] (merged)
+- [` `] [#127](https://github.com/caos-obliquo/tboi-recomp/pull/127) feat(data): parse ANM2 animation documents [#124] (merged)
+- [` `] [#131](https://github.com/caos-obliquo/tboi-recomp/pull/131) feat(engine): play ANM2 animations and draw a real document [#128] (merged)
+- [` `] [#133](https://github.com/caos-obliquo/tboi-recomp/pull/133) fix(data): read archive containers with one sized read [#130] (merged)
+- [` `] [#136](https://github.com/caos-obliquo/tboi-recomp/pull/136) feat(engine): blend ANM2 keys marked Interpolated [#135] (merged)
+- [` `] [#140](https://github.com/caos-obliquo/tboi-recomp/pull/140) fix(engine): advance ANM2 playback one frame per update tick (merged)
+- [` `] [#141](https://github.com/caos-obliquo/tboi-recomp/pull/141) feat(engine): composite ANM2 layers into an engine framebuffer (merged)
+- [` `] [#146](https://github.com/caos-obliquo/tboi-recomp/pull/146) fix(anm2): resolve every spritesheet by resource path hash (merged)
+- [` `] [#151](https://github.com/caos-obliquo/tboi-recomp/pull/151) docs(map): add the engine map and progress ledger (merged)
+- [` `] [#153](https://github.com/caos-obliquo/tboi-recomp/pull/153) feat(anm2): drive the player document with keyboard input (merged)
+- [` `] [#155](https://github.com/caos-obliquo/tboi-recomp/pull/155) feat(anm2): give the playable route a room with walls (merged)
+- [` `] [#157](https://github.com/caos-obliquo/tboi-recomp/pull/157) feat(rooms): parse packed STB room lists and draw a floor plan (merged)
+- [` `] [#159](https://github.com/caos-obliquo/tboi-recomp/pull/159) feat(anm2): play the sibling head track so the player draws a whole pose (merged)
+- [` `] [#164](https://github.com/caos-obliquo/tboi-recomp/pull/164) docs(renderer): correct the suite count and the state of the GL blend probe [#5] (merged)
+- [` `] [#165](https://github.com/caos-obliquo/tboi-recomp/pull/165) feat(audio): injected Audio interface with null and SDL2 backends (merged)
+- [` `] [#167](https://github.com/caos-obliquo/tboi-recomp/pull/167) docs(agents): state the scheduling-failure rule and the real context count (merged)
+- [` `] [#170](https://github.com/caos-obliquo/tboi-recomp/pull/170) feat(bindings): wire the 76 spec metamethods into the binding core (merged)
+- [` `] [#172](https://github.com/caos-obliquo/tboi-recomp/issues/172) Release-record PRs are born with zero CI checks and can never merge (open)
+
+#### Commits
+
+- `0a9e4524` fix(ci): accumulate the changelog on one catch-up branch [#172](https…
+  …://github.com/caos-obliquo/tboi-recomp/issues/172)
+  version.yml opened a chore(release) PR per merge with secrets.GITHUB_TOKEN.
+  GitHub starts no workflow run for that token, so each PR was born with zero
+  check runs, can never satisfy the ten required contexts, and piles up: 25
+  orphans were open, the oldest from PR #96. #81 and #87 already repaired this by
+  hand, recording 8 and 3 merges in one section each; this automates that.
+  The first attempt on this branch dispatched ci.yml at the release PR and is
+  retracted. Probe: dispatch run 48710917864 placed all ten required check runs
+  on release/pr-151 head 4c196827 (check-runs total_count 10, all SUCCESS), yet
+  the PR's GraphQL statusCheckRollup stayed null and mergeStateStatus stayed
+  BLOCKED with mergeable MERGEABLE. A workflow_dispatch run is not associated
+  with the pull request, so it cannot satisfy protection. No repo secrets exist,
+  so there is no PAT/App-token variant of that workaround either.
+  The replacement:
+  - release.py record-missing skips recorded PRs and chore(release) titles, takes
+    merges after the newest recorded one, bumps the patch once, and composes one
+    section with a full block per PR. compose_version_section now delegates to
+    compose_pr_block/compose_multi_section.
+  - version.yml force-pushes that to the single branch release/changelog and opens
+    or refreshes the one open PR on it, so merges produce one catch-up PR.
+  Measured on copies of the tree (the branch itself stays at 0.1.17): 0.1.17 ->
+  0.1.18 with 26 PRs, check passes, second run prints "nothing to record", and
+  bump-notes --pr 91 reproduces the existing 0.1.17 block apart from issues that
+  have since closed. Workflow YAML parses and every run block passes bash -n.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/version.yml` | 66 | 31 |
+| `docs/HANDOFF.md` | 57 | 0 |
+| `tools/release.py` | 156 | 26 |
+
+#### Documentation
+
+- `docs/HANDOFF.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
