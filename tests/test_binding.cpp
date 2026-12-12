@@ -5,6 +5,14 @@
 #include <algorithm>
 #include <string>
 
+#if ISAEC_HAS_LUA
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+}
+#endif
+
 namespace {
 
 using isaec::api::Binding;
@@ -16,6 +24,15 @@ isaec::i32 fn_b(void*) { return 2; }
 isaec::i32 fn_c(void*) { return 3; }
 isaec::i32 fn_get(void*) { return 10; }
 isaec::i32 fn_set(void*) { return 0; }
+
+#if ISAEC_HAS_LUA
+// A real Lua C function, used to prove a registered metamethod is reachable
+// through Lua's own operator dispatch and returns the value it pushes.
+int isaec_len(lua_State* L) {
+    lua_pushinteger(L, 7);
+    return 1;
+}
+#endif
 
 }  // namespace
 
@@ -164,8 +181,68 @@ ISAEC_TEST(binding_rejects_registration_into_unknown_classes) {
     CHECK(!binding.register_method("Ghost", "TakeDamage", fn_a));
     CHECK(!binding.register_constructor("Ghost", fn_a));
     CHECK(!binding.register_property("Ghost", "Health", fn_get));
+    CHECK(!binding.register_metamethod("Ghost", "__len", fn_a));
     CHECK(binding.class_count() == 0);
 }
+
+ISAEC_TEST(binding_registers_metamethods) {
+    Binding binding;
+    REQUIRE(binding.register_class("Vector"));
+    REQUIRE(binding.register_metamethod("Vector", "__len", fn_a));
+
+    CHECK(binding.resolve_metamethod("Vector", "__len") == fn_a);
+    // A metamethod is not a method: __index lookup must not find it.
+    CHECK(binding.resolve("Vector", "__len") == nullptr);
+
+    // Empty names and null functions are rejected, and re-registering the same
+    // key replaces its function instead of appending a duplicate.
+    CHECK(!binding.register_metamethod("Vector", "", fn_a));
+    CHECK(!binding.register_metamethod("Vector", "__call", nullptr));
+    REQUIRE(binding.register_metamethod("Vector", "__len", fn_b));
+    CHECK(binding.resolve_metamethod("Vector", "__len") == fn_b);
+    CHECK(binding.effective_methods("Vector").empty());
+}
+
+ISAEC_TEST(binding_metamethods_resolve_through_the_parent_chain) {
+    Binding binding;
+    REQUIRE(binding.register_class("Entity"));
+    REQUIRE(binding.register_class("EntityPlayer", "Entity"));
+    REQUIRE(binding.register_metamethod("Entity", "__tostring", fn_a));
+
+    CHECK(binding.resolve_metamethod("EntityPlayer", "__tostring") == fn_a);
+    CHECK(binding.resolve_metamethod("Entity", "__tostring") == fn_a);
+    CHECK(binding.resolve_metamethod("EntityPlayer", "__len") == nullptr);
+}
+
+#if ISAEC_HAS_LUA
+ISAEC_TEST(binding_installs_metamethods_on_the_class_table) {
+    lua_State* L = luaL_newstate();
+    REQUIRE(L != nullptr);
+    luaL_openlibs(L);
+
+    Binding binding;
+    binding.attach(L);
+    REQUIRE(binding.register_class("Foo"));
+    REQUIRE(binding.register_metamethod("Foo", "__len",
+                                        reinterpret_cast<isaec::api::NativeFunction>(isaec_len)));
+
+    // The class table is the instance metatable, so __len is a top-level key.
+    lua_getfield(L, LUA_REGISTRYINDEX, "Foo");
+    REQUIRE(lua_istable(L, -1));
+    lua_getfield(L, -1, "__len");
+    CHECK(lua_iscfunction(L, -1));
+    lua_pop(L, 1);
+    lua_createtable(L, 0, 0);
+    lua_insert(L, -2);
+    lua_setmetatable(L, -2);
+    lua_setglobal(L, "foo");
+
+    CHECK(luaL_dostring(L, "return #foo") == LUA_OK);
+    CHECK(lua_tointeger(L, -1) == 7);
+    lua_pop(L, 1);
+    lua_close(L);
+}
+#endif
 
 ISAEC_TEST(binding_registers_constructors) {
     Binding binding;
