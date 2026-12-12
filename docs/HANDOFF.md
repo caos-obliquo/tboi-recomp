@@ -2018,3 +2018,33 @@ pieces. Whether the shipping game's metatables are one table or two is not
 measured — this makes our two agree, which is what the engine needs, not a claim
 about the original's layout. The 49 `__gc` entries in the spec are still stubs;
 no class has a real finalizer.
+
+## 52. Build trees are untracked and the index is guarded (#180)
+
+`build-input/` and `build-noaudio/` were committed to `main` — 351 paths, ~57 MB
+— and every fresh worktree inherited a `CMakeCache.txt` pointing at somebody
+else's directory, so configuring the same build directory failed with
+
+    The current CMakeCache.txt directory ... is different than the directory
+    /home/.../fix/176-raising-closure-names where CMakeCache.txt was created
+
+`build-input/` arrived in `387d510` (#106), `build-noaudio/` in `81e0773`
+(#177, from a `git add -A`). The ignore list named `build/`, `build-asan/` and
+`build-android/` individually, which is exactly the wrong shape: a new build
+directory name is unignored by default.
+
+Two changes, both measured:
+
+- `git rm -r --cached build-noaudio build-input` staged **351** deletions; both
+  trees still exist on disk and stay usable, they are just not tracked.
+- `.gitignore` now ignores `build*/` instead of naming directories one at a
+  time, and a new `repo-hygiene` CI job (`no-tracked-build-artifacts`) fails the
+  build if any path matching `build*/`, `cmake-build*/` or `CMakeCache.txt` is
+  tracked. Positive control: the same grep over `origin/main`'s tree finds 351
+  paths; over the new index it finds 0.
+
+**Not established / not done:** the blobs remain in history, because rewriting a
+protected branch with 100+ merged PRs is not worth it for ignorable weight. A
+clone still pays for them, and `git log -- build-noaudio` still shows the old
+trees. Use explicit paths when staging from now on — `git add -A` is how
+`build-noaudio/` got in.

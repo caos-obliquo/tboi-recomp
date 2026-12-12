@@ -1,6 +1,10 @@
-build/
-build-asan/
-build-android/
+# Every out-of-source build directory, wherever it is created. Naming each one
+# individually is how build-noaudio and build-input ended up tracked on main:
+# a new variant's directory is not in the list until someone remembers to add
+# it, and `git add -A` then stages a whole CMake tree. The CI job
+# `no-tracked-build-artifacts` makes a recurrence a red build rather than a
+# 57 MB mistake that has to be found later.
+build*/
 cmake-build-*/
 .cache/
 compile_commands.json

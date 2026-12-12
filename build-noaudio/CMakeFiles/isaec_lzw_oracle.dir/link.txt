@@ -1,1 +1,0 @@
-/usr/bin/c++ -g -Wl,--dependency-file=CMakeFiles/isaec_lzw_oracle.dir/link.d CMakeFiles/isaec_lzw_oracle.dir/src/tools/lzw_oracle.cpp.o -o isaec_lzw_oracle  libisaec_core.a /usr/lib/libpng16.so /usr/lib/libz.so

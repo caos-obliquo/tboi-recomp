@@ -302,6 +302,27 @@ jobs:
           git diff --exit-code bindings/isaac-api-spec.json include/isaec/api/generated/isaac_api_spec.hpp
           git diff --exit-code include/isaec/api/generated/field_classes.hpp src/api/field_classes_generated.cpp
 
+  # Our own build trees were committed twice (#180): build-input in 387d510 and
+  # build-noaudio in 81e0773. A tracked CMakeCache pins absolute paths from one
+  # machine, so a fresh worktree fails to configure with "CMakeCache.txt
+  # directory ... is different", and the 57 MB of objects stay in history
+  # forever. The list in .gitignore only helps if someone remembers to add each
+  # new variant; this job makes a recurrence a red build instead.
+  repo-hygiene:
+    name: no-tracked-build-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: No build tree or CMake cache is tracked
+        run: |
+          tracked=$(git ls-files | grep -E '(^|/)build[^/]*/|(^|/)cmake-build[^/]*/|(^|/)CMakeCache\.txt$' || true)
+          if [ -n "$tracked" ]; then
+            echo "::error::build artifacts are tracked; add the directory to .gitignore"
+            echo "$tracked" | head -20
+            exit 1
+          fi
+
   # The extractor reads the shipped binary, which is not distributable and is
   # not in the repository. Verify only that the tool still parses and that its
   # self-check rejects a bad anchor.
