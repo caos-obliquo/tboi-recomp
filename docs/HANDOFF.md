@@ -1820,3 +1820,60 @@ Seventeen of them have hand-written native implementations (6 `Vector`,
 metatables directly in `*_lua.cpp` instead of going through `Binding`; moving
 them onto `register_metamethod` is a separate change. No game metamethod
 semantics were recovered here — only the wiring from spec to runtime.
+
+## 48. The changelog is accumulated on one catch-up branch (#172)
+
+`version.yml` used to open a `chore(release): record PR #N` PR for every merge,
+using `secrets.GITHUB_TOKEN`. GitHub does not start workflow runs from events
+caused by that token, so those PRs were born with **zero check runs** and could
+never satisfy the 10 required contexts. Twenty-six were open, twenty-five with no
+checks, the oldest from PR #96; the only ones that ever merged did so through the
+admin bypass. Issue #90 recorded the same failure and fixed it once by hand.
+
+**The dispatch workaround was measured and does not work.** Dispatching CI by
+hand on `release/pr-151` put all ten check runs on the branch head SHA
+`4c196827491d2239a3054193b078269386d291a1` (`gh api .../commits/<sha>/check-runs`
+→ `total_count: 10`, every required name present, all `SUCCESS`; run
+`48710917864`). Yet the PR's GraphQL `statusCheckRollup` stayed **null** and
+`mergeStateStatus` stayed **BLOCKED** with `mergeable: MERGEABLE`. A
+`workflow_dispatch` run is not associated with the pull request, so it cannot
+satisfy branch protection. The earlier claim in this section — that the
+dispatched runs would count — was wrong and is retracted here.
+
+The replacement is the pattern the project had already used twice by hand
+(#81 recorded eight merges as 0.1.12; #87 recorded three as 0.1.15), automated:
+
+- `tools/release.py record-missing` lists merged PRs, skips the already-recorded
+  ones (any `### Merged: [#N]` line), skips `chore(release)` titles, and takes
+  everything merged after the **newest recorded merge**. It bumps the patch
+  **once** and writes one `## [x.y.z]` section with one full block per PR, using
+  the same `compose_pr_block` the per-PR path already used.
+- `version.yml` runs it on `main`, force-pushes the result to the single
+  long-lived branch `release/changelog`, and opens — or refreshes the body of —
+  the one open PR for that branch. Skipping is unchanged: `chore(release)`
+  titles and `release/*` heads are not recorded.
+- Merging that PR is the only manual step. It is still token-authored, so it
+  arrives checkless; admin-merge it, or close and reopen it with a personal
+  token (`gh pr close release/changelog && gh pr reopen release/changelog`),
+  which is not a token-authored event and therefore starts `ci.yml` normally.
+
+Measured before opening the PR, on a copy of the tree so the branch itself stays
+clean:
+
+- `python3 tools/release.py record-missing --summary /tmp/.../summary.json` →
+  `0.1.17 -> 0.1.18   (26 PRs: #95, #98, #101, #104, #112, #113, #114, #118,
+  #106, #108, #122, #127, #131, #133, #136, #140, #141, #146, #159, #153, #155,
+  #157, #164, #167, #165, #151)` and `release.py check` → `changelog ok for
+  0.1.18`.
+- `bump-notes --pr 91` on a second copy reproduces the existing 0.1.17 block
+  except for live issue state (`#52`, `#64`, `#89`, `#90` have since closed), so
+  the `compose_pr_block` split did not change the per-PR output.
+- Both `run:` scripts pass `bash -n` after YAML extraction; the workflow parses
+  as YAML.
+
+**Not established:** the workflow has not executed end to end. Its trigger is a
+merge to `main`, so the first run after this lands is the real test: it should
+open the 0.1.18 catch-up carrying the 26 merges measured above plus every merge
+that has landed since, including #170 and this pull request. The close/reopen CI
+path for token-authored PRs is documented from the event model, not measured on
+this repository yet.
