@@ -1,9 +1,17 @@
 name: Release version
 
-# Every merged pull request bumps the patch and records itself in the changelog,
-# so the version number and the record of what changed can never drift apart.
-# The section is composed from the pull request -- its title, body, linked
-# issues, commits, files, discussion and review -- rather than typed by hand.
+# Every merged pull request bumps the patch and is recorded in the changelog, so
+# the version number and the record of what changed can never drift apart. The
+# section is composed from the pull request -- its title, body, linked issues,
+# commits, files, discussion and review -- rather than typed by hand.
+#
+# The record is *accumulated*, not opened one PR per merge. GitHub does not start
+# workflow runs for events caused by GITHUB_TOKEN, so a release PR opened here
+# would be born with zero check runs and could never satisfy the required
+# contexts (issue #172; the same thing buried 26 checkless PRs). Instead this job
+# force-pushes one long-lived branch, `release/changelog`, that always contains
+# every merged PR still missing a section and a single patch bump for them. One
+# catch-up PR replaces the orphan pile, and merging it is the only manual step.
 on:
   pull_request:
     types: [closed]
@@ -21,15 +29,20 @@ concurrency:
 
 jobs:
   record:
-    name: Bump patch and record the changelog
-    # Skip the release-record PR itself to avoid recursive version bumps.
-    # (The same condition is a JOB-level if: inside `on:` GitHub ignores it,
-    # which is why record PRs used to re-record themselves forever.)
-    if: github.event.pull_request.merged == true && !startsWith(github.event.pull_request.title, 'chore(release)') && !startsWith(github.head_ref, 'release/pr-')
+    name: Record unrecorded merges on the catch-up branch
+    # Skip the catch-up PR itself, and the branch it lives on, to avoid
+    # recording the recorder. (The same condition is a JOB-level if: inside
+    # `on:` GitHub ignores it, which is why record PRs used to re-record
+    # themselves forever.)
+    if: >-
+      github.event.pull_request.merged == true &&
+      !startsWith(github.event.pull_request.title, 'chore(release)') &&
+      !startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Configure Git
@@ -37,39 +50,61 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
 
-      - name: Bump and record
+      - name: Compose the catch-up
+        id: compose
         env:
-          PR: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          python3 tools/release.py bump-notes --pr "${PR}"
+          summary="${RUNNER_TEMP}/release-summary.json"
+          python3 tools/release.py record-missing --summary "${summary}"
           python3 tools/release.py check
+          if git diff --quiet -- CMakeLists.txt CHANGELOG.md; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
 
-      - name: Commit
-        env:
-          PR: ${{ github.event.pull_request.number }}
+      - name: Push the catch-up branch
+        if: steps.compose.outputs.changed == 'true'
         run: |
           set -euo pipefail
           git add CMakeLists.txt CHANGELOG.md
-          if git diff --cached --quiet; then
-            echo "::notice::nothing to commit; version already recorded"
-            exit 0
-          fi
-          git commit -m "chore(release): record PR #${PR} and bump the patch version"
-          git checkout -b "release/pr-${PR}"
-          git push origin "release/pr-${PR}"
-        
-      - name: Open release PR
+          git commit -m "chore(release): catch up the changelog and bump the patch version"
+          # One branch, always rebuilt from main. A force push is correct here:
+          # the catch-up is derived data, not a review history.
+          git push --force origin HEAD:release/changelog
+
+      - name: Open or refresh the catch-up pull request
+        if: steps.compose.outputs.changed == 'true'
         env:
-          PR: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUMMARY: ${{ runner.temp }}/release-summary.json
         run: |
           set -euo pipefail
-          if git diff --quiet origin/main..HEAD -- CMakeLists.txt CHANGELOG.md; then
-            echo "::notice::nothing to open; version already recorded"
-            exit 0
+          version=$(python3 -c 'import json,os; print(json.load(open(os.environ["SUMMARY"]))["version"])')
+          count=$(python3 -c 'import json,os; print(json.load(open(os.environ["SUMMARY"]))["count"])')
+          title="chore(release): catch up the changelog and bump the patch version"
+          body=$(cat <<EOF
+          Automated catch-up: **${count} merged pull request(s)** with no changelog
+          section, recorded in one section at **${version}**.
+
+          The branch \`release/changelog\` is rebuilt from \`main\` after every merge,
+          so it always carries the complete set of unrecorded merges; there is no
+          one-PR-per-merge pile to close (issue #172).
+
+          This PR is authored by \`GITHUB_TOKEN\`, and GitHub does not start workflows
+          for token-authored events, so it arrives with no check runs. Two ways to
+          land it:
+
+          - admin-merge it (\`enforce_admins: false\` is deliberate), or
+          - close and reopen it with your own credentials, which starts CI normally:
+            \`gh pr close release/changelog && gh pr reopen release/changelog\`
+          EOF
+          )
+          if [ "$(gh pr list --head release/changelog --state open --json number --jq 'length')" -gt 0 ]; then
+            number=$(gh pr list --head release/changelog --state open --json number --jq '.[0].number')
+            gh pr edit "${number}" --title "${title}" --body "${body}"
+          else
+            gh pr create --base main --head release/changelog --title "${title}" --body "${body}"
           fi
-          gh pr create --base main --head "release/pr-${PR}" \
-            --title "chore(release): record PR #${PR} and bump the patch version" \
-            --body "Automated version bump and changelog record for PR #${PR}."

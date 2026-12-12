@@ -14,6 +14,9 @@ drift.
     release.py bump-notes --pr N  bump patch and write the CHANGELOG section
                               from pull request N: title, body, linked
                               issues, changed files and docs touched
+    release.py record-missing     bump patch once and record every merged pull
+                              request that has no section yet, in one
+                              accumulating section (the catch-up PR path)
 
 `body` prefers the curated CHANGELOG section, because that is where the Why and
 Effect lines live, and falls back to the commit log only when there is no
@@ -198,18 +201,15 @@ def short(oid: str) -> str:
     return oid[:8]
 
 
-def compose_version_section(pr: dict, version: str, date: str, carried: str) -> str:
-    """Build the `## [x.y.z]` section for one merged pull request.
+def compose_pr_block(pr: dict, date: str) -> str:
+    """Build the `### Merged: ...` block for one pull request.
 
     Deliberately large. A changelog is the durable record of what shipped and why,
     and a terse one-line summary is what forces the next session to redig the pull
     request in order to understand it. Every field here is pulled from GitHub, so
     the section cannot drift from the change it describes.
-
-    `carried` is whatever was sitting under `## [Unreleased]`, which this version
-    is taking out of flight.
     """
-    lines = [f"## [{version}] - {date}", ""]
+    lines = []
     lines.append(
         f"### Merged: [#{pr['number']}]({pr.get('url', '')}) — {pr['title']}"
     )
@@ -314,10 +314,64 @@ def compose_version_section(pr: dict, version: str, date: str, carried: str) -> 
             lines.append(f"- **@{who}** — {state}" + (f": {text}" if text else ""))
         lines.append("")
 
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def compose_version_section(pr: dict, version: str, date: str, carried: str) -> str:
+    """Build the `## [x.y.z]` section for one merged pull request.
+
+    `carried` is whatever was sitting under `## [Unreleased]`, which this version
+    is taking out of flight.
+    """
+    return compose_multi_section([pr], version, date, carried)
+
+
+def compose_multi_section(prs: list[dict], version: str, date: str, carried: str) -> str:
+    """Build one `## [x.y.z]` section carrying a block per merged pull request.
+
+    This is the catch-up shape: the many merges that the per-merge workflow could
+    not record share a single patch bump, exactly as the earlier catch-ups did.
+    """
+    lines = [f"## [{version}] - {date}", ""]
+    for pr in prs:
+        lines += [compose_pr_block(pr, date), ""]
+
     if carried.strip():
         lines += ["#### Carried from Unreleased", "", carried.strip(), ""]
 
     return "\n".join(lines).rstrip() + "\n"
+
+
+def unreleased_span(text: str) -> tuple[re.Match, int, str]:
+    """Locate `## [Unreleased]` and return its header match, end offset and body."""
+    headers = list(HEADER.finditer(text))
+    unreleased = next(
+        (h for h in headers if h.group("tag").lstrip("v").lower() == "unreleased"),
+        None,
+    )
+    if unreleased is None:
+        raise SystemExit(f"{CHANGELOG.name} has no `## [Unreleased]` section")
+    index = headers.index(unreleased)
+    end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+    return unreleased, end, text[unreleased.end():end].strip()
+
+
+def insert_before_unreleased(section: str) -> None:
+    """Put a composed version section above `## [Unreleased]`.
+
+    Inserting here rather than at the file top is what keeps the newest section
+    and the declared version next to each other; `cmd_bump_notes` has always
+    written at this boundary and the catch-up path must not invent a second one.
+    """
+    text = CHANGELOG.read_text(encoding="utf-8")
+    unreleased, end, _ = unreleased_span(text)
+    text = (
+        text[:unreleased.start()]
+        + section
+        + "\n\n## [Unreleased]\n\n"
+        + text[end:]
+    )
+    CHANGELOG.write_text(text, encoding="utf-8")
 
 
 def cmd_bump_notes(pr_number: str) -> int:
@@ -334,31 +388,96 @@ def cmd_bump_notes(pr_number: str) -> int:
     pr = gh_pr(pr_number)
 
     text = CHANGELOG.read_text(encoding="utf-8")
-    headers = list(HEADER.finditer(text))
-    unreleased = next(
-        (h for h in headers if h.group("tag").lstrip("v").lower() == "unreleased"),
-        None,
-    )
-    if unreleased is None:
-        raise SystemExit(f"{CHANGELOG.name} has no `## [Unreleased]` section")
-
-    index = headers.index(unreleased)
-    carried_end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
-    carried = text[unreleased.end():carried_end].strip()
+    _, _, carried = unreleased_span(text)
     section = compose_version_section(pr, new, dt.date.today().isoformat(), carried)
 
-    # Replace everything from `## [Unreleased]` up to the next version header
-    # with the new section followed by a fresh, empty Unreleased.
-    text = (
-        text[:unreleased.start()]
-        + section
-        + "\n\n## [Unreleased]\n\n"
-        + text[carried_end:]
+    write_version(new)
+    insert_before_unreleased(section)
+    print(f"{old} -> {new}   (PR #{pr_number})")
+    return 0
+
+
+def recorded_pr_numbers() -> set[int]:
+    text = CHANGELOG.read_text(encoding="utf-8")
+    return {
+        int(number)
+        for number in re.findall(r"^### Merged: \[#(\d+)\]", text, re.MULTILINE)
+    }
+
+
+def merged_prs() -> list[dict]:
+    out = subprocess.run(
+        ["gh", "pr", "list", "--state", "merged", "--limit", "500",
+         "--json", "number,title,mergedAt"],
+        capture_output=True, text=True, check=True,
     )
+    return json.loads(out.stdout)
+
+
+def cmd_record_missing(summary_path: str | None) -> int:
+    """Bump the patch once and record every merged pull request still unrecorded.
+
+    The per-merge workflow opens a PR that GITHUB_TOKEN cannot make CI-checkable,
+    so those PRs used to pile up unmerged. This command is the accumulating
+    replacement: it records all merges that have no section yet into a single
+    section behind a single bump, and the workflow force-pushes that onto one
+    long-lived `release/changelog` branch.
+
+    The cutoff is the newest *recorded* merge, not a date. Everything merged
+    before the last recorded section belongs to the pre-tooling gap (#8-#60) and
+    is deliberately not resurrected; everything after it is in scope.
+    """
+    recorded = recorded_pr_numbers()
+    prs = merged_prs()
+    if not prs:
+        print("::error::gh returned no merged pull requests", file=sys.stderr)
+        return 1
+
+    recorded_merges = [p for p in prs if p["number"] in recorded]
+    if not recorded_merges:
+        raise SystemExit(f"{CHANGELOG.name} records no merged pull request")
+    cutoff = max(p["mergedAt"] for p in recorded_merges)
+
+    missing = [
+        p for p in prs
+        if p["number"] not in recorded
+        and p["mergedAt"] > cutoff
+        and not p["title"].startswith("chore(release)")
+    ]
+    missing.sort(key=lambda p: (p["mergedAt"], p["number"]))
+
+    if not missing:
+        print("nothing to record")
+        if summary_path:
+            Path(summary_path).write_text(
+                json.dumps({"version": read_version(), "count": 0, "prs": []}),
+                encoding="utf-8",
+            )
+        return 0
+
+    old = read_version()
+    major, minor, patch = (int(part) for part in old.split("."))
+    new = f"{major}.{minor}.{patch + 1}"
+
+    details = [gh_pr(str(p["number"])) for p in missing]
+    text = CHANGELOG.read_text(encoding="utf-8")
+    _, _, carried = unreleased_span(text)
+    section = compose_multi_section(details, new, dt.date.today().isoformat(), carried)
 
     write_version(new)
-    CHANGELOG.write_text(text, encoding="utf-8")
-    print(f"{old} -> {new}   (PR #{pr_number})")
+    insert_before_unreleased(section)
+
+    numbers = [p["number"] for p in missing]
+    if summary_path:
+        Path(summary_path).write_text(
+            json.dumps({"version": new, "count": len(numbers), "prs": numbers}),
+            encoding="utf-8",
+        )
+    print(
+        f"{old} -> {new}   ({len(numbers)} PRs: "
+        + ", ".join(f"#{n}" for n in numbers)
+        + ")"
+    )
     return 0
 
 
@@ -401,6 +520,15 @@ def main(argv: list[str]) -> int:
     )
     bump_notes.add_argument("--pr", required=True, metavar="N",
                             help="merged pull request number")
+    record_missing = sub.add_parser(
+        "record-missing",
+        help="bump patch once and record every merged PR that has no section",
+    )
+    record_missing.add_argument(
+        "--summary",
+        metavar="PATH",
+        help="write {version,count,prs} JSON here for the workflow to read",
+    )
 
     args = parser.parse_args(argv)
 
@@ -421,6 +549,8 @@ def main(argv: list[str]) -> int:
         return cmd_bump(args.part)
     if args.command == "bump-notes":
         return cmd_bump_notes(args.pr)
+    if args.command == "record-missing":
+        return cmd_record_missing(args.summary)
     if args.command == "check":
         version = args.expect or read_version()
         if args.expect is None and section_for(version) is None:
