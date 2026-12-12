@@ -1871,12 +1871,22 @@ clean:
 - Both `run:` scripts pass `bash -n` after YAML extraction; the workflow parses
   as YAML.
 
-**Not established:** the workflow has not executed end to end. Its trigger is a
-merge to `main`, so the first run after this lands is the real test: it should
-open the 0.1.18 catch-up carrying the 26 merges measured above plus every merge
-that has landed since, including #170 and this pull request. The close/reopen CI
-path for token-authored PRs is documented from the event model, not measured on
-this repository yet.
+That prediction was then tested on the real workflow, and both halves held:
+
+- Merging the change triggered run `48910924306`; the record job succeeded and
+  opened **PR #175** on `release/changelog` carrying `VERSION 0.1.18` and **28**
+  blocks — the 26 above plus #170 and #173. 42 blocks file-wide, so nothing was
+  recorded twice.
+- The close/reopen path was measured rather than assumed: `gh pr close 175 &&
+  gh pr reopen 175` started run `48911085153`, all ten required contexts passed,
+  and #175 merged as `f2226b5`.
+- The catch-up merge itself did not record anything: its run `48911082741` shows
+  the record job `skipping`, which is the `chore(release)` guard working.
+- All 27 orphan release PRs were closed as superseded; none remain open.
+
+**Still not established:** the regeneration step after an *unrelated* merge has
+not been watched (the first run covers creation, not refresh), and the
+admin-merge route was not exercised because close/reopen worked.
 
 ## 49. A raising closure carries its own names again (#176)
 
@@ -1923,3 +1933,39 @@ the `__isaec_value_metatables` registry table, so a spec metamethod registered
 through `Binding` still never dispatches for a value-class instance. That is
 recorded on [#35](https://github.com/caos-obliquo/tboi-recomp/issues/35) rather
 than fixed here.
+## 50. Mode 0x02: the stored arm is the unresolved arm (#110)
+
+The mode 0x02 reader was read end to end and the contradiction that stopped
+#110 is now resolved — in the direction that removes work, not adds it. The
+measured detail lives in `docs/arch000-format.md` §9.7-§9.9; this is the state a
+next session needs.
+
+- **The stored arm never touches a payload we already decode.** Across the 1155
+  entries that decode today, the number containing a `0x400` chunk is **zero**;
+  all **2647** entries that fail contain at least one. So §9.0's claim that 203
+  PNGs mix `0x400` chunks with DEFLATE chunks is retracted: those PNGs are
+  compressed-only.
+- The stored arm is selected when a chunk is not final and its length equals the
+  1024-byte destination; the native code copies it and then XORs it with a
+  table-refilled stream (`0xaaae30`, refilled by `0xaca520` after 256 dwords).
+- Compressed mode-2 chunks use a standard zlib inflater (`0xaa6890`), which is
+  what `decode_chunked` already does. **No bespoke MiniZ port is needed**, so the
+  implementation half of #110 is already satisfied on `main`.
+- The PRNG transcription was corrected: the real 64-bit LCG is at `0xaca460`
+  (multiplier `0x5851f42d4c957f2d`, addend `0x7f`), not at `0xaa93e0` as §9.0
+  had it. The transcribed stream was tested on `repentance.a` entries 531/532
+  with seven seed candidates and a head-magic scan over 1818 entries; every
+  result stayed random (printable ratio 0.371-0.398, zero ratio 0.003-0.005, no
+  PNG/XML/RIFF/Ogg magic). The framing, destination size and special-hash
+  seeding are confirmed; the keystream is not.
+
+**Not established:** whether the in-memory `[entry+8]` equals the on-disk
+`specialHash` field, whether the stream index/refill ordering still differs, or
+whether the third arm's plaintext is itself binary or compressed. The next probe
+with signal is to break at `0xaab040` in a running game and dump the PRNG object
+plus the entry header for one failing entry — not another seed search. Until
+that runs, the production decoder keeps failing these entries explicitly rather
+than returning noise.
+
+PR #147 carried this material but was branched before the handoff grew; it is
+superseded by this section.
