@@ -1877,3 +1877,49 @@ open the 0.1.18 catch-up carrying the 26 merges measured above plus every merge
 that has landed since, including #170 and this pull request. The close/reopen CI
 path for token-authored PRs is documented from the event model, not measured on
 this repository yet.
+
+## 49. A raising closure carries its own names again (#176)
+
+`apply()` swaps every stubbed member for a closure that raises
+`isaec: Class:Member is not implemented`, so a script touching an unimplemented
+binding fails loudly. Those closures did not carry their own identity: the
+class and member names were written into two fixed registry slots
+(`__isaec_binding_class`, `__isaec_binding_method`) that each installation
+overwrote, and the closure read them back at call time. Every raising stub in a
+spec therefore reported the **last** member installed, which is why a large spec
+could blame a class the script never touched.
+
+The new two-class test captured it before the fix. It registers `First` with a
+method and a `__len`, and `Second` with a method, a property and its own
+`__len` (so the last-installed member is `Second:OnlyProp`), then asks the
+`First` class table through Lua:
+
+- before: `first:OnlyMethod()` raised `isaec: Second:__len is not implemented`;
+- after: it raises `isaec: First:OnlyMethod is not implemented`, and `#first`
+  raises `isaec: First:__len is not implemented`.
+
+`install_raising` now pushes both names as upvalues and uses
+`lua_pushcclosure(..., 2)`, so each closure owns its identity and the registry
+slots are gone. The property closure is installed but deliberately not probed:
+a plain table instance resolves a missing key through `__index` and never
+reaches `__propget`, which only the value-class dispatcher uses — that path is
+still uncovered by a test and belongs to the metamethod-consolidation work on
+[#35](https://github.com/caos-obliquo/tboi-recomp/issues/35).
+
+Measured on this branch:
+
+- `./build/tests/isaec_tests` — **237 cases, 0 failed** (236 before, the case
+  above is the only addition). Reverting `src/api/registry.cpp` alone makes that
+  case fail and the other 236 pass, so the test fails for the stated reason.
+- `-DISAEC_WITH_AUDIO=OFF` build — **229 cases, 0 failed**.
+- README progress numbers that had drifted are corrected in the same commit:
+  the audio row said 232/224 and now says 237/229, the renderer row said 206
+  and the layout note said 159; the suite is 237 with this change.
+
+**Not established:** the dual-table split found while reviewing #35 is separate
+and unchanged — `Binding::register_class` stores its class table at
+`LUA_REGISTRYINDEX[name]`, while value-class instances take their metatable from
+the `__isaec_value_metatables` registry table, so a spec metamethod registered
+through `Binding` still never dispatches for a value-class instance. That is
+recorded on [#35](https://github.com/caos-obliquo/tboi-recomp/issues/35) rather
+than fixed here.

@@ -231,3 +231,63 @@ ISAEC_TEST(spec_installs_a_raising_metamethod_on_the_class_table) {
     lua_close(L);
 }
 #endif
+
+#if ISAEC_HAS_LUA
+ISAEC_TEST(spec_raising_closures_name_their_own_member) {
+    lua_State* L = luaL_newstate();
+    REQUIRE(L != nullptr);
+    luaL_openlibs(L);
+
+    Binding binding;
+    binding.attach(L);
+
+    // Two classes, so the second registration is distinguishable from the
+    // first: every raising closure must report the member it was installed
+    // for, not whatever was registered last.
+    ApiSpec spec;
+    spec.source = "test";
+    spec.classes.push_back(isaec::api::ClassSpec{
+        "First", "", {isaec::api::MethodSpec{"OnlyMethod", 0, 0, false}}, {},
+        {isaec::api::MetamethodSpec{"__len", 0, 1}},
+    });
+    spec.classes.push_back(isaec::api::ClassSpec{
+        "Second", "", {isaec::api::MethodSpec{"OtherMethod", 0, 0, false}},
+        // Registered but not probed: a plain table instance resolves a missing
+        // key through __index and never reaches the __propget dispatcher, which
+        // only the value-class path uses. Its presence still makes the property
+        // the last member installed, so the regression below is sharper.
+        {isaec::api::PropertySpec{"OnlyProp", "get_OnlyProp", ""}},
+        {isaec::api::MetamethodSpec{"__len", 0, 1}},
+    });
+
+    isaec::api::reset_trampoline_table();
+    isaec::api::apply(spec, binding);
+
+    lua_getfield(L, LUA_REGISTRYINDEX, "First");
+    REQUIRE(lua_istable(L, -1));
+    lua_createtable(L, 0, 0);
+    lua_insert(L, -2);
+    lua_setmetatable(L, -2);
+    lua_setglobal(L, "first");
+
+    struct Probe {
+        const char* script;
+        const char* expected;
+    };
+    const Probe probes[] = {
+        {"return pcall(function() return first:OnlyMethod() end)",
+         "First:OnlyMethod is not implemented"},
+        {"return pcall(function() return #first end)",
+         "First:__len is not implemented"},
+    };
+    for (const auto& probe : probes) {
+        REQUIRE(luaL_dostring(L, probe.script) == LUA_OK);
+        CHECK(lua_toboolean(L, -2) == 0);
+        const std::string error =
+            lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "";
+        CHECK(error.find(probe.expected) != std::string::npos);
+        lua_pop(L, 2);
+    }
+    lua_close(L);
+}
+#endif
