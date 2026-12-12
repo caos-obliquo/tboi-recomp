@@ -30,28 +30,23 @@ std::vector<TrampolineInfo>& table_storage() {
 }
 
 #if ISAEC_HAS_LUA
-// Push the "not implemented" Lua function onto the stack, remembering which
-// class and member it stands for. Trampolines receive only the interpreter
-// state, so the names travel in two registry slots instead of as upvalues,
-// which keeps the registration allocation-free.
+// Push the "not implemented" Lua function onto the stack for one class
+// member. The two names travel as upvalues, so each closure carries its own
+// identity; an earlier version kept them in two shared registry slots, which
+// meant every closure reported whichever member was installed last.
 //
 // The caller is responsible for storing the function into the table it wants
 // it in.
 void install_raising(lua_State* L, const char* class_name, const char* member_name) {
     lua_pushstring(L, class_name);
-    lua_setfield(L, LUA_REGISTRYINDEX, "__isaec_binding_class");
     lua_pushstring(L, member_name);
-    lua_setfield(L, LUA_REGISTRYINDEX, "__isaec_binding_method");
-
-    lua_pushcfunction(L, [](lua_State* state) -> int {
-        lua_getfield(state, LUA_REGISTRYINDEX, "__isaec_binding_class");
-        const char* cls_name = lua_tostring(state, -1);
-        lua_getfield(state, LUA_REGISTRYINDEX, "__isaec_binding_method");
-        const char* method_name = lua_tostring(state, -1);
+    lua_pushcclosure(L, [](lua_State* state) -> int {
+        const char* cls_name = lua_tostring(state, lua_upvalueindex(1));
+        const char* member = lua_tostring(state, lua_upvalueindex(2));
         return luaL_error(state, "isaec: %s:%s is not implemented",
                           cls_name != nullptr ? cls_name : "?",
-                          method_name != nullptr ? method_name : "?");
-    });
+                          member != nullptr ? member : "?");
+    }, 2);
 }
 #endif
 
