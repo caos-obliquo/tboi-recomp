@@ -1022,6 +1022,80 @@ Refs #90. Note: this PR deliberately does not start #64/#66/#52/#3/#4/#35 (not m
 - `docs/handoff.md`
 
 
+## [0.1.18] - 2026-12-12
+
+### Merged: [#170](https://github.com/caos-obliquo/tboi-recomp/pull/170) — feat(bindings): wire the 76 spec metamethods into the binding core
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-12  **Files:** 10 changed, +501/-7.
+
+<details>
+<summary>Pull request body</summary>
+
+Partially advances #35; the issue stays open until the native metamethod implementations go through the same path.
+
+## What changed
+
+- `engine::api::Binding` gained `register_metamethod` / `resolve_metamethod` and a `MetamethodSlot` per class. A metamethod is installed as a top-level key on the class table (the instance metatable), not inside `__index`; re-registration replaces, unknown classes are rejected, and the no-Lua build stays a validated no-op.
+- `ClassSpec` gained `MetamethodSpec{name, argc, returns}`, and `tools/gen-api-spec.py` now emits metamethods into the generated header. The JSON output is byte-identical because it always carried them; before this change the generator parsed the list and dropped it.
+- `apply()` registers every spec metamethod behind `not_implemented_trampoline()`, records it in the trampoline table, and swaps in the raising closure when Lua is attached.
+
+## Evidence
+
+- `python3 tools/gen-api-spec.py` → `generated 64 classes / 3 namespaces / 1003 methods / 461 properties / 76 metamethods`; `git diff bindings/isaac-api-spec.json` empty.
+- `./build/tests/isaec_tests` → **236 cases, 0 failed** (232 on main).
+- New cases: registration/replacement, inheritance, real Lua `#foo` dispatch returning the pushed value, and a spec-applied `__len` stub raising `Foo:__len is not implemented`.
+- Spec totals now assert 1540 members (1003 + 461 + 76) and `intValues:__len` as the last trampoline entry in spec order.
+
+## Not established
+
+- The 76 spec metamethods are registered but remain stubs; no game metamethod semantics were recovered here.
+- Seventeen native metamethods (6 `Vector`, 6 `BitSet128`, 5 `RNG`-adjacent) still install their own metatables directly in `*_lua.cpp` instead of going through `Binding`; moving them is the next step.
+
+</details>
+
+#### Closes
+
+- [` `] [#35](https://github.com/caos-obliquo/tboi-recomp/issues/35) Wire the 76 metamethods from the generated spec into the runtime binding (open)
+
+#### Commits
+
+- `508fd89c` feat(bindings): wire the 76 spec metamethods into the binding core [#…
+  …35](https://github.com/caos-obliquo/tboi-recomp/issues/35)
+  ClassSpec carried no metamethod list, so tools/gen-api-spec.py parsed the 76
+  metamethods out of the recovered surface and dropped them before emitting the
+  generated header. Nothing registered a metamethod either: register_method puts
+  a member in __index, but a metamethod belongs on the class table itself, which
+  is the instance metatable.
+  Binding now has register_metamethod/resolve_metamethod and a MetamethodSlot per
+  class; apply() registers each spec metamethod behind the not-implemented
+  trampoline, records it, and swaps in the raising closure when Lua is attached.
+  MetamethodSpec and the generator emit name plus shape-census argc/returns. The
+  JSON spec is unchanged because it always carried the list.
+  Suite 236 cases, 0 failed (232 before). New cases cover registration and
+  replacement, inheritance, an actual Lua __len dispatch through the class table,
+  and a spec-applied stub raising "Foo:__len is not implemented".
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 49 | 0 |
+| `include/isaec/api/binding.hpp` | 16 | 0 |
+| `include/isaec/api/generated/isaac_api_spec.hpp` | 190 | 0 |
+| `include/isaec/api/registry.hpp` | 12 | 1 |
+| `src/api/binding.cpp` | 53 | 0 |
+| `src/api/registry.cpp` | 22 | 0 |
+| `tests/test_binding.cpp` | 77 | 0 |
+| `tests/test_spec.cpp` | 64 | 3 |
+| `tools/gen-api-spec.py` | 17 | 2 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
