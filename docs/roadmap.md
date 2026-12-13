@@ -127,7 +127,11 @@ Linux x86_64 first-class first (clean-clone verify, pacing/vsync, reads on the
 user's own install), then Android arm64 via NDK. The libpng cross-build (#16)
 is solved by fetching a pinned static libpng; the slice is packaged as an
 arm64 debug APK and built in CI. On-device verification and README sideload
-docs remain. **No Android-native Repentance+ port exists publicly.**
+docs remain. **No Android-native Repentance+ port exists publicly**: the
+closest neighbours are `chenxukk-web/tboi-arm64` (Android arm64, but Repentance
+1.7.9b, unmaintained since 2026-12-03) and
+`erofey88/isaac-repentance-plus-native-aarch64` (1.9.7.20, but aarch64 *Linux*
+handhelds, no Android).
 
 ### Phase 7 — mod system (future, design phase only)
 When bindings settle: resource-mod overlays using the Android-port guide's
