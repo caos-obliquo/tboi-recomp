@@ -204,3 +204,30 @@ matches that project's Rebirth/Repentance variant: `u32 count`; per room
 stored `width-2`/`height-2`, `u8 doors`, `u16 spawns`, then door and spawn
 records with coordinates stored as value-1. The older notes' u32 subtype and
 shape field do not fit `rooms.a` and were rejected.
+
+## chenxukk-web/tboi-arm64 — ARCH000 checksum oracle (consulted, never copied)
+
+Licence gate: [`chenxukk-web/tboi-arm64`](https://github.com/chenxukk-web/tboi-arm64)
+is GPL-2.0 and was archived on 2026-12-03. It is a *consult-only* reference: no
+file from it is cloned into this tree, no code is transcribed, and nothing it
+asserts is treated as evidence about the shipped game. Its ARCH000 notes derive
+in part from this project's own `docs/arch000-format.md`, so agreement with them
+is corroboration at best, and circular at worst.
+
+Its successor, [`erofey88/isaac-repentance-plus-native-aarch64`](https://github.com/erofey88/isaac-repentance-plus-native-aarch64),
+is GPL-3.0 and targets Rebirth+ 1.9.7.20. It is **audit-only**: it is not a
+source of code, data or format claims for this project either.
+
+| Candidate | Transfers? | Why |
+|---|---|---|
+| "Index `crc` is a data checksum" hypothesis | Yes, as a hypothesis to test | We score it against the shipped archives ourselves; their claim alone proves nothing. |
+| `0x400` stored-chunk rule | No — corroboration only | It restates a rule already measured from our binary (§9.8); citing it would be circular. |
+| Any decoder/loader implementation | No | GPL-2.0 code, and the plan forbids copying. |
+| Any game-derived data or manifest | No | Never committed here. |
+
+What this project keeps: the *idea* of a checksum oracle that scores our own
+decoder against the index column, implemented in `tools/verify-archives.py`.
+What it does not keep: their code, their claims as evidence, or their name
+resolution figure (91.8%) unless our own corpus reproduces it.
+
+No code was copied. Consulted 2026-12-12.
