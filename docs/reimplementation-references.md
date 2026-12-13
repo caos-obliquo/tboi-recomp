@@ -208,7 +208,11 @@ shape field do not fit `rooms.a` and were rejected.
 ## chenxukk-web/tboi-arm64 — ARCH000 checksum oracle (consulted, never copied)
 
 Licence gate: [`chenxukk-web/tboi-arm64`](https://github.com/chenxukk-web/tboi-arm64)
-is GPL-2.0 and was archived on 2026-12-03. It is a *consult-only* reference: no
+is GPL-2.0 and has not been maintained since 2026-12-03, the date its own
+`ARCHIVE.md` gives. (GitHub still reports `archived: false`; an earlier version
+of this entry said "archived", which was wrong. The distinction matters because
+an archived repository is frozen, while this one can still receive commits from
+its owner.) It is a *consult-only* reference: no
 file from it is cloned into this tree, no code is transcribed, and nothing it
 asserts is treated as evidence about the shipped game. Its ARCH000 notes derive
 in part from this project's own `docs/arch000-format.md`, so agreement with them
@@ -218,12 +222,21 @@ Its successor, [`erofey88/isaac-repentance-plus-native-aarch64`](https://github.
 is GPL-3.0 and targets Rebirth+ 1.9.7.20. It is **audit-only**: it is not a
 source of code, data or format claims for this project either.
 
+The successor was read on the same terms, and it offers **no ARCH000
+implementation**: its repository contains a launcher, PortMaster metadata,
+build scripts and documentation, while asset indexing is delegated to the
+`the-browsing-of-isaac` lifter it vendors under `sources/`, and the
+`afterbirthp.a` repack step it mentions is not present in the tree. So there is
+no independent writer whose checksum we could borrow, and no second decoder to
+diff against.
+
 | Candidate | Transfers? | Why |
 |---|---|---|
 | "Index `crc` is a data checksum" hypothesis | Yes, as a hypothesis to test | We score it against the shipped archives ourselves; their claim alone proves nothing. |
 | `0x400` stored-chunk rule | No — corroboration only | It restates a rule already measured from our binary (§9.8); citing it would be circular. |
 | Any decoder/loader implementation | No | GPL-2.0 code, and the plan forbids copying. |
 | Any game-derived data or manifest | No | Never committed here. |
+| Successor project as a format oracle | No | Nothing in it reads or writes ARCH000; its only value is scale evidence (27,842 lifted functions on 1.9.7.20). |
 
 What this project keeps: the *idea* of a checksum oracle that scores our own
 decoder against the index column, implemented in `tools/verify-archives.py`.
