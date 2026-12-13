@@ -195,8 +195,31 @@ Since the arrays are written by the build pipeline and never read at runtime,
 the live hypothesis is that the column folds the **pre-pack source asset**; a
 PNG re-encode during packaging would make the shipped bytes unable to reproduce
 it. That is a hypothesis, not a finding. What the pipeline hashed is **not
-established**; the next probe is the code that reads the standard zlib CRC-32
-table found at file offsets `0x73ef80` and `0x76e430` of `isaac-ng.exe`.
+established**. The binary probe that looked for a writer is reported in §7.2.
+
+### 7.2 The binary probe: no index writer exists (#185)
+
+`tools/probe_crc_tables.py` searches for the exact 1024-byte standard zlib
+CRC-32 table (reflected polynomial `0xEDB88320`). It finds exactly two copies,
+both in `.rdata`: table A at file offset `0x73ef80` / VA `0xb40980`, table B at
+`0x76e430` / VA `0xb6fe30`. Scanning executable sections for 4-byte absolute
+immediates equal to each VA gives **0** references to A and **24** to B. The
+same scanner finds its `Not a PNG file` positive control, and REA's independent
+xrefs agree exactly: none to A, the same 24 to B.
+
+All 24 references fall inside twelve libpng procedures: the `crc32()` primitive
+and the PNG chunk writers and readers. None walks an entry list or writes the
+17 `.data` arrays. A second CRC-32 implementation exists as a runtime class at
+`0x0068a270`, building its own table at `0x00ca4920`; its callers are save-game,
+netplay and entity code, not an archive writer. The full reference list,
+function ranges and evidence IDs are in `docs/binding-surface-findings.md` §28.
+
+Therefore the index checksum is **not computed by the shipped executable** and
+cannot be recovered from it. It is produced by the build pipeline, and the
+column is documented as build-side only. The pre-pack-source hypothesis is not
+confirmed by this: the probe excludes the executable as the hasher, not the
+pipeline. `verify-archives.py` must continue to report mode `0x00` as failing,
+and no checksum may be called verified.
 
 ## 8. Provenance and licensing
 

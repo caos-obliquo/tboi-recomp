@@ -16,6 +16,7 @@ a binary **you** already own, from a path **you** pass in.
 | `pe_vaddr.py` | PE section reader. Translates addresses and **refuses to guess** when a VA is ambiguous. | yes |
 | `probe_metatable_keys.py` | Locates the nine recovered metatable keys in `.rdata`. | yes |
 | `probe_xrefs.py` | Counts `.text` references to each metatable key address. | yes |
+| `probe_crc_tables.py` | Finds the exact 1024-byte standard zlib CRC-32 table(s), maps each to a VA, and counts absolute-immediate references in executable sections, with a referenced-string positive control. Does **not** decode instructions or name the containing function; a zero excludes literal immediates, not runtime-computed addresses. | yes |
 | `probe_iat.py` | Walks the PE import directory, maps every IAT slot to its imported name, and finds each `call dword ptr [slot]` site. | yes |
 | `probe_property_names.py` | Recovers the name and upvalue of every Lua closure registration, by scanning forward from each `lua_pushcclosure` call site. | yes |
 | `probe_body_signatures.py` | Counts the Lua entry points and patched-Lua pseudo-indices each closure body touches. | yes |
@@ -82,6 +83,28 @@ candidates.
 The counts are diagnostic: the property keys dominate because property
 registration is the most common operation, while the rare keys pin down the
 metatable core.
+
+## `probe_crc_tables.py`
+
+```sh
+tools/probe_crc_tables.py --expect-sha256 <sha256> /path/to/isaac-ng.exe
+```
+
+Searches the whole file for the **exact 1024-byte standard zlib CRC-32 table**
+(reflected polynomial `0xEDB88320`), maps each hit to an absolute VA through
+`pe_vaddr.py`, and scans executable sections for 4-byte immediates equal to that
+VA. It also runs a positive control (a string known to be referenced) and fails
+if that control finds nothing.
+
+The result is a candidate-reference list: **a byte match is not an instruction**,
+and the tool does not name the containing function or classify it as a stream
+integrity check versus an index writer. Pair it with REA/Ghidra for the
+classification. A zero reference count excludes a literal absolute immediate;
+it does not exclude an address computed at run time.
+
+This is the probe that produced the negative close on issue #185: the only
+referenced zlib CRC-32 table is read by libpng, so the ARCH000 index checksum has
+no writer in the shipped executable. See `docs/binding-surface-findings.md` §28.
 
 ## `probe_iat.py`
 

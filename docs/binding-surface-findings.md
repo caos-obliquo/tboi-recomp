@@ -2509,3 +2509,83 @@ update runs. That is the remaining runtime arm of issue
 whether any caller invokes the update more or less than once per game tick. No
 claim of runtime parity should be made until a `Sprite:GetFrame()` capture
 exists.
+
+## 28. The ARCH000 index checksum has no writer in the shipped executable (#185)
+
+Measured by `tools/probe_crc_tables.py` against sha256
+`c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`. Reproduce
+with:
+
+```
+python3 tools/probe_crc_tables.py \
+  --expect-sha256 c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a \
+  "/path/to/isaac-ng.exe"
+```
+
+The probe searches the whole file for the **exact 1024-byte standard zlib
+CRC-32 table** (reflected polynomial `0xEDB88320`), maps each hit to a VA, and
+counts 4-byte absolute immediates equal to that VA in executable sections. It
+found exactly two tables:
+
+| table | file offset | VA | section | executable references |
+|---|---|---|---|---|
+| A | `0x0073ef80` | `0x00b40980` | `.rdata` | **0** |
+| B | `0x0076e430` | `0x00b6fe30` | `.rdata` | **24** |
+
+The positive control is the NUL-terminated string `Not a PNG file` at file
+offset `0x007ca19c` / VA `0x00bcbb9c`; the same scanner finds one executable
+reference to it, so a zero is not the scanner failing to read code. REA's
+independent `xrefs(0xb6fe30)` returns the same 24 instruction addresses
+(evidence `ev_1b039864eff30ae647dd7d062746b8f5fbab449f2b70816508469257f398d99c`),
+and `xrefs(0xb40980)` returns none
+(evidence `ev_35a3887505cb0caf38e9010e1285763dc160617bd136b439e9388b3d2e1bc0ff`).
+
+Every one of the 24 references resolves to libpng chunk-CRC code, not to an
+entry-list walker:
+
+| function | role | references (VA) | evidence |
+|---|---|---|---|
+| `0x00a83340..0x00a838ba` | libpng write-info chunk writer: CRC over the 4-byte type then payload | `0x00a8342f`, `0x00a83525` | `ev_618d4d1bc61838cddebc102caba9a348f8a519d4df6fa5f7321aaa9ffd4401cd` |
+| `0x00ab1e80..0x00ab1f70` | zlib `crc32()`: reflected table loop, init `~param`, final `~` | `0x00ab1eae`, `0x00ab1ec1`, `0x00ab1ed4`, `0x00ab1ee7`, `0x00ab1efa`, `0x00ab1f0d`, `0x00ab1f20`, `0x00ab1f36`, `0x00ab1f5e` | `ev_7b9b17d5ee1178470ab14c26c4315d7ec75943f5e36f3db54fa5c96aaf0b9c01` |
+| `0x00ab2010..0x00ab20d4` | png CRC reset/begin: reset, then fold the 4-byte chunk type | `0x00ab20b1` | `ev_cce545282529598bc050e88fd060055ff863d80b9df0cf6ce2d36c28b9148c60` |
+| `0x00ab2560..0x00ab26d5` | `png_write_PLTE`: 3 bytes per palette entry | `0x00ab2603` | `ev_67dc68c6c92b82b8d7e74fc45d66e382ca2d99876af1b01fe248052f5167cf48` |
+| `0x00ab2aa0..0x00ab2d16` | `png_write_tRNS`: 2 or 6 bytes | `0x00ab2ba1`, `0x00ab2c9e` | `ev_88e93500db66f9b60ee192853b318245d8bb47e0a316efe7e2311f4b52ef2f93` |
+| `0x00ab2d20..0x00ab2fb9` | `png_write_bKGD`: 1, 2 or 6 bytes | `0x00ab2de2`, `0x00ab2ebe`, `0x00ab2f43` | `ev_7ea5689f3c248829b47e2e5f376fd2bceea004351d1ddd7e857b96c9d29c4571` |
+| `0x00ab2fc0..0x00ab30f6` | `png_write_hIST`: 2 bytes per entry | `0x00ab3081` | `ev_0a7f2370e7084949a62c3df9667ee748281636c291ea40e5f1dc537ad968ca43` |
+| `0x00ab3590..0x00ab3ab0` | `png_write_zTXt`: keyword, compression type, compressed text | `0x00ab3903` | `ev_090bd77bf5c0924db8959da51fe3b1067fc8cd2ff0d7a5d9f29bab2e5563be3d` |
+| `0x00ab78d0..0x00ab7c00` | libpng read-info chunk dispatch: type plus data | `0x00ab7a0e` | `ev_f45b1c903bfd8dc43e85cea94c088367f3be5cc1cf5f563ef0d9d49102d7f541` |
+| `0x00ab7c10..0x00ab8030` | libpng read-row path | `0x00ab7dee` | `ev_b41fff1753274957f67c5284da721ab67fb6369eeef83b21461fbc6390a97243` |
+| `0x00ab8050..0x00ab82df` | libpng read-end chunk loop | `0x00ab811e` | `ev_f6012718d13343223f1ad375d98fe1092c3fc8dae2aaf383e93820f228ab4d1d` |
+| `0x00ad4040..0x00ad430e` | libpng read finish-row / interlace path | `0x00ad4202` | `ev_53853afe3ba35fa265843da2eafa994cf34e898995c50d7cb741ce66114237a6` |
+
+Count: `2+9+1+1+2+3+1+1+1+1+1+1 = 24`. The strings attached to these bodies are
+libpng diagnostics (`Not a PNG file`, `Missing IHDR before IDAT`, `Too many
+IDAT's found`, `Invalid background palette index`, …), and no body among them
+walks the 17-entry `.data` table or writes a 32-bit column.
+
+A second, non-table implementation exists and was checked. `FUN_0068a270`
+(`0x0068a270..0x0068a3da`, 363 bytes) builds a 256-entry CRC-32 table at
+`0x00ca4920` from `0xEDB88320` on first use, then runs the standard reflected
+`crc = crc >> 8 ^ table[(byte ^ crc) & 0xff]` loop with `~` at both ends; its
+mode-1 path is zlib CRC-32. Its thirty-two callers are save-game, netplay and
+entity/render code — for example `NetInputDevice::ProcessInputMessage` at
+`0x009103b0`, the `GameState Version Loaded` path at `0x009e4280`, and the
+save-file validators at `0x009e8940` / `0x009e9a5e` / `0x009ea9c6`. None walks
+the 17-entry `.data` table or writes an index column. REA evidence
+`ev_3d61fa4a5b194b22a401e9c2b51d77d245300d99a7a69b0bd0810d73c9c924d2`.
+The only other CRC polynomial in `.text` is `0x04C11DB7`, inside the Ogg
+Vorbis decoder (`FUN_00ac62d0`, strings from `ogg.cpp`), not an ARCH000 path.
+Both checks leave the conclusion unchanged.
+
+**Conclusion:** the ARCH000 index `crc` column is not computed by any code in
+the shipped executable. The writer is build-side, as section 7 of
+`docs/arch000-format.md` already suspected. The pre-pack-source hypothesis
+remains a hypothesis: this probe excludes the executable as the hasher, it does
+not identify what the pipeline hashed.
+
+**What this does not establish:** the scanner matches absolute immediates, not
+decoded instructions, so it cannot exclude an address computed at run time; the
+REA xref agreement makes that unlikely, not impossible. It also does not name
+the algorithm if the pipeline used something other than zlib CRC-32, and it
+does not test whether the column protects anything. The eight-candidate sweep
+in section 7.1 still stands as the evidence against those other folds.

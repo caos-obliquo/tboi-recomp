@@ -2095,13 +2095,28 @@ would invalidate such a value, which would explain every zero above. What the
 pipeline hashed is **not established**, and no candidate should be named until
 it reproduces the control.
 
-Next probe, and it is a binary probe, tracked as
-[#185](https://github.com/caos-obliquo/tboi-recomp/issues/185): `isaac-ng.exe`
-(SHA-256 `c8337b9…`) holds the standard zlib CRC-32 table at file offsets
-`0x73ef80` and `0x76e430`. Find the code that reads either table and check
-whether it is the index writer or only MiniZ's own stream integrity check. That
-is the only path that can name the fold from evidence; no third-party project
-supplies one.
+The binary probe is now done and it is negative. `tools/probe_crc_tables.py`
+finds exactly two copies of the standard 1024-byte zlib CRC-32 table, both in
+`.rdata`: table A at file `0x73ef80` / VA `0xb40980`, and table B at `0x76e430`
+/ VA `0xb6fe30`. Table A has **zero** absolute-immediate references. Table B has
+**24**, and every one resolves to libpng chunk-CRC code — the `crc32()`
+primitive plus the PNG chunk writers and readers — not to an entry-list walker.
+The scanner's `Not a PNG file` positive control is found, and REA's independent
+xrefs agree exactly.
+
+So the index checksum **is not computed by the shipped executable**. The writer
+is build-side, and the column is documented as build-side only. A second
+zlib-compatible CRC-32 does exist as a runtime class (`0x68a270`) that builds
+its own table at `0xca4920`; its callers are save-game, netplay and entity code,
+none of which touches the archive index, and the `0x04C11DB7` polynomial in
+`.text` is inside the Ogg Vorbis decoder. The pre-pack source hypothesis is not
+thereby confirmed: the probe excludes the executable, not the pipeline. No
+checksum may be called verified, and mode `0x00` remains the failing positive
+control. The full reference list and evidence IDs are in
+`docs/binding-surface-findings.md` §28; the format-side write-up is
+`docs/arch000-format.md` §7.2. Issue
+[#185](https://github.com/caos-obliquo/tboi-recomp/issues/185) is resolved by
+this negative result.
 
 ### Name resolution, re-measured on the current install
 
