@@ -2095,11 +2095,13 @@ would invalidate such a value, which would explain every zero above. What the
 pipeline hashed is **not established**, and no candidate should be named until
 it reproduces the control.
 
-Next probe, and it is a binary probe: `isaac-ng.exe` (SHA-256 `c8337b9…`) holds
-the standard zlib CRC-32 table at file offsets `0x73ef80` and `0x76e430`. Find
-the code that reads either table and check whether it is the index writer or
-only MiniZ's own stream integrity check. That is the only path that can name
-the fold from evidence; no third-party project supplies one.
+Next probe, and it is a binary probe, tracked as
+[#185](https://github.com/caos-obliquo/tboi-recomp/issues/185): `isaac-ng.exe`
+(SHA-256 `c8337b9…`) holds the standard zlib CRC-32 table at file offsets
+`0x73ef80` and `0x76e430`. Find the code that reads either table and check
+whether it is the index writer or only MiniZ's own stream integrity check. That
+is the only path that can name the fold from evidence; no third-party project
+supplies one.
 
 ### Name resolution, re-measured on the current install
 
