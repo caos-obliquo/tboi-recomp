@@ -385,6 +385,11 @@ jobs:
           documented="$(python3 tools/release.py documented)"
           python3 tools/release.py check --expect "$documented"
 
+      - name: Issue references ignore other repositories
+        run: |
+          set -euo pipefail
+          python3 tools/release.py selftest
+
       - name: Detector rejects an undocumented version
         run: |
           set -euo pipefail
