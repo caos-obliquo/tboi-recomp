@@ -3223,6 +3223,937 @@ Refs #172
 - `docs/HANDOFF.md`
 
 
+## [0.1.19] - 2026-12-13
+
+### Merged: [#125](https://github.com/caos-obliquo/tboi-recomp/pull/125) — chore(deps): bump actions/setup-java from 4 to 6
+
+**Author:** @app/dependabot  **Merged:** 2026-12-12  **Files:** 1 changed, +1/-1.
+
+<details>
+<summary>Pull request body</summary>
+
+Bumps [actions/setup-java](https://github.com/actions/setup-java) from 4 to 6.
+<details>
+<summary>Release notes</summary>
+<p><em>Sourced from <a href="https://github.com/actions/setup-java/releases">actions/setup-java's releases</a>.</em></p>
+<blockquote>
+<h2>v6.0.0</h2>
+<h2>What's Changed</h2>
+<ul>
+<li>dist: Migrate from Zulu Discovery API to Azul Metadata API by <a href="https://github.com/jameswald"><code>@​jameswald</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1010">actions/setup-java#1010</a></li>
+<li>feat: add .mvn/extensions.xml to Maven cache key pattern by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> with <a href="https://github.com/Copilot"><code>@​Copilot</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1041">actions/setup-java#1041</a></li>
+<li>Migrate to ESM and upgrade dependencies by <a href="https://github.com/priyagupta108"><code>@​priyagupta108</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1078">actions/setup-java#1078</a></li>
+<li>Map Zulu x86 architecture to i686 for Azul Metadata API by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1079">actions/setup-java#1079</a></li>
+<li>Rename jdkFile input to jdk-file with deprecated alias by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1083">actions/setup-java#1083</a></li>
+<li>Infer distribution from asdf .tool-versions vendor prefix by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1084">actions/setup-java#1084</a></li>
+<li>Add Maven compiler problem matcher for javac diagnostics by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1086">actions/setup-java#1086</a></li>
+<li>feat: expose cache-primary-key output (<a href="https://redirect.github.com/actions/setup-java/issues/597">#597</a>) by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1088">actions/setup-java#1088</a></li>
+<li>docs: clarify V6 ESM migration is not a user-facing breaking change by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1090">actions/setup-java#1090</a></li>
+<li>Support multi-field Java versions like <code>18.0.1.1</code> by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1092">actions/setup-java#1092</a></li>
+<li>docs: document seeding the Maven cache for plugin dependencies by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1094">actions/setup-java#1094</a></li>
+<li>docs: clarify Maven cache paths and key hash inputs by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1096">actions/setup-java#1096</a></li>
+<li>Support pinning java-version as &quot;latest&quot; by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1093">actions/setup-java#1093</a></li>
+<li>chore(deps-dev): bump eslint from 10.6.0 to 10.7.0 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1101">actions/setup-java#1101</a></li>
+<li>chore(deps-dev): bump eslint-plugin-n from 18.2.1 to 18.2.2 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1103">actions/setup-java#1103</a></li>
+<li>chore(deps-dev): bump prettier from 3.9.4 to 3.9.5 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1105">actions/setup-java#1105</a></li>
+<li>chore(deps): bump actions/checkout from 6 to 7 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1106">actions/setup-java#1106</a></li>
+<li>chore(deps-dev): bump <code>@​types/node</code> from 26.1.0 to 26.1.1 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1104">actions/setup-java#1104</a></li>
+<li>dist: Cover Tencent Kona JDK 25 by <a href="https://github.com/johnshajiang"><code>@​johnshajiang</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1108">actions/setup-java#1108</a></li>
+<li>chore(deps-dev): bump typescript from 6.0.3 to 7.0.2 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1102">actions/setup-java#1102</a></li>
+<li>Preserve Maven toolchains across repeated setup-java runs (<a href="https://redirect.github.com/actions/setup-java/issues/1099">#1099</a>) by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1111">actions/setup-java#1111</a></li>
+<li>dist: Support Liberica NIK (<a href="https://redirect.github.com/actions/setup-java/issues/878">#878</a>) by <a href="https://github.com/asm0dey"><code>@​asm0dey</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1112">actions/setup-java#1112</a></li>
+<li>Fix template injection (zizmor alert <a href="https://redirect.github.com/actions/setup-java/issues/118">#118</a>) in e2e-versions.yml by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> with <a href="https://github.com/Copilot"><code>@​Copilot</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1114">actions/setup-java#1114</a></li>
+<li>Fix template injection in e2e-versions.yml (zizmor alert <a href="https://redirect.github.com/actions/setup-java/issues/122">#122</a>) by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> with <a href="https://github.com/Copilot"><code>@​Copilot</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1120">actions/setup-java#1120</a></li>
+<li>Disable persisted checkout credentials in e2e workflow by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> with <a href="https://github.com/Copilot"><code>@​Copilot</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1115">actions/setup-java#1115</a></li>
+<li>feat: Update recommended configuration for GPG signing by <a href="https://github.com/wetneb"><code>@​wetneb</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/608">actions/setup-java#608</a></li>
+<li>Cache Maven and Gradle wrapper distributions separately from the dependency cache by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1097">actions/setup-java#1097</a></li>
+<li>Consolidate cache-dependency-path e2e workflow and add maven/sbt coverage by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1124">actions/setup-java#1124</a></li>
+<li>Use gpg.passphraseEnvName instead of the deprecated gpg.passphrase server by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1123">actions/setup-java#1123</a></li>
+<li>Extract repeated directory-check assertions into check-dir.sh helper by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1127">actions/setup-java#1127</a></li>
+<li>Consolidate duplicate jobs in e2e-versions workflow by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1125">actions/setup-java#1125</a></li>
+<li>Use YAML anchors to reduce boilerplate in e2e-versions workflow by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1126">actions/setup-java#1126</a></li>
+<li>Updated msft json for now by <a href="https://github.com/jmjaffe37"><code>@​jmjaffe37</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1129">actions/setup-java#1129</a></li>
+<li>Document missing action inputs in README by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1130">actions/setup-java#1130</a></li>
+<li>chore(deps): bump <code>@​actions/cache</code> to 6.2.0 by <a href="https://github.com/philip-gai"><code>@​philip-gai</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1128">actions/setup-java#1128</a></li>
+<li>Add an option to disable Java problem matchers by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1133">actions/setup-java#1133</a></li>
+<li>docs: update setup-java examples by <a href="https://github.com/HarithaVattikuti"><code>@​HarithaVattikuti</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1131">actions/setup-java#1131</a></li>
+<li>Clarify credential environment variable inputs by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1134">actions/setup-java#1134</a></li>
+<li>chore(deps-dev): bump <code>@​typescript-eslint/eslint-plugin</code> from 8.63.0 to 8.64.0 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1135">actions/setup-java#1135</a></li>
+<li>chore(deps): bump actions/setup-python from 6 to 7 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1143">actions/setup-java#1143</a></li>
+<li>chore(deps): bump fast-xml-parser from 5.9.3 to 5.10.1 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1142">actions/setup-java#1142</a></li>
+<li>chore(deps-dev): bump <code>@​typescript-eslint/parser</code> from 8.64.0 to 8.65.0 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1138">actions/setup-java#1138</a></li>
+<li>chore(deps-dev): bump lint-staged from 17.0.8 to 17.2.0 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1136">actions/setup-java#1136</a></li>
+<li>chore(deps-dev): bump typescript from 6.0.3 to 7.0.2 by <a href="https://github.com/dependabot"><code>@​dependabot</code></a>[bot] in <a href="https://redirect.github.com/actions/setup-java/pull/1137">actions/setup-java#1137</a></li>
+<li>chore(deps): fix npm audited vulnerabilities by <a href="https://github.com/mhoffrog"><code>@​mhoffrog</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1140">actions/setup-java#1140</a></li>
+<li>Fix formatting issues in README.md by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1144">actions/setup-java#1144</a></li>
+<li>Remediate npm audit findings and rebuild distributions by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> with <a href="https://github.com/Copilot"><code>@​Copilot</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1145">actions/setup-java#1145</a></li>
+<li>Set GRAALVM_HOME for GraalVM distributions by <a href="https://github.com/brunoborges"><code>@​brunoborges</code></a> with <a href="https://github.com/Copilot"><code>@​Copilot</code></a> in <a href="https://redirect.github.com/actions/setup-java/pull/1146">actions/setup-java#1146</a></li>
+</ul>
+<!-- raw HTML omitted -->
+</blockquote>
+<p>... (truncated)</p>
+</details>
+<details>
+<summary>Commits</summary>
+<ul>
+<li><a href="https://github.com/actions/setup-java/commit/d1374f8ac74474200d16ef8ecee22c7ae7a51880"><code>d1374f8</code></a> Make Java problem matcher opt-in (<a href="https://redirect.github.com/actions/setup-java/issues/1326">#1326</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/5fb63c9bc97316aca87b7eae68a3404a62579dd7"><code>5fb63c9</code></a> Fix JetBrains Runtime hotfix version selection (<a href="https://redirect.github.com/actions/setup-java/issues/1321">#1321</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/a1bf0b5568e6a2d842b3426fa2d47b4cf0ad5d1b"><code>a1bf0b5</code></a> Add Microsoft OpenJDK 25.0.5.0.2 support (<a href="https://redirect.github.com/actions/setup-java/issues/1320">#1320</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/a3c80683014bc0e5a1aa6bf9fa3a1d2b32a593a0"><code>a3c8068</code></a> chore(deps): bump fast-xml-parser from 5.11.2 to 5.12.0 (<a href="https://redirect.github.com/actions/setup-java/issues/1323">#1323</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/9ce5b12cb90c06fc1b0e3343c3e65bb977578591"><code>9ce5b12</code></a> Architecture validation for JDK file installs (<a href="https://redirect.github.com/actions/setup-java/issues/1324">#1324</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/77dd5b2ce225ea11469928ac317850245a74ae78"><code>77dd5b2</code></a> Support Maven mirrors in generated settings.xml (<a href="https://redirect.github.com/actions/setup-java/issues/1289">#1289</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/644a850ee5ec48d9b701b1ec84e256c2037e2b0e"><code>644a850</code></a> Support exact Corretto release versions (<a href="https://redirect.github.com/actions/setup-java/issues/1310">#1310</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/dade0c5eef3aef41e81b015c85cc2712dbbadf01"><code>dade0c5</code></a> Save uncommitted changes (<a href="https://redirect.github.com/actions/setup-java/issues/1312">#1312</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/ef0b92225551f5dea37b94738e0faca5c4cb1d50"><code>ef0b922</code></a> Fix Liberica Java 25 release resolution (<a href="https://redirect.github.com/actions/setup-java/issues/1313">#1313</a>)</li>
+<li><a href="https://github.com/actions/setup-java/commit/e144521edf97fa9c192b287815d50ed4a4569b23"><code>e144521</code></a> chore(deps): bump the monthly-npm-updates group with 12 updates (<a href="https://redirect.github.com/actions/setup-java/issues/1309">#1309</a>)</li>
+<li>Additional commits viewable in <a href="https://github.com/actions/setup-java/compare/v4...v6">compare view</a></li>
+</ul>
+</details>
+<br />
+
+</details>
+
+#### Commits
+
+- `93ab6603` chore(deps): bump actions/setup-java from 4 to 6
+  Bumps [actions/setup-java](https://github.com/actions/setup-java) from 4 to 6.
+  - [Release notes](https://github.com/actions/setup-java/releases)
+  - [Commits](https://github.com/actions/setup-java/compare/v4...v6)
+  ---
+  updated-dependencies:
+  - dependency-name: actions/setup-java
+    dependency-version: '6'
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+  Signed-off-by: dependabot[bot] <support@github.com>
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 1 | 1 |
+
+#### Discussion
+
+**@caos-obliquo** (2026-12-12):
+
+> @dependabot rebase
+>
+
+
+### Merged: [#177](https://github.com/caos-obliquo/tboi-recomp/pull/177) — fix(bindings): give each raising closure its own class and member name
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-12  **Files:** 100 changed, +14358/-3.
+
+<details>
+<summary>Pull request body</summary>
+
+Resolves #176.
+
+## The bug
+
+`install_raising` stored the class and member names in two fixed registry slots
+(`__isaec_binding_class`, `__isaec_binding_method`) and the closure read them
+back at call time. Every installation overwrote the previous pair, so every
+"is not implemented" stub in a spec blamed the **last** member registered — a
+class the script may never touch. The defect predates metamethods: methods and
+properties used the same helper, and #170's single-class test could not see it.
+
+## The fix
+
+The names now travel as upvalues (`lua_pushstring` × 2 then
+`lua_pushcclosure(..., 2)`), so each closure owns its identity. The registry
+slots are gone.
+
+## Evidence
+
+- New test registers two classes: `First` with a method and `__len`, `Second`
+  with a method, a property and its own `__len`, then calls into `First` through
+  Lua. Captured failing against the old helper:
+  `first:OnlyMethod()` → `isaec: Second:__len is not implemented`.
+  With the fix: `isaec: First:OnlyMethod is not implemented` and
+  `#first` → `isaec: First:__len is not implemented`.
+- Reverting `src/api/registry.cpp` alone makes exactly that case fail and leaves
+  the other 236 passing.
+- `./build/tests/isaec_tests` → **237 cases, 0 failed** (236 on `main`).
+- `-DISAEC_WITH_AUDIO=OFF` → **229 cases, 0 failed**.
+- `-fsanitize=address,undefined` → **237 cases, 0 failed**, no diagnostics.
+- README progress numbers that had drifted are corrected in the same commit:
+  audio row `232/224` → `237/229`, renderer row `206` → `237`, layout note
+  `159` → `237`.
+
+## Not established
+
+The property variant is installed but not probed here: a plain table instance
+resolves a missing key through `__index` and never reaches `__propget`, which
+only the value-class dispatcher uses. That path, the dual-table split
+(`Binding` class table vs `__isaec_value_metatables`), the raising `__gc` stub
+and the 17 hand-installed native metamethods are tracked in #178. #35 is closed:
+its own acceptance criteria were delivered by #170.
+
+</details>
+
+#### Closes
+
+- [`x`] [#35](https://github.com/caos-obliquo/tboi-recomp/issues/35) Wire the 76 metamethods from the generated spec into the runtime binding (closed)
+- [` `] [#170](https://github.com/caos-obliquo/tboi-recomp/pull/170) feat(bindings): wire the 76 spec metamethods into the binding core (merged)
+- [`x`] [#176](https://github.com/caos-obliquo/tboi-recomp/issues/176) Every "is not implemented" closure reports the last-registered class:member, not its own (closed)
+- [`x`] [#178](https://github.com/caos-obliquo/tboi-recomp/issues/178) Metamethod runtime has two metatable tables and a raising __gc stub (closed)
+
+#### Commits
+
+- `1a342fb9` fix(bindings): give each raising closure its own class and member nam…
+  …e [#176](https://github.com/caos-obliquo/tboi-recomp/issues/176)
+  install_raising wrote the class and member names into two fixed registry slots
+  that every installation overwrote, and the closure read them back at call time.
+  Every "is not implemented" stub in a spec therefore blamed the last member
+  installed. On a large spec that names a class the script never touched.
+  The names now travel as upvalues (lua_pushcclosure with 2 upvalues), so each
+  closure owns its identity.
+  A two-class test pins it: First has a method and __len, Second has a method,
+  a property and its own __len, and the class table for First is asked through
+  Lua. Before the fix first:OnlyMethod() raised "Second:__len is not implemented";
+  now it raises "First:OnlyMethod is not implemented" and #first raises
+  "First:__len is not implemented". Reverting only src/api/registry.cpp makes
+  that case fail while the other 236 pass.
+  Suite 237 cases, 0 failed (236 before); 229 with ISAEC_WITH_AUDIO=OFF; 237 under
+  ASan/UBSan. README counts that had drifted (232/224, 206, 159) are corrected in
+  the same commit.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 3 | 3 |
+| `build-noaudio/CMakeCache.txt` | 516 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CMakeCCompiler.cmake` | 86 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CMakeCXXCompiler.cmake` | 103 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CMakeDetermineCompilerABI_C.bin` | 0 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CMakeDetermineCompilerABI_CXX.bin` | 0 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CMakeSystem.cmake` | 15 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CompilerIdC/CMakeCCompilerId.c` | 959 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CompilerIdC/a.out` | 0 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CompilerIdCXX/CMakeCXXCompilerId.cpp` | 968 | 0 |
+| `build-noaudio/CMakeFiles/4.5.1/CompilerIdCXX/a.out` | 0 | 0 |
+| `build-noaudio/CMakeFiles/CMakeConfigureLog.yaml` | 5142 | 0 |
+| `build-noaudio/CMakeFiles/CMakeDirectoryInformation.cmake` | 16 | 0 |
+| `build-noaudio/CMakeFiles/InstallScripts.json` | 9 | 0 |
+| `build-noaudio/CMakeFiles/Makefile.cmake` | 173 | 0 |
+| `build-noaudio/CMakeFiles/Makefile2` | 394 | 0 |
+| `build-noaudio/CMakeFiles/TargetDirectories.txt` | 28 | 0 |
+| `build-noaudio/CMakeFiles/cmake.check_cache` | 1 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/DependInfo.cmake` | 36 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/build.make` | 322 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/cmake_clean.cmake` | 37 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/cmake_clean_target.cmake` | 3 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/compiler_depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/compiler_depend.ts` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/flags.make` | 12 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/link.txt` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/progress.make` | 16 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/data/anm2.cpp.o.d` | 108 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/data/archive.cpp.o.d` | 189 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/data/codec.cpp.o.d` | 103 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/data/collection.cpp.o.d` | 113 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/data/image.cpp.o.d` | 96 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/data/rooms.cpp.o.d` | 109 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/data/source.cpp.o.d` | 188 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/engine/animation.cpp.o.d` | 135 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/engine/audio_mixer.cpp.o.d` | 106 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/engine/clock.cpp.o.d` | 111 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/engine/engine.cpp.o.d` | 153 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/engine/framebuffer.cpp.o.d` | 136 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/engine/input.cpp.o.d` | 40 | 0 |
+| `build-noaudio/CMakeFiles/isaec_core.dir/src/engine/sandbox.cpp.o.d` | 88 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/DependInfo.cmake` | 26 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/build.make` | 151 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/cmake_clean.cmake` | 16 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/compiler_depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/compiler_depend.ts` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/flags.make` | 10 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/link.txt` | 1 | 0 |
+| `build-noaudio/CMakeFiles/isaec_headless.dir/progress.make` | 5 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/DependInfo.cmake` | 36 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/build.make` | 322 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/cmake_clean.cmake` | 37 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/cmake_clean_target.cmake` | 3 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/compiler_depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/compiler_depend.ts` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/flags.make` | 10 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/link.txt` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/progress.make` | 16 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/binding.cpp.o.d` | 133 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/bitset128.cpp.o.d` | 103 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/bitset128_lua.cpp.o.d` | 121 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/color.cpp.o.d` | 25 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/color_lua.cpp.o.d` | 121 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/field_class.cpp.o.d` | 124 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/field_classes_generated.cpp.o.d` | 24 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/lua_value.cpp.o.d` | 39 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/posvel_lua.cpp.o.d` | 123 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/registry.cpp.o.d` | 119 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/rng.cpp.o.d` | 22 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/rng_lua.cpp.o.d` | 121 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/vector.cpp.o.d` | 80 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lua.dir/src/api/vector_lua.cpp.o.d` | 121 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/DependInfo.cmake` | 24 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/build.make` | 117 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/cmake_clean.cmake` | 12 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/compiler_depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/compiler_depend.ts` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/flags.make` | 10 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/link.txt` | 1 | 0 |
+| `build-noaudio/CMakeFiles/isaec_lzw_oracle.dir/progress.make` | 3 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/DependInfo.cmake` | 26 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/build.make` | 150 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/cmake_clean.cmake` | 16 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/compiler_depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/compiler_depend.ts` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/depend.make` | 2 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/flags.make` | 10 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/link.txt` | 1 | 0 |
+| `build-noaudio/CMakeFiles/isaec_window.dir/progress.make` | 5 | 0 |
+| `build-noaudio/CMakeFiles/progress.marks` | 1 | 0 |
+| `build-noaudio/CTestTestfile.cmake` | 8 | 0 |
+| `build-noaudio/Makefile` | 1264 | 0 |
+| `build-noaudio/cmake_install.cmake` | 88 | 0 |
+| `build-noaudio/tests/CMakeFiles/CMakeDirectoryInformation.cmake` | 16 | 0 |
+| `build-noaudio/tests/CMakeFiles/isaec_tests.dir/DependInfo.cmake` | 47 | 0 |
+| `build-noaudio/tests/CMakeFiles/isaec_tests.dir/__/src/platform/null_audio.cpp.o.d` | 102 | 0 |
+
+#### Documentation
+
+- `README.md`
+
+
+### Merged: [#179](https://github.com/caos-obliquo/tboi-recomp/pull/179) — docs(arch000): record the mode 0x02 stored arm as the unresolved arm
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-12  **Files:** 2 changed, +216/-6.
+
+<details>
+<summary>Pull request body</summary>
+
+Refs #110 (docs half) and #172 (§48 correction); supersedes #147.
+
+## Why this replaces #147
+
+#147's documentation is still correct and unmerged, but its branch starts at
+`8366f7b`, so `HANDOFF.md` conflicts with every section added since (and its
+handoff rewrite is a whole-file restructure). This branch re-applies the
+`docs/arch000-format.md` addition onto current `main` and replaces that rewrite
+with a single new section — **§50**, because #176's fix took §49.
+
+## What it records
+
+- The stored arm is selected when a chunk is not final and its length equals the
+  1024-byte destination; native code copies it then XORs it with the
+  table-refilled stream `0xaaae30` / `0xaca520`.
+- **Measured:** of the 1155 entries that decode, **0** contain a `0x400` chunk;
+  all **2647** failing entries contain at least one. §9.0's "203 PNGs mix
+  `0x400` chunks with DEFLATE" is therefore retracted.
+- Compressed mode-2 chunks use a standard zlib inflater (`0xaa6890`), which
+  `decode_chunked` already implements — no MiniZ port is needed.
+- PRNG correction: real LCG at `0xaca460` with multiplier `0x5851f42d4c957f2d`,
+  addend `0x7f`, not `0xaa93e0`. Tested on `repentance.a` 531/532 with seven
+  seeds plus a head-magic scan over 1818 entries: output stays random
+  (printable 0.371-0.398, zeros 0.003-0.005), so framing/size/seeding are
+  confirmed but the keystream is not.
+
+## Second commit: §48 correction (#172)
+
+§48 still ended with "the workflow has not executed end to end" and
+"close/reopen … not measured on this repository yet". Both are now disproved by
+the #172 session, so the paragraph is replaced with what happened: run
+`48910924306` opened PR #175 with `VERSION 0.1.18` and 28 blocks (26 measured +
+#170 + #173), close/reopen run `48911085153` passed all ten contexts, #175 merged
+as `f2226b5`, the catch-up merge itself skipped the record job, and all 27 orphan
+release PRs were closed. The remaining unmeasured part is stated as such
+(regeneration after an unrelated merge, admin-merge route).
+
+## Not established
+
+Which of the three candidates explains the remaining keystream mismatch, and the
+`0xaab040` runtime probe that would settle it (break in a running game, dump the
+PRNG object and one failing entry header). Production keeps failing these
+entries explicitly meanwhile.
+
+Docs only: `docs/arch000-format.md` +164 lines, `docs/HANDOFF.md` §50 +36 and
+the §48 paragraph rewritten.
+
+</details>
+
+#### Closes
+
+- [` `] [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) Implement MiniZ stage for mode 0x02 and correct PRNG transcription (open)
+- [`x`] [#147](https://github.com/caos-obliquo/tboi-recomp/pull/147) docs(arch000): correct the mode 0x02 reader path and record the stored-arm evidence (closed)
+- [` `] [#170](https://github.com/caos-obliquo/tboi-recomp/pull/170) feat(bindings): wire the 76 spec metamethods into the binding core (merged)
+- [`x`] [#172](https://github.com/caos-obliquo/tboi-recomp/issues/172) Release-record PRs are born with zero CI checks and can never merge (closed)
+- [` `] [#173](https://github.com/caos-obliquo/tboi-recomp/pull/173) fix(ci): accumulate the changelog on one catch-up branch instead of one checkless PR per merge (merged)
+- [` `] [#175](https://github.com/caos-obliquo/tboi-recomp/pull/175) chore(release): catch up the changelog and bump the patch version (merged)
+- [`x`] [#176](https://github.com/caos-obliquo/tboi-recomp/issues/176) Every "is not implemented" closure reports the last-registered class:member, not its own (closed)
+
+#### Commits
+
+- `27e0d404` docs(arch000): record the mode 0x02 stored arm as the unresolved arm …
+  …[#110](https://github.com/caos-obliquo/tboi-recomp/issues/110)
+  PR #147 held this material but was branched at 8366f7b, so it conflicts in
+  HANDOFF.md with every section added since. Re-applied the arch000-format.md
+  addition onto current main and replaced its 84/48 handoff rewrite with one
+  section, numbered 50 because #176's fix took 49.
+  The measured result retracts §9.0's "203 PNGs mix 0x400 chunks with DEFLATE":
+  across the 1155 entries that decode the stored chunk count is zero, and all 2647
+  that fail contain at least one. Compressed chunks use a standard zlib inflater
+  already implemented in decode_chunked, so #110's implementation half is
+  satisfied; what remains is the stored arm's keystream, whose corrected
+  transcription stayed random for seven seeds on entries 531/532.
+  The second commit is a separate correction: §48 still claimed the release
+  workflow had never run and that close/reopen was unmeasured, which the #172
+  merge disproved.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `docs/HANDOFF.md` | 52 | 6 |
+| `docs/arch000-format.md` | 164 | 0 |
+
+#### Documentation
+
+- `docs/HANDOFF.md`
+- `docs/arch000-format.md`
+
+
+### Merged: [#181](https://github.com/caos-obliquo/tboi-recomp/pull/181) — fix(bindings): route every metamethod through the binding core
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-12  **Files:** 10 changed, +308/-40.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #178.
+
+## The defect
+
+`Binding` keeps its class table at `LUA_REGISTRYINDEX[class]`. `ValueClass`
+creates a *second* table in `__isaec_value_metatables` and makes that the instance
+metatable. Methods and properties kept working because one `__index` function on
+the instance metatable reads the class table's `__propget`/`__index`, but Lua
+dispatches operators from the instance metatable only, so a spec `__len` was
+unreachable — `#v` returned 0 instead of raising.
+
+## The fix
+
+- `Binding` stays the source of truth. `register_metamethod` writes the class
+  table and mirrors the key onto the instance metatable via
+  `set_value_metamethod`; `push_class_metatable` copies the class table's
+  metamethods when it creates that table, so a registration that happens before
+  the class is installed is picked up later.
+- `apply()` copies its raising closure the same way, so an unimplemented operator
+  raises through Lua's dispatch instead of returning a no-op.
+- `__gc` is the exception: the class table keeps `not_implemented_trampoline`,
+  because the collector calls whatever the instance metatable holds and a raise
+  there happens inside a collection.
+- The 17 native metamethods now register through the core instead of writing
+  their own metatable: Vector `__add,__sub,__mul,__div,__unm,__tostring`,
+  BitSet128 `__band,__bor,__bxor,__bnot,__eq,__tostring`, Color `__mul`. The
+  `__call` constructor stays on a table used as the *class table's* metatable,
+  because it makes the class callable, not its instances.
+
+## Evidence
+
+- `./build/tests/isaec_tests` → **239 cases, 0 failed** (237 on main).
+- `-DISAEC_WITH_AUDIO=OFF` → **231 cases, 0 failed**.
+- `-fsanitize=address,undefined` → **239 cases, 0 failed**, no diagnostics.
+- `spec_metamethods_reach_value_class_instances`: a one-class spec puts a raising
+  `__len` on `Vector`, a real `ValueClass` instance is created, `#v` raises
+  `Vector:__len is not implemented`. **Control:** with the copy disabled the same
+  test fails because `#v` returns a number.
+- `spec_gc_stub_does_not_raise_from_the_collector`: applying a spec with only
+  `__gc` leaves the class table's `__gc` callable without raising, and collecting
+  an instance does not raise. **Control:** removing the `__gc` skip makes the
+  direct call raise.
+
+## Not established
+
+Only Vector, BitSet128 and Color instances were exercised through Lua; other
+value classes keep their existing hand-installed pieces. This makes our two
+tables agree — it is not a claim about how the shipping game lays its metatables
+out. The spec's 49 `__gc` entries remain stubs with no real finalizer.
+
+Note: the working tree here contains a tracked `build-noaudio/` inherited from
+`main` (#180). It is not part of this change.
+
+</details>
+
+#### Closes
+
+- [`x`] [#178](https://github.com/caos-obliquo/tboi-recomp/issues/178) Metamethod runtime has two metatable tables and a raising __gc stub (closed)
+- [`x`] [#180](https://github.com/caos-obliquo/tboi-recomp/issues/180) build-noaudio/ and build-input/ are tracked in git: 351 build files, ~57 MB (closed)
+
+#### Commits
+
+- `0eb1d0c4` fix(bindings): route every metamethod through the binding core [#178]…
+  …(https://github.com/caos-obliquo/tboi-recomp/issues/178)
+  A registered metamethod could never run for a value class. Binding keeps its
+  class table at LUA_REGISTRYINDEX[class], but ValueClass creates a second table in
+  __isaec_value_metatables and makes that the instance metatable. Methods and
+  properties survived because one __index function on the instance metatable reads
+  the class table's __propget/__index; Lua dispatches operators from the instance
+  metatable only, so a spec __len was unreachable and #v returned 0.
+  Binding stays the source of truth. register_metamethod now mirrors its key onto
+  the instance metatable through set_value_metamethod, and push_class_metatable
+  copies the class table's metamethods when it creates that table, so an earlier
+  registration is not lost. apply() copies the raising closure too, so an
+  unimplemented operator raises through Lua's own dispatch. __gc is the exception:
+  the class table keeps the harmless trampoline, because the collector calls
+  whatever the instance metatable holds and a raise there happens mid-collection.
+  The 17 native metamethods now go through register_metamethod instead of writing
+  their own metatable: Vector __add/__sub/__mul/__div/__unm/__tostring,
+  BitSet128 __band/__bor/__bxor/__bnot/__eq/__tostring, Color __mul. The __call
+  constructor stays on the class table's metatable because it makes the class
+  callable, not its instances.
+  Suite 239 cases, 0 failed (237 before), 231 with ISAEC_WITH_AUDIO=OFF, 239 under
+  ASan/UBSan. Both new cases were checked against a control: removing the copy
+  makes #v return a number, removing the __gc skip makes the direct call raise.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 3 | 3 |
+| `docs/HANDOFF.md` | 49 | 0 |
+| `include/isaec/api/lua_value.hpp` | 21 | 0 |
+| `src/api/binding.cpp` | 7 | 2 |
+| `src/api/bitset128_lua.cpp` | 5 | 7 |
+| `src/api/color_lua.cpp` | 5 | 7 |
+| `src/api/lua_value.cpp` | 116 | 2 |
+| `src/api/registry.cpp` | 15 | 3 |
+| `src/api/vector_lua.cpp` | 14 | 16 |
+| `tests/test_spec.cpp` | 73 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+
+
+### Merged: [#182](https://github.com/caos-obliquo/tboi-recomp/pull/182) — chore(repo): untrack the committed build trees and guard the index
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-12  **Files:** 100 changed, +28/-29803.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #180.
+
+## What was wrong
+
+`build-input/` and `build-noaudio/` were tracked on `main` — **351 paths, ~57 MB**. `build-input/` came from `387d510` (#106) and `build-noaudio/` from `81e0773` (#177, via `git add -A`). `.gitignore` listed `build/`, `build-asan/` and `build-android/` individually, so any new build directory name was unignored by default.
+
+The symptom is not cosmetic: a fresh worktree inherits `CMakeCache.txt`, and reconfiguring `build-noaudio` fails with
+
+```
+The current CMakeCache.txt directory ... is different than the directory
+/home/.../fix/176-raising-closure-names where CMakeCache.txt was created
+```
+
+## Change
+
+- `git rm -r --cached build-noaudio build-input` → **351** staged deletions. Both trees stay on disk and remain usable; they are simply no longer tracked.
+- `.gitignore`: `build*/` replaces the three named directories (`cmake-build-*/` kept).
+- New CI job `repo-hygiene` / context **`no-tracked-build-artifacts`**: fails if `git ls-files` matches `build*/`, `cmake-build*/` or `CMakeCache.txt`.
+
+## Evidence
+
+- Positive control for the guard: the same pattern finds **351** paths in `origin/main`'s tree and **0** in this change's index.
+- `./build/tests/isaec_tests` → **239 cases, 0 failed** (no source change).
+- No production code touched.
+
+## Not established
+
+The blobs remain in history; no history rewrite was attempted (a protected branch with 100+ merges is a bad trade for ignorable weight). Clones still pay for them.
+
+Because this adds a new required context, branch protection must list `no-tracked-build-artifacts` before or with the merge — that update is made through `gh api` alongside this PR.
+
+</details>
+
+#### Closes
+
+- [` `] [#106](https://github.com/caos-obliquo/tboi-recomp/pull/106) fix(tools): port the game's LZW chunk dictionary (merged)
+- [` `] [#177](https://github.com/caos-obliquo/tboi-recomp/pull/177) fix(bindings): give each raising closure its own class and member name (merged)
+- [`x`] [#180](https://github.com/caos-obliquo/tboi-recomp/issues/180) build-noaudio/ and build-input/ are tracked in git: 351 build files, ~57 MB (closed)
+
+#### Commits
+
+- `a222f92f` chore(repo): stop tracking build trees and guard against a recurrence…
+  … [#180](https://github.com/caos-obliquo/tboi-recomp/issues/180)
+  build-input/ and build-noaudio/ were tracked on main (351 paths, ~57 MB).
+  gitignore listed build/, build-asan/ and build-android/ by name, so any new
+  build directory was unignored by default; build-noaudio came from 81e0773 via
+  a git add -A. Every fresh worktree then inherited a CMakeCache.txt pointing at
+  another checkout, and cmake refused to reuse the directory.
+  Untrack both trees with --cached so the working copies survive, replace the
+  per-directory ignore lines with build*/, and add a repo-hygiene CI job that
+  fails when anything matching build*/, cmake-build*/ or CMakeCache.txt is
+  tracked. Positive control: the same pattern finds 351 paths on origin/main's
+  tree and 0 on this index. Suite 239 cases, 0 failed; no source change.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 21 | 0 |
+| `.gitignore` | 7 | 3 |
+| `build-input/CMakeCache.txt` | 0 | 454 |
+| `build-input/CMakeFiles/4.4.5/CMakeCCompiler.cmake` | 0 | 86 |
+| `build-input/CMakeFiles/4.4.5/CMakeCXXCompiler.cmake` | 0 | 103 |
+| `build-input/CMakeFiles/4.4.5/CMakeDetermineCompilerABI_C.bin` | 0 | 0 |
+| `build-input/CMakeFiles/4.4.5/CMakeDetermineCompilerABI_CXX.bin` | 0 | 0 |
+| `build-input/CMakeFiles/4.4.5/CMakeSystem.cmake` | 0 | 15 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdC/CMakeCCompilerId.c` | 0 | 945 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdC/a.out` | 0 | 0 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdCXX/CMakeCXXCompilerId.cpp` | 0 | 954 |
+| `build-input/CMakeFiles/4.4.5/CompilerIdCXX/a.out` | 0 | 0 |
+| `build-input/CMakeFiles/CMakeConfigureLog.yaml` | 0 | 5104 |
+| `build-input/CMakeFiles/CMakeDirectoryInformation.cmake` | 0 | 16 |
+| `build-input/CMakeFiles/InstallScripts.json` | 0 | 9 |
+| `build-input/CMakeFiles/Makefile.cmake` | 0 | 169 |
+| `build-input/CMakeFiles/Makefile2` | 0 | 340 |
+| `build-input/CMakeFiles/TargetDirectories.txt` | 0 | 27 |
+| `build-input/CMakeFiles/cmake.check_cache` | 0 | 1 |
+| `build-input/CMakeFiles/isaec_core.dir/DependInfo.cmake` | 0 | 30 |
+| `build-input/CMakeFiles/isaec_core.dir/build.make` | 0 | 226 |
+| `build-input/CMakeFiles/isaec_core.dir/cmake_clean.cmake` | 0 | 25 |
+| `build-input/CMakeFiles/isaec_core.dir/cmake_clean_target.cmake` | 0 | 3 |
+| `build-input/CMakeFiles/isaec_core.dir/compiler_depend.internal` | 0 | 1430 |
+| `build-input/CMakeFiles/isaec_core.dir/compiler_depend.make` | 0 | 2048 |
+| `build-input/CMakeFiles/isaec_core.dir/compiler_depend.ts` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_core.dir/depend.make` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_core.dir/flags.make` | 0 | 12 |
+| `build-input/CMakeFiles/isaec_core.dir/link.txt` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_core.dir/progress.make` | 0 | 10 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/archive.cpp.o.d` | 0 | 192 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/codec.cpp.o.d` | 0 | 90 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/collection.cpp.o.d` | 0 | 115 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/image.cpp.o.d` | 0 | 96 |
+| `build-input/CMakeFiles/isaec_core.dir/src/data/source.cpp.o.d` | 0 | 190 |
+| `build-input/CMakeFiles/isaec_core.dir/src/engine/clock.cpp.o.d` | 0 | 111 |
+| `build-input/CMakeFiles/isaec_core.dir/src/engine/engine.cpp.o.d` | 0 | 154 |
+| `build-input/CMakeFiles/isaec_core.dir/src/engine/input.cpp.o.d` | 0 | 41 |
+| `build-input/CMakeFiles/isaec_headless.dir/DependInfo.cmake` | 0 | 25 |
+| `build-input/CMakeFiles/isaec_headless.dir/build.make` | 0 | 135 |
+| `build-input/CMakeFiles/isaec_headless.dir/cmake_clean.cmake` | 0 | 14 |
+| `build-input/CMakeFiles/isaec_headless.dir/compiler_depend.internal` | 0 | 410 |
+| `build-input/CMakeFiles/isaec_headless.dir/compiler_depend.make` | 0 | 893 |
+| `build-input/CMakeFiles/isaec_headless.dir/compiler_depend.ts` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_headless.dir/depend.make` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_headless.dir/flags.make` | 0 | 10 |
+| `build-input/CMakeFiles/isaec_headless.dir/link.d` | 0 | 124 |
+| `build-input/CMakeFiles/isaec_headless.dir/link.txt` | 0 | 1 |
+| `build-input/CMakeFiles/isaec_headless.dir/progress.make` | 0 | 4 |
+| `build-input/CMakeFiles/isaec_headless.dir/src/platform/null_main.cpp.o.d` | 0 | 150 |
+| `build-input/CMakeFiles/isaec_headless.dir/src/platform/null_renderer.cpp.o.d` | 0 | 110 |
+| `build-input/CMakeFiles/isaec_lua.dir/DependInfo.cmake` | 0 | 32 |
+| `build-input/CMakeFiles/isaec_lua.dir/build.make` | 0 | 258 |
+| `build-input/CMakeFiles/isaec_lua.dir/cmake_clean.cmake` | 0 | 29 |
+| `build-input/CMakeFiles/isaec_lua.dir/cmake_clean_target.cmake` | 0 | 3 |
+| `build-input/CMakeFiles/isaec_lua.dir/compiler_depend.internal` | 0 | 1314 |
+| `build-input/CMakeFiles/isaec_lua.dir/compiler_depend.make` | 0 | 1774 |
+| `build-input/CMakeFiles/isaec_lua.dir/compiler_depend.ts` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_lua.dir/depend.make` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_lua.dir/flags.make` | 0 | 10 |
+| `build-input/CMakeFiles/isaec_lua.dir/link.txt` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_lua.dir/progress.make` | 0 | 12 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/binding.cpp.o.d` | 0 | 135 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/color.cpp.o.d` | 0 | 24 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/color_lua.cpp.o.d` | 0 | 123 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/field_class.cpp.o.d` | 0 | 126 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/field_classes_generated.cpp.o.d` | 0 | 24 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/lua_value.cpp.o.d` | 0 | 39 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/posvel_lua.cpp.o.d` | 0 | 125 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/registry.cpp.o.d` | 0 | 121 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/vector.cpp.o.d` | 0 | 80 |
+| `build-input/CMakeFiles/isaec_lua.dir/src/api/vector_lua.cpp.o.d` | 0 | 123 |
+| `build-input/CMakeFiles/isaec_window.dir/DependInfo.cmake` | 0 | 26 |
+| `build-input/CMakeFiles/isaec_window.dir/build.make` | 0 | 150 |
+| `build-input/CMakeFiles/isaec_window.dir/cmake_clean.cmake` | 0 | 16 |
+| `build-input/CMakeFiles/isaec_window.dir/compiler_depend.internal` | 0 | 955 |
+| `build-input/CMakeFiles/isaec_window.dir/compiler_depend.make` | 0 | 1912 |
+| `build-input/CMakeFiles/isaec_window.dir/compiler_depend.ts` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_window.dir/depend.make` | 0 | 2 |
+| `build-input/CMakeFiles/isaec_window.dir/flags.make` | 0 | 10 |
+| `build-input/CMakeFiles/isaec_window.dir/link.d` | 0 | 124 |
+| `build-input/CMakeFiles/isaec_window.dir/link.txt` | 0 | 1 |
+| `build-input/CMakeFiles/isaec_window.dir/progress.make` | 0 | 5 |
+| `build-input/CMakeFiles/isaec_window.dir/src/platform/sdl_input.cpp.o.d` | 0 | 236 |
+| `build-input/CMakeFiles/isaec_window.dir/src/platform/sdl_main.cpp.o.d` | 0 | 185 |
+| `build-input/CMakeFiles/isaec_window.dir/src/platform/sdl_renderer.cpp.o.d` | 0 | 281 |
+| `build-input/CMakeFiles/progress.marks` | 0 | 1 |
+| `build-input/CTestTestfile.cmake` | 0 | 8 |
+| `build-input/Makefile` | 0 | 905 |
+| `build-input/Testing/Temporary/CTestCostData.txt` | 0 | 2 |
+| `build-input/Testing/Temporary/LastTest.log` | 0 | 120 |
+| `build-input/cmake_install.cmake` | 0 | 88 |
+| `build-input/isaec_headless` | 0 | 0 |
+| `build-input/isaec_window` | 0 | 0 |
+| `build-input/tests/CMakeFiles/CMakeDirectoryInformation.cmake` | 0 | 16 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/DependInfo.cmake` | 0 | 34 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/build.make` | 0 | 279 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/cmake_clean.cmake` | 0 | 32 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/compiler_depend.internal` | 0 | 2211 |
+| `build-input/tests/CMakeFiles/isaec_tests.dir/compiler_depend.make` | 0 | 2959 |
+
+
+### Merged: [#184](https://github.com/caos-obliquo/tboi-recomp/pull/184) — Score the ARCH000 index checksum, and correct the name-resolution numbers [#110]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-13  **Files:** 8 changed, +568/-22.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes nothing; advances [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110).
+
+## What this measures
+
+`tools/verify-archives.py` decodes every entry of all 22 installed archives with the existing Python reader and asks which candidate fold of the decoded bytes reproduces the index's 32-bit `crc` column. Eight candidates: CRC-32, FNV-1a 32, djb2-add, djb2-xor, Adler-32, and CRC-32 with the per-entry seed XORed into the result, used as the initial value, or XORed into the first four plaintext bytes.
+
+| mode | entries | folded | best fold hits |
+|---|---|---|---|
+| `0x00` | 2,701 | 2,701 | 0 |
+| `0x01` | 48 | 46 | 0 |
+| `0x02` | 24,612 | 6,484 | 0 |
+
+**The positive control fails.** Mode `0x00`'s codec is verified independently (all 2,701 entries are well-formed PNG/OGG/WAV), so a real fold must score near 100% there. It scores zero. The tool prints that verdict itself, and `docs/arch000-format.md` §7.1 now says no checksum may be called verified.
+
+## What is established and what is not
+
+Established: the column is content-derived, not random or name-based (29 duplicate-value groups in `graphics.a`, 64 entries, all decode byte-identically; 282 same-size groups with differing content all differ), and it is not any standard CRC/FNV/djb2/Adler variant with obvious seed handling.
+
+Not established: what it folds. The live hypothesis, marked as a hypothesis, is the pre-pack source asset — the pipeline wrote these arrays and nothing reads them at runtime. Next probe is the code reading the zlib CRC-32 table at file offsets `0x73ef80`/`0x76e430`.
+
+## Incidental corrections
+
+- Name resolution re-measured: 22,323 / 27,361 = **81.59%** (was 81.46%), because the install and its `filelist.txt` updated (18,789 → 18,926 paths). The old figure is recorded as superseded, not retracted.
+- README progress row said 2,647 mode 0x02 entries fail; that is the `repentance.a` share. Across all archives it is 18,128 of 24,612. Corrected without claiming the cause was measured outside `repentance.a`.
+- Plan phase 5 (`tools/compare-decode.py`) is deliberately not written: no second manifest or decoder exists publicly. Recorded in HANDOFF §53.
+
+## Verification
+
+- `./isaec_tests`, three configs: **239 / 231 (`ISAEC_WITH_AUDIO=OFF`) / 239 (ASan+UBSan) cases, 0 failed**.
+- `python3 tools/verify-archives.py --manifest …` exits 0, 27,361 entries; `python3 tools/release.py check` ok; `git diff --check` clean.
+- No changes under `src/`, `include/`, `bindings/`.
+
+</details>
+
+#### Closes
+
+- [` `] [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) Implement MiniZ stage for mode 0x02 and correct PRNG transcription (open)
+
+#### Commits
+
+- `3d8c1315` docs(references): record chenxukk/tboi-arm64 as consult-only before r…
+  …eading it [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110)
+  The licence gate goes in first so no source can be transcribed by accident.
+  Their ARCH000 notes partly derive from our own docs, so the entry marks them
+  corroboration-not-evidence and lists what does and does not transfer.
+- `f130369c` docs(references): correct the chenxukk archive status and record the …
+  …successor audit [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110)
+  The previous commit called the repository "archived on 2026-12-03". GitHub
+  reports `archived: false`; the stop date comes from the project's own
+  ARCHIVE.md. An archived repository is frozen, this one is not, so the entry
+  now says "no longer maintained since" and keeps the distinction on the record.
+  Also records what the successor project was actually read for: it carries no
+  ARCH000 reader or writer, so it cannot serve as a second implementation and
+  the checksum fold must be identified from our own binary.
+- `15226f48` feat(tools): score the ARCH000 index checksum against our decoder [#110]
+  The index carries a 32-bit value per entry that this project has called a
+  checksum without ever demonstrating it. `verify-archives.py` decodes every
+  entry with `tools/isaac-archive.py` and asks which candidate fold of the
+  decoded bytes reproduces that column.
+  The four outcomes stay separate, because they mean different things: verified
+  (a fold matched), crc-mismatch (decoded, no match), size-mismatch (decoded to
+  the wrong length, so its bytes are not the asset and are never folded) and
+  decode-failed (did not decode at all). Merging them would hide which failure
+  the project actually has.
+  Mode 0x00 is the positive control. Its codec is verified independently, so a
+  real fold must score near 100% there; the tool prints the verdict itself
+  instead of leaving the reader to infer it, and exits 2 only on a container
+  invariant failure. `--manifest` emits one JSON object per entry for offline
+  diffs, and the tool skips cleanly when no archives are installed, because CI
+  has no game.
+  Measured on the current install: 0 of 9,231 folded entries for every candidate
+  in every mode, and 0 of 2,701 on mode 0x00, so the fold is unidentified and the
+  `verified` column is not a correctness score. The tool does not establish what
+  the build pipeline hashed; `docs/arch000-format.md` section 7.1 records that
+  boundary and the next probe.
+- `e9894c28` docs(findings): the index fold is unidentified; re-measure name resol…
+  …ution [#110]
+  `verify-archives.py` scores zero for all eight candidate folds across 9,231
+  decoded entries, including mode 0x00, whose codec is independently verified.
+  The positive control failing is the result: the column is content-derived (29
+  duplicate-value groups in `graphics.a` all decode byte-identically, and 282
+  same-size groups with differing content all differ) but it is not CRC-32,
+  FNV-1a, djb2, Adler-32, or CRC-32 with the per-entry seed mixed in. The live
+  hypothesis, recorded as a hypothesis, is that the build pipeline folded the
+  pre-pack source asset, which a PNG re-encode would make unrecoverable from the
+  shipped bytes. Section 7 previously implied the column was understood; it now
+  carries the measured table and says no checksum may be called verified.
+  Name resolution is re-measured against the current install: 22,323 of 27,361
+  entries, 81.59%. The old 22,186 of 27,236 = 81.46% was true of a previous
+  manifest (18,789 paths, 1,035,552 bytes now 18,926) and 125 more entries, so it
+  is superseded rather than wrong, and the note says which. Every per-archive row
+  is from the same run.
+  The README progress row said 2,647 entries fail. That is the `repentance.a`
+  share; across all 22 archives 18,128 of the 24,612 mode 0x02 entries fail, and
+  the row now says so without claiming the cause was measured outside
+  `repentance.a`. The roadmap's "no Android-native port" line now names both
+  neighbours, because chenxukk is Android on 1.7.9b and erofey88 is 1.9.7.20 on
+  aarch64 Linux — neither closes the target.
+  HANDOFF section 53 records the table, the negative result, the two dead ends
+  (plan phase 5 needs a second manifest that does not exist publicly, and the
+  first container invariant wrongly assumed `size` was a payload length) and the
+  next probe: the code that reads the zlib CRC-32 table at file offsets
+  `0x73ef80` and `0x76e430`.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `README.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 92 | 6 |
+| `docs/arch000-format.md` | 50 | 8 |
+| `docs/reimplementation-references.md` | 40 | 0 |
+| `docs/roadmap.md` | 5 | 1 |
+| `tools/README.md` | 13 | 1 |
+| `tools/isaac-archive.py` | 5 | 5 |
+| `tools/verify-archives.py` | 362 | 0 |
+
+#### Documentation
+
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/arch000-format.md`
+- `docs/reimplementation-references.md`
+- `docs/roadmap.md`
+- `tools/README.md`
+
+
+### Merged: [#186](https://github.com/caos-obliquo/tboi-recomp/pull/186) — Point the crc-table probe at its issue [#185]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-13  **Files:** 1 changed, +7/-5.
+
+<details>
+<summary>Pull request body</summary>
+
+One line in HANDOFF §53 now names [#185](https://github.com/caos-obliquo/tboi-recomp/issues/185), so the dead-end record and the tracker point at each other. Docs only; no code.
+
+</details>
+
+#### Closes
+
+- [` `] [#185](https://github.com/caos-obliquo/tboi-recomp/issues/185) Find the code that reads the zlib CRC-32 table, to name or exclude the index fold (open)
+
+#### Commits
+
+- `f3b4f0fd` docs(handoff): point the crc-table probe at its issue [#185]
+  Section 53 named the next probe in prose but not in the tracker, so the two
+  directions of the cross-reference were missing: carrying the issue number here
+  means the next session lands on the acceptance criteria instead of re-deriving
+  the plan from a paragraph.
+  Refs #185, #110.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `docs/HANDOFF.md` | 7 | 5 |
+
+#### Documentation
+
+- `docs/HANDOFF.md`
+
+
+### Merged: [#188](https://github.com/caos-obliquo/tboi-recomp/pull/188) — Fix the release workflow: issue references from links, not raw #N [#187]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-13  **Files:** 3 changed, +188/-5.
+
+<details>
+<summary>Pull request body</summary>
+
+Fixes [#187](https://github.com/caos-obliquo/tboi-recomp/issues/187).
+
+## The bug
+
+`tools/release.py` collected linked issues with `re.findall(r"#(\d+)", pr_body)`. Dependabot PR #125 embeds the upstream release notes for `actions/setup-java`, which cite `https://redirect.github.com/actions/setup-java/issues/597`. That `#597` was looked up in **this** repository, `gh issue view` exited 1, and `check=True` aborted `cmd_record_missing` before it could push `release/changelog`. Every `Release version` run since #125 failed, so the changelog stayed at 0.1.18 while seven merges went unrecorded.
+
+Nothing in CI exercised it: the workflow only runs on `pull_request: closed`, and the caller's `if not info: continue` guard was unreachable because `gh_issue` raised first.
+
+## The fix
+
+- `linked_issue_numbers()` reads **links** before text: a markdown link or HTML anchor contributes a number only when its URL path names this repository, and its text is replaced so an external `#597` cannot be re-read as bare prose. Bare `#N` in prose still counts.
+- `gh_issue` warns and returns nothing instead of raising, so one dead reference cannot take the whole catch-up down.
+- `release.py selftest` holds the real dependabot snippet and six other cases, including the raw-URL-with-comment-fragment shape. The existing required job `release-notes-are-writable` runs it (a step in an existing job, not a new context).
+
+## Evidence
+
+- Control that the case can fail: the old expression returns `[597]` on that body, the new function returns `[]`.
+- Integration: a scratch clone of `main` with the patched script runs `record-missing --summary` and records the seven missing merges (#125, #177, #179, #181, #182, #184, #186), bumps `0.1.18 -> 0.1.19`, and `release.py check` prints `changelog ok for 0.1.19`.
+- No C++ touched; suite unchanged. `git diff --check` clean.
+
+After merge, the workflow itself will push `release/changelog` and open the catch-up PR. That PR is token-authored and arrives without check runs, so it needs an admin merge or `gh pr close/reopen` with a personal credential — the workflow body already says which.
+
+</details>
+
+#### Closes
+
+- [` `] [#125](https://github.com/caos-obliquo/tboi-recomp/pull/125) chore(deps): bump actions/setup-java from 4 to 6 (merged)
+- [` `] [#177](https://github.com/caos-obliquo/tboi-recomp/pull/177) fix(bindings): give each raising closure its own class and member name (merged)
+- [` `] [#179](https://github.com/caos-obliquo/tboi-recomp/pull/179) docs(arch000): record the mode 0x02 stored arm as the unresolved arm (merged)
+- [` `] [#181](https://github.com/caos-obliquo/tboi-recomp/pull/181) fix(bindings): route every metamethod through the binding core (merged)
+- [` `] [#182](https://github.com/caos-obliquo/tboi-recomp/pull/182) chore(repo): untrack the committed build trees and guard the index (merged)
+- [` `] [#184](https://github.com/caos-obliquo/tboi-recomp/pull/184) Score the ARCH000 index checksum, and correct the name-resolution numbers [#110] (merged)
+- [` `] [#186](https://github.com/caos-obliquo/tboi-recomp/pull/186) Point the crc-table probe at its issue [#185] (merged)
+- [`x`] [#187](https://github.com/caos-obliquo/tboi-recomp/issues/187) Release version workflow dies on an external issue reference in a dependabot PR body (closed)
+
+#### Commits
+
+- `f164cb12` fix(release): take issue references from links, not raw #N text [#187]
+  `compose_pr_block` read issue numbers with `re.findall(r"#(\d+)", body)`. A
+  dependabot body embeds upstream release notes, and PR #125 cited
+  `https://redirect.github.com/actions/setup-java/issues/597`, so the record step
+  ran `gh issue view 597` against this repository. `check=True` turned the exit 1
+  into a traceback, `cmd_record_missing` died before pushing `release/changelog`,
+  and every `Release version` run since then failed — seven merges unrecorded and
+  the changelog frozen at 0.1.18.
+  The parser now resolves links first: a markdown link or HTML anchor contributes
+  a number only when its URL names this repository, and its text is dropped so an
+  external `#597` cannot be re-read as prose. Bare `#N` still counts, because that
+  is how our own bodies cite issues. `gh_issue` also warns and returns nothing
+  instead of raising, so a single dead reference cannot kill the catch-up again.
+  `release.py selftest` encodes the exact dependabot snippet plus both directions
+  of the confusion, and `release-notes-are-writable` now runs it. The control is
+  in the commit: the old expression yields [597] for that body, the new one [].
+  Measured in a scratch clone of main: record-missing now records #125, #177,
+  #179, #181, #182, #184 and #186, bumps 0.1.18 -> 0.1.19, and `check` passes.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 5 | 0 |
+| `docs/HANDOFF.md` | 46 | 0 |
+| `tools/release.py` | 137 | 5 |
+
+#### Documentation
+
+- `docs/HANDOFF.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
