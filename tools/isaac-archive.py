@@ -17,9 +17,9 @@ chunk headers and no entry-level header: ``0x400`` chunks are verbatim, the rest
 inflate, and output stops at the recorded size.
 
 Entry names are recovered by hashing the full lowercased resource path with
-djb2-add (seed 5381, multiplier 33). The hash was confirmed by 22186 matches
+djb2-add (seed 5381, multiplier 33). The hash was confirmed by 22323 matches
 against the ResourceExtractor filelist that ships with the game, which resolves
-81.46% of every entry across all 22 archives. The list is found automatically
+81.59% of every entry across all 22 archives. The list is found automatically
 next to the archives; --names overrides it. Unresolved entries stay addressable
 by index and their raw hash is still printed.
 
@@ -382,7 +382,7 @@ def is_stored(blob: bytes, entry: tuple[int, int, int, int, int]) -> bool:
     """True when this entry's payload sits behind the header in the clear.
 
     ``declared_total == size + 5`` is a perfect discriminator on the installed
-    archives: it selects 378/4180 entries of repentance.a, 587/10228 of
+    archives: it selects 378/4180 entries of repentance.a, 598/10353 of
     afterbirthp.a and 0/2647 of afterbirth.a, which are exactly the counts of
     entries holding a PNG magic number. Those payloads need no cipher at all.
     """
@@ -444,8 +444,8 @@ def resource_name_hash(path: str) -> int:
     """Hash a resource path the way the archives do.
 
     djb2-add seeded with 5381 and multiplier 33, over the whole path including
-    the extension, lowercased. Confirmed against 22186 shipped entries; the
-    ResourceExtractor filelist hashes to 18789 distinct values with no
+    the extension, lowercased. Confirmed against 22323 shipped entries; the
+    ResourceExtractor filelist hashes to 18926 distinct values with no
     collisions, so a match is unambiguous.
     """
     h = 5381

@@ -147,21 +147,25 @@ u32 h = 5381;
 for (byte in lowercased_path) h = h * 33 + byte;
 ```
 
-Over the full path with extension, forward slashes, lowercased. Confirmed by 22,186
-matches across 21 archives.
+Over the full path with extension, forward slashes, lowercased. Confirmed by 22,323
+matches across 21 archives (the 22nd, `repentance.a`, resolves none).
 
 The corpus is **`tools/ResourceExtractor/filelist.txt`** in the game install
-(1,028,325 bytes, 18,789 paths; also copied under `macOS/` and `Linux/`). All 18,789
-hash to distinct values — zero collisions. Auto-discovery walks up three parents
+(1,035,552 bytes, 18,926 paths on the current install; byte-identical copies under
+`macOS/` and `Linux/`). All 18,926 hash to distinct values — zero collisions.
+The manifest grew when the game updated: the previous revision of this section
+recorded 1,028,325 bytes and 18,789 paths, which was true of the older install.
+
+Auto-discovery walks up three parents
 from `resources/packed/X.a` to find it; `ISAEC_FILELIST` overrides; `--names` forces it.
 
-Per-archive coverage — **22,186 / 27,236 = 81.46%**:
+Per-archive coverage — **22,323 / 27,361 = 81.59%**:
 
 ```
 afterbirth.a        2396/2647  90.52%     repentance_de.a     888/888   100.00%
 afterbirth_jp.a      393/404   97.28%     repentance_es.a     834/834   100.00%
 afterbirth_kr.a      458/657   69.71%     repentance_fr.a     914/914   100.00%
-afterbirthp.a      10185/10228 99.58%     repentance_jp.a     845/845   100.00%
+afterbirthp.a      10322/10353 99.70%     repentance_jp.a     845/845   100.00%
 afterbirthp_jp.a     166/176   94.32%     repentance_kr.a     896/896   100.00%
 afterbirthp_kr.a       0/2      0.00%     repentance_ru.a     875/875   100.00%
 animations.a           1/1     100.00%     repentance_zh.a     941/941   100.00%
@@ -2048,3 +2052,85 @@ protected branch with 100+ merged PRs is not worth it for ignorable weight. A
 clone still pays for them, and `git log -- build-noaudio` still shows the old
 trees. Use explicit paths when staging from now on — `git add -A` is how
 `build-noaudio/` got in.
+
+## 53. The archive index checksum is content-derived but unidentified (#110)
+
+`tools/verify-archives.py` decodes every entry of every installed archive with
+`tools/isaac-archive.py` and asks which candidate fold of the decoded bytes
+reproduces the index's 32-bit `crc` column. Eight candidates: zlib CRC-32,
+FNV-1a 32, djb2-add, djb2-xor, Adler-32, and CRC-32 with the per-entry seed
+XORed into the result, used as the initial value, or XORed into the first four
+plaintext bytes.
+
+    python3 tools/verify-archives.py --manifest /tmp/opencode/110-checksum/manifest.jsonl
+
+exit 0, 27,361 entries over 22 archives, 9,233 decoded, 9,231 folded, 2 size
+mismatches, 18,128 decode failures, **0 verified for every candidate in every
+mode**.
+
+| mode | entries | decoded | size-mismatch | decode-failed | best fold hits |
+|---|---|---|---|---|---|
+| `0x00` | 2,701 | 2,701 | 0 | 0 | 0 |
+| `0x01` | 48 | 48 | 2 | 0 | 0 |
+| `0x02` | 24,612 | 6,484 | 0 | 18,128 | 0 |
+
+**Mode `0x00` is the positive control and it fails.** That codec is verified
+independently (all 2,701 decoded entries are well-formed PNG/OGG/WAV), so a real
+fold must score near 100% there. It scores 0. The tool prints the failure verdict
+itself, and `verified` is therefore not a correctness score anywhere in its
+output.
+
+The column is nevertheless **content-derived, not random or name-based**. In
+`graphics.a`, 29 distinct values are each shared by two or more entries (64
+entries total); all 29 groups decode to byte-identical content. Conversely, 282
+groups that share a size but differ in content all carry differing values.
+`checksum ^ crc32(decoded)` takes 2,265 distinct values over 2,300 entries, so
+it is not a masked CRC either.
+
+Where the value comes from is constrained but not settled. Section 7 of
+`docs/arch000-format.md` records 17 `.data` arrays byte-identical to the column,
+written by the build pipeline and never read at runtime. The live hypothesis is
+that it folds the **pre-pack source asset**; a PNG re-encode during packaging
+would invalidate such a value, which would explain every zero above. What the
+pipeline hashed is **not established**, and no candidate should be named until
+it reproduces the control.
+
+Next probe, and it is a binary probe: `isaac-ng.exe` (SHA-256 `c8337b9…`) holds
+the standard zlib CRC-32 table at file offsets `0x73ef80` and `0x76e430`. Find
+the code that reads either table and check whether it is the index writer or
+only MiniZ's own stream integrity check. That is the only path that can name
+the fold from evidence; no third-party project supplies one.
+
+### Name resolution, re-measured on the current install
+
+`22,323 / 27,361 = 81.59%`, up from the documented `22,186 / 27,236 = 81.46%`.
+The cause is install drift, not a new algorithm: `filelist.txt` grew from 18,789
+to 18,926 paths (1,035,552 bytes, three byte-identical copies) and
+`afterbirthp.a` grew from 10,228 to 10,353 entries. The old figure was correct
+for the previous manifest and is superseded, not retracted. Per-archive numbers
+are in section 4; `docs/arch000-format.md` section 11 is authoritative.
+
+The external claims are **not** comparable and were not adopted: chenxukk's
+91.8% is measured against an 18,328-path manifest on game 1.7.9b, and its
+"0x400 chunk is encrypted" wording is the same unresolved arm section 50
+describes, on a different version.
+
+### Two dead ends closed here
+
+- **`tools/compare-decode.py` (plan phase 5) is not written.** It needed a second
+  manifest or a second decoder to diff against, and neither exists:
+  `chenxukk-web/tboi-arm64` has no release artifact with a manifest, and
+  `erofey88/isaac-repentance-plus-native-aarch64` contains no ARCH000 reader or
+  writer at all (asset indexing is delegated to a vendored lifter, and its
+  `afterbirthp.a` repack step is not in the tree). Recorded so nobody looks again.
+- **A container invariant that was wrong.** The first version of the verifier
+  asserted `offset + size <= index_offset` and failed 14 of 22 archives at their
+  last entries. The `size` column is the **decoded** length in modes `0x01` and
+  `0x02`, so it often exceeds the stored bytes; only the offset column bounds
+  payloads. The check now asserts ascending offsets and `offset < index_offset`,
+  and takes spans from the neighbour, as section 4 already says.
+
+**Not established:** what the checksum folds; whether it protects anything (the
+loader never reads it); whether the two mode `0x01` size mismatches are the known
+short decodes of #52 or a second defect (both are 1-byte-short entries in
+`animations.a` and `rooms.a`).
