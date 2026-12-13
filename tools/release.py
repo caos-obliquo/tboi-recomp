@@ -17,6 +17,8 @@ drift.
     release.py record-missing     bump patch once and record every merged pull
                               request that has no section yet, in one
                               accumulating section (the catch-up PR path)
+    release.py selftest           check the issue-reference parser against the
+                              bodies it has already misread once
 
 `body` prefers the curated CHANGELOG section, because that is where the Why and
 Effect lines live, and falls back to the commit log only when there is no
@@ -38,6 +40,22 @@ ROOT = Path(__file__).resolve().parents[1]
 CMAKE_LISTS = ROOT / "CMakeLists.txt"
 CHANGELOG = ROOT / "CHANGELOG.md"
 REPO_URL = "https://github.com/caos-obliquo/tboi-recomp"
+REPO_SLUG = "/".join(REPO_URL.rsplit("/", 2)[-2:])
+
+# Issue references are taken from links, not from bare `#N` text everywhere.
+# A dependabot body embeds upstream release notes, which contain anchors such as
+# `<a href="https://redirect.github.com/actions/setup-java/issues/597">#597</a>`.
+# Reading that as *our* issue 597 killed the record step for every merge after
+# PR #125 (issue #187).
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
+HTML_ANCHOR = re.compile(
+    r'<a\s[^>]*?href="([^"]+)"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL
+)
+BARE_ISSUE = re.compile(r"#(\d+)\b")
+RAW_URL = re.compile(r"https?://[^\s)>\]]+")
+OWN_ISSUE_URL = re.compile(
+    r"/" + re.escape(REPO_SLUG) + r"/(?:issues|pull|discussions)/(\d+)"
+)
 
 PROJECT_LINE = re.compile(
     r"^\s*project\(\s*\S+\s+VERSION\s+(?P<version>\d+\.\d+\.\d+)\s",
@@ -190,11 +208,59 @@ def gh_pr(number: str) -> dict:
 
 
 def gh_issue(number: int) -> dict:
-    out = subprocess.run(
-        ["gh", "issue", "view", str(number), "--json", "title,state,url"],
-        capture_output=True, text=True, check=True,
-    )
+    """Issue metadata, or nothing if the reference does not resolve here.
+
+    A body can cite an issue that no longer exists. That is a gap in the record,
+    not a reason to abandon the whole catch-up: the caller skips the row and the
+    warning says which number was lost.
+    """
+    try:
+        out = subprocess.run(
+            ["gh", "issue", "view", str(number), "--json", "title,state,url"],
+            capture_output=True, text=True, check=True,
+        )
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or "").strip().splitlines()
+        print(
+            f"::warning::issue #{number} could not be read"
+            + (f": {detail[-1]}" if detail else ""),
+            file=sys.stderr,
+        )
+        return {}
     return json.loads(out.stdout)
+
+
+def _refs_in_url(url: str) -> set[int]:
+    """Numbers cited by a URL, but only when the URL names this repository."""
+    match = OWN_ISSUE_URL.search(url)
+    return {int(match.group(1))} if match else set()
+
+
+def linked_issue_numbers(body: str) -> list[int]:
+    """Issue numbers a pull request body actually references.
+
+    Links are resolved before the text is scanned: a link or anchor to another
+    repository contributes nothing, and its visible text is dropped so an
+    upstream `#597` cannot be mistaken for ours. Bare `#N` in prose still counts,
+    which is how most of our own references are written.
+    """
+    found: set[int] = set()
+
+    def anchor(match: re.Match) -> str:
+        found.update(_refs_in_url(match.group(1)))
+        return " "
+
+    def link(match: re.Match) -> str:
+        found.update(_refs_in_url(match.group(2)))
+        return " "
+
+    text = HTML_ANCHOR.sub(anchor, body)
+    text = MARKDOWN_LINK.sub(link, text)
+    for url in RAW_URL.findall(text):
+        found.update(_refs_in_url(url))
+    text = RAW_URL.sub(" ", text)
+    found.update(int(number) for number in BARE_ISSUE.findall(text))
+    return sorted(found)
 
 
 def short(oid: str) -> str:
@@ -238,7 +304,7 @@ def compose_pr_block(pr: dict, date: str) -> str:
             "",
         ]
 
-    linked = sorted({int(n) for n in re.findall(r"#(\d+)", body or "")})
+    linked = linked_issue_numbers(body)
     if linked:
         lines.append("#### Closes")
         lines.append("")
@@ -499,11 +565,75 @@ def cmd_bump(part: str) -> int:
     return 0
 
 
+SELFTEST_CASES = [
+    (
+        "dependabot upstream release notes",
+        """Bumps [actions/setup-java](https://github.com/actions/setup-java) from 4 to 6.
+<details>
+<summary>Release notes</summary>
+<ul>
+<li>feat: expose cache-primary-key output (<a href="https://redirect.github.com/actions/setup-java/issues/597">#597</a>) by <a href="https://github.com/foo">@foo</a></li>
+</ul>
+</details>""",
+        [],
+    ),
+    (
+        "our issue link in a details block",
+        "Advances [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110).",
+        [110],
+    ),
+    (
+        "external markdown link must not leak its number",
+        "[#597](https://github.com/actions/setup-java/issues/597) is upstream; this "
+        "one is #12.",
+        [12],
+    ),
+    (
+        "bare reference keeps working",
+        "Refs #185, #110.",
+        [110, 185],
+    ),
+    (
+        "raw issue URL with a comment fragment",
+        "See https://github.com/caos-obliquo/tboi-recomp/issues/185#issuecomment-1",
+        [185],
+    ),
+    (
+        "html anchor into this repository",
+        '<a href="https://github.com/caos-obliquo/tboi-recomp/pull/184">#184</a>',
+        [184],
+    ),
+    (
+        "external URL without an anchor",
+        "Upstream: https://github.com/actions/setup-java/issues/597",
+        [],
+    ),
+]
+
+
+def cmd_selftest() -> int:
+    """Check the issue-reference parser against bodies it has misread before."""
+    failures = 0
+    for name, body, expected in SELFTEST_CASES:
+        actual = linked_issue_numbers(body)
+        if actual != expected:
+            failures += 1
+            print(f"FAIL {name}: expected {expected}, got {actual}")
+        else:
+            print(f"ok   {name}")
+    if failures:
+        print(f"{failures} selftest case(s) failed", file=sys.stderr)
+        return 1
+    print(f"{len(SELFTEST_CASES)} selftest cases passed")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("version")
     sub.add_parser("documented")
+    sub.add_parser("selftest")
     body = sub.add_parser("body")
     body.add_argument("version")
     check = sub.add_parser("check")
@@ -545,6 +675,8 @@ def main(argv: list[str]) -> int:
             return 1
         print(latest)
         return 0
+    if args.command == "selftest":
+        return cmd_selftest()
     if args.command == "bump":
         return cmd_bump(args.part)
     if args.command == "bump-notes":

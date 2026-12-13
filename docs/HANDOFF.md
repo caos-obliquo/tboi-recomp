@@ -2136,3 +2136,49 @@ describes, on a different version.
 loader never reads it); whether the two mode `0x01` size mismatches are the known
 short decodes of #52 or a second defect (both are 1-byte-short entries in
 `animations.a` and `rooms.a`).
+
+## 54. The release workflow was dead for 35 merges (#187)
+
+Every `Release version` run since PR #125 failed, on every branch, at the same
+line: `gh issue view 597` exited 1, `check=True` turned that into a traceback,
+and `cmd_record_missing` died before it could push `release/changelog`. The
+changelog therefore stopped at 0.1.18 while seven merges piled up unrecorded,
+and #184/#186 merged into a repository whose release record was already frozen.
+
+The number came from a **dependabot body**, not from ours. `compose_pr_block`
+took issue references with `re.findall(r"#(\d+)", body)`; PR #125 (setup-java
+4→6) embeds upstream release notes containing
+
+```html
+<a href="https://redirect.github.com/actions/setup-java/issues/597">#597</a>
+```
+
+so an issue in someone else's repository was looked up in ours. The same shape
+will appear in every future dependabot PR whose notes cite upstream issues.
+
+Why nothing caught it: the workflow only runs on `pull_request: closed`, so no
+CI job exercises it, and the caller's `if not info: continue` guard could never
+run because `gh_issue` raised before returning. `gh_issue` was also the only
+fetch in the file using `check=True`.
+
+Fixed in #187:
+
+- `linked_issue_numbers()` resolves **links before text**. A markdown link or
+  HTML anchor contributes a number only when its URL path names this repository;
+  the link's visible text is replaced so an external `#597` cannot be re-read as
+  bare prose. Bare `#N` still counts, which is how our own bodies are written.
+- `gh_issue` now warns (`::warning::issue #N could not be read`) and returns
+  nothing, so one dead reference cannot kill the whole catch-up again.
+- `release.py selftest` carries the exact dependabot snippet as a regression
+  case, and the existing `release-notes-are-writable` job runs it.
+
+Measured before merging: the old expression returns `[597]` for that body and
+the new one returns `[]`; in a scratch clone of `main`, `record-missing
+--summary` recorded the seven missing merges (#125, #177, #179, #181, #182,
+#184, #186), bumped `0.1.18 -> 0.1.19`, and `release.py check` printed
+`changelog ok for 0.1.19`.
+
+The catch-up PR this produces is authored by `GITHUB_TOKEN`, so it arrives with
+no check runs and must be admin-merged or reopened with a personal credential —
+that is documented by the workflow itself and is not a reason to weaken a
+required context.
