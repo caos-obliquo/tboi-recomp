@@ -20,6 +20,7 @@ a binary **you** already own, from a path **you** pass in.
 | `probe_property_names.py` | Recovers the name and upvalue of every Lua closure registration, by scanning forward from each `lua_pushcclosure` call site. | yes |
 | `probe_body_signatures.py` | Counts the Lua entry points and patched-Lua pseudo-indices each closure body touches. | yes |
 | `probe_mode2_chunks.py` | Walks `ARCH000` mode 0x02 chunk headers on a packed archive, inflates DEFLATE chunks, copies `0x400` chunks verbatim, and prints the decoded / PNG-valid / unresolved split. | yes |
+| `verify-archives.py` | Scores the index's 32-bit `crc` column against eight candidate folds of the decoded bytes, per entry and per mode, keeping verified / crc-mismatch / size-mismatch / decode-failed separate. Mode 0x00 is the positive control and the tool prints the failure verdict itself. `--manifest` writes one JSON object per entry. Does **not** establish what the build pipeline hashed, and does not test whether the value protects anything. Skips cleanly when no archives are installed. | no (needs `packed/*.a` at runtime) |
 | `probe_anm2_fps.py` | Proves whether the shipped ANM2 parser reads `Info@Fps` and which arithmetic advances the frame cursor. Byte-pattern based, with string and xref controls. | yes |
 | `probe_class_attribution.py` | Attributes every closure registration to the game class that owns it, classifies it (method / property / metamethod) and writes `bindings/code-derived-surface.json`. | yes |
 | `negctl-baseline.py` | Negative control for the test suite. Proves a green baseline can go red. | no |
@@ -505,9 +506,20 @@ actually executed and measured.
   case/separator variants × 1,127 filenames harvested from shipped Lua → 0
   hits. Entry arrays are unsorted with uniform bit distribution, so they are not
   a sorted lookup table. This is the *archive-name* problem and is already
-  solved at 81.46% by djb2-5381; do not confuse it with method names.
+  solved at 81.59% by djb2-5381; do not confuse it with method names.
 - **CRC32 over payload** for `animations.a` (count 1): no contiguous byte range
   of the file produces the recorded value.
+- **The index `crc` fold itself.** Eight candidates (CRC-32, FNV-1a 32,
+  djb2-add, djb2-xor, Adler-32, and CRC-32 seeded by XOR-into-result,
+  init-value, or XOR-into-first-word) score 0 of 9,231 scored entries across all
+  22 archives, and 0 of 2,701 on mode `0x00` alone, whose codec is independently
+  verified — so the positive control fails and no candidate is the fold. (Two
+  mode `0x01` entries decode short and are never folded: their bytes are not the
+  asset.) 29 duplicate-value groups in that archive all decode byte-identically,
+  so the column is content-derived rather than random. The value is written by
+  the build pipeline and never read at runtime, so the live hypothesis is that
+  it folds the pre-pack source asset; the shipped bytes cannot confirm or refute
+  that. Re-run `verify-archives.py` rather than repeating the sweep.
 - **Assuming `.rdata` and `.data` overlap in VA.** They do not — the ranges are
   disjoint in this binary. The hazard is that their bases differ, which
   `tools/pe_vaddr.py` now makes impossible to hit silently.
