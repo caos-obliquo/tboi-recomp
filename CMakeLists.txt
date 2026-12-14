@@ -158,6 +158,7 @@ add_library(isaec_core
   src/engine/sandbox.cpp
   src/engine/room_move.cpp
   src/engine/animation.cpp
+  src/engine/asset_provider.cpp
   src/engine/framebuffer.cpp
   src/engine/audio_mixer.cpp
   src/data/source.cpp
@@ -167,6 +168,7 @@ add_library(isaec_core
   src/data/archive.cpp
   src/data/anm2.cpp
   src/data/rooms.cpp
+  src/data/wav.cpp
 )
 
 target_include_directories(isaec_core PUBLIC

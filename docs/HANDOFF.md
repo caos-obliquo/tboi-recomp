@@ -54,7 +54,7 @@ it needs enough native and engine work to own a room, a player, and entities.
 
 ```sh
 cmake -S . -B build -j$(nproc) && cmake --build build -j$(nproc)
-./build/tests/isaec_tests                                       # 250 cases, 0 failed
+./build/tests/isaec_tests                                       # 278 cases, 0 failed
 ./build/isaec_headless <install>/resources/packed/graphics.a 0 120 640 480
 ```
 
@@ -2207,9 +2207,10 @@ tracking epic is [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
 | M4 | optional full content/Lua/mod parity — only if M1-M3 are stable |
 
 M1 bypasses the game's Lua/menu bootstrap and launches directly into one room.
-The missing work is the update loop that owns a room, player, and entities:
-`#183` collision/camera, `#193` runtime asset provider, `#194` room composition,
-`#195` deterministic smoke harness. Android is not the debugging loop.
+The remaining work is the update loop that owns a room, player, and entities:
+`#183` collision/camera and `#193` runtime asset provider are done, `#194` room
+composition and `#195` deterministic smoke harness are next. Android is not the
+debugging loop.
 
 The decision gate after M1 is whether the room is stable and actually playable,
 not how many functions are implemented. If it is not, the honest close is a
@@ -2233,7 +2234,8 @@ the room rectangle, and centres any axis whose room dimension is smaller than
 the viewport (the result can be negative, which is intentional).
 
 The runner route is `isaec_window walk <rooms.a> <entry> <room-index> [frames]
-[width] [height]`. It reads one real stage list, builds the geometry from the
+[width] [height]` (its argument list changed with #193: the install root replaces
+the archive path — see §57). It reads one real stage list, builds the geometry from the
 room's real width/height/door cells, draws 64 px white-box tiles, and moves a
 32 px square at 240 px/s on a fixed 60 Hz step with arrows/WASD or pad 0. Tiles,
 props, entity art and the shipping collision shape are **not** decoded; the cell
@@ -2256,6 +2258,95 @@ spend time chasing it.
 
 **Not established:** tile/entity art, room transitions, door destinations, the
 shipping collision shape or pixel parity, and any camera behaviour beyond the
-rectangle clamp. The next M1 step is the runtime asset provider (#193).
+rectangle clamp. The next M1 step was the runtime asset provider, which landed
+in §57.
+
+---
+
+## 57. Real assets from the user's install (#193)
+
+`include/isaec/engine/asset_provider.hpp` + `src/engine/asset_provider.cpp` hold
+`isaec::engine::AssetProvider`, SDL-free and configured with an install root.
+`open()` validates `<root>/resources/packed` and fails `install_missing`
+otherwise. Archive names are resolved as `<packed>/<name>` and rejected with
+`invalid_archive_name` if they are empty or contain `/`, `\` or `..`; a missing
+file is `archive_missing`; the first successful `data::Archive::open` is cached
+for the provider's lifetime, so `afterbirthp.a` (633 MB) is opened once.
+
+Resources are located by **full path hash**: `data::resource_name_hash(path)` over
+`Archive::entries()`. The shipped `tools/ResourceExtractor/filelist.txt` is a
+diagnostics aid only; nothing in the provider requires it, and the unit tests run
+without any manifest. Every failure is typed — `install_missing`,
+`archive_missing`, `invalid_archive_name`, `resource_missing`, `decode_failed`,
+`unsupported_mode`, `malformed_asset` — and carries a message; there is no
+placeholder path that lets a broken install look healthy.
+
+The surface is `read_entry`, `read`, `read_image`, `read_anm2` and `read_sound`.
+`read_anm2` parses the document and resolves **every declared spritesheet**,
+trying the document's own archive first and then `graphics.a` (the sheet archive
+list is a parameter), with candidates derived from the declared relative path
+(`<doc dir>/<path>`, `resources/gfx/<path>`, `resources/<path>`, bare path). A
+missing declared sheet is a hard `resource_missing` error, not a partially drawn
+document, which is exactly the failure that #145's runner handled by hand.
+
+`include/isaec/data/wav.hpp` + `src/data/wav.cpp` add the other missing piece:
+`data::decode_wav` reads RIFF/WAVE 16-bit PCM mono or stereo, skips unknown
+chunks with their pad byte, and rejects 8/24/32-bit, float, compressed,
+truncated, empty or non-frame-aligned data with a `wav:` error. It returns
+`WavClip { samples, channels, sample_rate, frames }` — interleaved `i16`.
+
+The walk route changed shape: `isaec_window walk <install-root> [room-index]
+[frames] [width] [height]`, defaults room 0 / 300 frames / 1280x720. It loads the
+five M1 assets through the provider — `rooms.a` entry 1 (basement), the player
+document `resources/gfx/001.000_player.anm2` with both sheets, the floor
+`resources/gfx/backdrop/01_basement.png` and `resources/sfx/tear block.wav` — and
+prints one evidence line each before the room summary:
+
+```
+install   <root>/resources/packed
+rooms     rooms.a entry 1: 572 rooms (basement group), showing index 0
+player    afterbirthp.a resources/gfx/001.000_player.anm2: 258304 bytes, 2 sheets (384x320, 192x64), 39 animations
+floor     graphics.a resources/gfx/backdrop/01_basement.png: 468 x 468
+sfx       sfx.a resources/sfx/tear block.wav: 44100 Hz, mono, 16-bit, 7196 frames (0.163 s)
+```
+
+The render loop is unchanged: white-box tiles, a 32 px square, per-axis
+collision, a clamped camera. Loaded art is **not composed** and the SFX is
+**not played** — that is #194. Note that `afterbirthp.a` is a mode 0x02 archive
+and its entry 99 decodes cleanly, so M1 never depends on the unresolved mode
+0x02 third arm (#110).
+
+Measured before opening the PR. Every install figure below comes from the
+current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated
+2026-11-27), not from a Rebirth-era archive:
+
+- clean `RelWithDebInfo` build, no warnings from the new code; **278 cases,
+  0 failed** (250 + 12 WAV + 16 provider);
+- `-DISAEC_WITH_AUDIO=OFF`: **270 cases, 0 failed**;
+- Debug ASan/UBSan (`-fsanitize=address,undefined`): **278 cases, 0 failed**, no
+  sanitizer report, and the same result with `ISAEC_TBOI_INSTALL` set (the
+  real-install case ran under the sanitizers);
+- `ISAEC_TBOI_INSTALL=<install> ./build/tests/isaec_tests`:
+  `real install: rooms.a entry 1 572 rooms; player 258304 bytes, 2 sheets;
+  floor 468x468; sfx 44100 Hz 1 ch 7196 frames`, all cases green;
+- `SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 5 480 270`:
+  exit 0, 230 draws, 5 presented, 0 live textures, position (480, 288), camera
+  (240, 153), **peak RSS 657,892 KB** (the cached 633 MB `afterbirthp.a` plus the
+  decoded assets and the process);
+- negatives, both exit 1 with one clear line: a missing install prints
+  `install_missing: install missing: <root>/resources/packed is not a directory
+  (expected <root>/resources/packed)`; room index 572 prints `rooms.a entry 1 has
+  572 rooms; index 572 is out of range`.
+
+The unit tests build synthetic `ARCH000` archives in a temp directory, so they
+never need the game. Fixture subtlety worth keeping: mode 0x00 always runs
+bogocrypt1 keyed by `special`, so plaintext fixtures must use mode 0x02 with a
+stored-record header (`declared_total = size + 5`, flags `0x80`, kind `0x01`),
+which `Archive::decode` returns verbatim.
+
+**Not established:** composition of the loaded art (the walker is still a white
+box), SFX triggering or mixing, mod overlays, the full resource graph, locale
+variants, archive writing, any Android check of the provider, and shipping-game
+behavioural or pixel parity. The next M1 step is room composition (#194).
 
 ---
