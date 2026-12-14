@@ -8,19 +8,21 @@ broken, it says so explicitly rather than glossing it.
 ## 1. The project
 
 `tboi-recomp` is a clean-room reimplementation of *The Binding of Isaac:
-Repentance*, built to run on arm64 Android and Linux x86_64 from one source
-tree.
+Repentance*, built to run on Linux x86_64 and arm64 Android from one source
+tree. It is **not a static recompiler**: no `isaac-ng.exe` machine code is lifted
+into C/LLVM, no original binary is loaded, and nothing is re-linked. The name is
+historical.
 
 | | |
 |---|---|
 | Reference | the **Windows PC / Steam build** — `isaac-ng.exe`, a 32-bit x86 PE. Not iOS, not Android. |
-| Output | **arm64-android** first, then **linux-x86_64**. |
+| Output | **linux-x86_64** first, then **arm64-android**. |
 | Remote | `https://github.com/caos-obliquo/tboi-recomp.git` |
 | Test install | `$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth` |
 
-The reference cannot run on Android and is not being ported or recompiled. What
-is reimplemented is the portable half: data reading, the Lua VM, and the native
-functions the shipped Lua calls into. Why the PC build and not iOS: the only iOS
+The reference cannot run on Android and is not being ported, lifted, or
+re-linked. What is reimplemented is the portable half: data reading, the Lua VM,
+and the native functions the shipped Lua calls into. Why the PC build and not iOS: the only iOS
 copy available was a pirated repack with an injected cheat framework, and a
 clean-room project cannot be built on a tampered artifact.
 
@@ -35,12 +37,16 @@ clean-room project cannot be built on a tampered artifact.
 | Payload codec | `0x00` XOR keystream, `0x01` LZW (§32), `0x02` chunked DEFLATE (§30.1); 2647 entries in an unresolved third arm |
 | PNG decoding | from an in-memory buffer, via libpng |
 | Headless binary | reads an archive, decodes, counts draws, exits |
-| Windowed binary | SDL2 window; the renderer **counts calls and draws nothing** |
-| Native binding surface | **911 bodies located, all named and class-attributed (64 classes); 911 decompiled; 0 implemented** |
+| Windowed binary | SDL2 window; draws real ANM2 layers, packed rooms, and the white-box sandbox |
+| Native binding surface | **911 bodies located, named and class-attributed (64 classes); 911 decompiled; 372 Lua members implemented; 0/911 closure bodies translated** |
+| Playable slice (M1) | **not started** — one real room on Linux; plan in [`playable-slice-plan.md`](playable-slice-plan.md), epic [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) |
 
-The last row is the whole ballgame. The binding surface is the per-frame cost centre — `repentogxm` measures its own port and concludes that below 60 FPS the
-cost is *translated code, draws, and Lua* — so until those bodies are
-implemented there is nothing to render. See §13, §14, §15 and §16.
+Closing that gap is the whole ballgame. The binding surface is the per-frame
+cost centre — `repentogxm` measures its own port and concludes that below 60 FPS
+the cost is *translated code, draws, and Lua*. M1 does not need all 911 bodies:
+it needs enough native and engine work to own a room, a player, and entities.
+372 Lua members are implemented; 0/911 closure bodies are translated. See §13,
+§14, §15, §16 and §55.
 
 ---
 
@@ -48,7 +54,7 @@ implemented there is nothing to render. See §13, §14, §15 and §16.
 
 ```sh
 cmake -S . -B build -j$(nproc) && cmake --build build -j$(nproc)
-./build/tests/isaec_tests                                       # 62 cases, 0 failed
+./build/tests/isaec_tests                                       # 239 cases, 0 failed
 ./build/isaec_headless <install>/resources/packed/graphics.a 0 120 640 480
 ```
 
@@ -2182,3 +2188,29 @@ The catch-up PR this produces is authored by `GITHUB_TOKEN`, so it arrives with
 no check runs and must be admin-merged or reopened with a personal credential —
 that is documented by the workflow itself and is not a reason to weaken a
 required context.
+
+---
+
+## 55. The first playable slice is one room, not a full port (#192)
+
+The next milestone is not a 1:1 content port and not a static recompilation. It
+is one real room, playable on Linux x86_64, followed by Android parity. The
+authoritative plan is [`playable-slice-plan.md`](playable-slice-plan.md); the
+tracking epic is [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
+
+| milestone | scope |
+|---|---|
+| M0 | plan, docs, content-blocklist CI (#196) |
+| M1 | one real room on Linux: real `rooms.a` geometry, player body+head, collision/camera (#183), tears, one enemy, one pickup, health, death/restart, one SFX, deterministic smoke (#195) |
+| M2 | floor loop and game shell: transitions, floor generation, HUD/menu, save/load, content spine |
+| M3 | Android parity: NDK, touch, APK, device run (#66) |
+| M4 | optional full content/Lua/mod parity — only if M1-M3 are stable |
+
+M1 bypasses the game's Lua/menu bootstrap and launches directly into one room.
+The missing work is the update loop that owns a room, player, and entities:
+`#183` collision/camera, `#193` runtime asset provider, `#194` room composition,
+`#195` deterministic smoke harness. Android is not the debugging loop.
+
+The decision gate after M1 is whether the room is stable and actually playable,
+not how many functions are implemented. If it is not, the honest close is a
+documented prototype, not a claim of full parity.

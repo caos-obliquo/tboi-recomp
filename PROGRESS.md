@@ -18,6 +18,14 @@ it. Update this file in the same commit as the work it describes.
 | test suite (main at `1a876cc`) | 232 cases, 0 failed; 224 with `ISAEC_WITH_AUDIO=OFF` | `./build/tests/isaec_tests` |
 | mode 0x02 in `repentance.a` | 1,533 decoded / 4,180 (378 stored-record, 1,155 chunked) | `docs/arch000-format.md` §9.5 |
 
+## Current plan
+
+M1 is one real room on Linux, not a floor or a menu. The authoritative plan is
+[`docs/playable-slice-plan.md`](docs/playable-slice-plan.md); the tracking epic is
+[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). M1 code has not
+started. The next probes are #183 (collision/camera), #193 (asset provider),
+#194 (room composition) and #195 (smoke harness); #196 is the M0 guardrail.
+
 ## Per subsystem
 
 | subsystem | original evidence | our state | blocker | next probe |
@@ -32,7 +40,8 @@ it. Update this file in the same commit as the work it describes.
 | Lua runtime | patched Lua 5.3.3 | binding model, generated surface, 372 members; `ISAEC_WITH_LUA` build | no running game calls the bindings | drive one Lua callback from a harness |
 | Input | original path unmapped | engine XInput-shaped state + SDL2 gamepad backend | not wired to gameplay; original path unknown | trace original input poll in REA |
 | Audio | OpenAL | injected `Audio` interface with null and SDL2 backends, 16-voice refuse-new mixer, generated-tone tests (#165) | original OpenAL calls not hooked; no game audio decrypted or shipped | hook the original OpenAL sfx path or the Lua sfx calls |
-| Menus / save / rooms | unmapped | none | subsystem absent | map menu and save entry points in REA |
+| Menus / save / rooms | menus/save unmapped; rooms parsed | rooms parsed and drawn from `rooms.a`; menus and save absent | menu/save entry points unmapped | map menu and save entry points in REA (M2) |
+| Playable slice (M1) | one room, player, collision, camera, tears, one enemy, one pickup, health | not started | depends on #183/#193/#194/#195 | direct-launch room with deterministic smoke |
 | Linux target | desktop run + frame pacing | clean-clone build, 232 tests on main (224 with `ISAEC_WITH_AUDIO=OFF`), visible slice, ANM2 capture | README Linux section not written yet | document the desktop build and run on the current `main` |
 | Android target | shipped arm64 build | `android-arm64` + `android-apk` green; APK 3,929,475 bytes sha256 `019573ac…a724d` | never run on a physical device (adb empty) | install the APK on the maintainer's phone, capture logcat + screenshot (#66) |
 

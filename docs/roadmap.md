@@ -5,13 +5,41 @@ Goal (the maintainer's, verbatim):
 > "the main for this project of mine is to make recomp of the latest version (or repentance+)"
 
 This exe — a Steam-owned `isaac-ng.exe`, v1.9.7.17.J460, sha256
-`3bdfc8bae0dc7e334b76009d0ad45dfbb16ee5f00c06ffbc3a0094e34d44616b` — **is** the
-latest. Everything below plans against it, nothing else.
+`c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a` — is the
+reference. An older copy with sha256 `3bdfc8bae0dc7e334b76009d0ad45dfbb16ee5f00c06ffbc3a0094e34d44616b`
+appears in historical notes; it is not the current install and is not the
+planning target.
 
 This is a plan, not a new set of facts. Address and count claims live in
 [`binding-surface-findings.md`](binding-surface-findings.md) (authoritative);
 external-derivation grades live in `lua-api-reference.md` (consultation record, PR #72).
 Nothing in this document authorizes implementing an `unverified` row.
+
+---
+
+## Current execution plan (2026-12)
+
+The north star is not a full 1:1 content port. It is a playable clean-room
+slice, Linux first:
+
+| Milestone | Scope | Exit criterion |
+|---|---|---|
+| **M0** | Plan, docs, content-blocklist CI | Plan merged; CI rejects game assets |
+| **M1** | One real room on Linux: real `rooms.a` geometry, player body+head ANM2, collision/camera (#183), tears, one enemy, one pickup, health, death/restart, one SFX, deterministic smoke | `--smoke` exits 0; ASan/UBSan clean; screenshot; no game bytes |
+| **M2** | Floor loop and game shell: transitions, floor generation, HUD/menu, save/load, content spine | A floor is playable end to end |
+| **M3** | Android parity of the M1/M2 slice: NDK, touch, APK, device run | Same slice runs on a device |
+| **M4** | Optional full content/Lua/mod parity | Only if M1-M3 are stable and worth continuing |
+
+The authoritative milestone document is
+[`playable-slice-plan.md`](playable-slice-plan.md); the tracking epic is
+[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). The phases below
+are the historical decomposition that led here. If they disagree about what
+comes next, the milestone document wins.
+
+M1 is a room, not a floor, menu, save system, or mod host. Android remains a CI
+and packaging target until M1 is real. The decision gate after M1 is whether
+the room is stable and actually playable, not how many functions are
+implemented.
 
 ---
 
@@ -24,7 +52,7 @@ record with no code.
 
 | Reference | What it saves | What we never take | Grade notes |
 |---|---|---|---|
-| Our own exe (`3bdfc8ba…`) + REA/Ghidra | everything; names stay anonymous (no PDB), verified per probe | — | authoritative for addresses (see `rea-toolchain.md`) |
+| Our own exe (`c8337b95…`) + REA/Ghidra | everything; names stay anonymous (no PDB), verified per probe | — | authoritative for addresses (see `rea-toolchain.md`) |
 | `docs/binding-surface-findings.md` | the whole map (911 bodies, §13–§24) | — | authoritative |
 | TeamREPENTOGON `.zhl` (1.1.3, 244 files) | 105 confirmed field offsets; method-name tally corroboration; Vector/PosVel layout agreement | raw bytes ever committed; any VA inferred from a byte scan | `oracle-agreed` layouts; `oracle-disagreed` (Vector::Lerp preamble absent); rest `unverified` (PR #72) |
 | `docs/lua-api-reference.md` + IsaacDocs (wofsauge), Filloax autocomplete | Lua API member order & semantics for doc-driven work | any text copied in | IsaacDocs/autocomplete `unverified` (PR #72); LuaDecomps rejected |
@@ -42,8 +70,8 @@ record with no code.
 
 What these can compress is **discovery and design time** — names, layouts,
 traps, host shape, mod-format semantics. What they cannot compress is
-**implementation**: the 911 closure bodies (`0 translated` today) are work, not
-a download.
+**implementation**: translating the remaining Lua members is work, not a
+download. 372 members are implemented; the rest stay loud stubs.
 
 ---
 
@@ -57,9 +85,8 @@ closes on a promise.
 461 properties; property ABI recovered (§14); shape census done (§17).
 
 ### Phase 1 — renderer & data spine (riskiest, first)
-`NullRenderer` exists; SDL2 windowed slice validates submit/present (#68, user
-merge pending). What a real game additionally needs, before a single menu can
-draw:
+`NullRenderer` exists; the SDL2 windowed slice validates submit/present (#68,
+merged). What a real game additionally needs:
 
 - ~~**ANM2 animation loader**~~ — parser landed ([anm2-format.md](anm2-format.md),
   #124): 4104 of 4104 documents in three archives. Playback and a windowed
@@ -79,8 +106,9 @@ draw:
   still does not model bilinear filtering, palettes, shaders or GPU rounding, and
   which blend mode the game selects per draw is not yet established (named probe
   on #5).
-- **ARCH000 container & decode paths** — partially addressed (#52 open: the
-  LZW mode-1 defect); required for any asset read.
+- **ARCH000 container & decode paths** — modes 0x00/0x01 work; mode 0x02 is
+  partial (stored and chunked arms work, 18,128 of 24,612 entries still fail,
+  #2/#110). M1 may use assets that decode and must fail loudly on the rest.
 - Watermark of damage admission: sprites are the gate for "it looks like Isaac".
 
 ### Phase 2 — audio (#64)
@@ -112,26 +140,27 @@ Order of implementation, motivated by the shape census (§17):
 6. **Class hierarchy** — `__parent` stack-table recovery (#33).
 
 Burn-down is visible in the Progress table of README (located/implemented
-moved in the same commit); `0 / 911 translated` is the honest current
-denominator.
+moved in the same commit); 372 Lua members are implemented, and the remaining
+bodies stay loud stubs rather than silent placeholders.
 
-### Phase 5 — bootstrap & menus
+### Phase 5 — bootstrap & menus (M2)
+M1 deliberately bypasses this: it launches directly into one room, without the
+game's Lua or menu bootstrap. M2 owns the bootstrap and the game shell.
 `Game::Update` bootstrap VA `0x006fadc0` (entry boundary `FUN_006fadc0`;
-extent **unmeasured** — this is not a byte range claim). Implement just enough
-for the main menu to draw: mount user's install, load scripts, run Lua update/
-render hooks, present. Menus are the game's own Lua — we supply the native
-surface they call, nothing else.
+extent **unmeasured** — this is not a byte range claim) must be measured before
+M2. Menus are the game's own Lua — we supply the native surface they call,
+nothing else.
 
-### Phase 6 — targets (#66)
-Linux x86_64 first-class first (clean-clone verify, pacing/vsync, reads on the
-user's own install), then Android arm64 via NDK. The libpng cross-build (#16)
-is solved by fetching a pinned static libpng; the slice is packaged as an
-arm64 debug APK and built in CI. On-device verification and README sideload
-docs remain. **No Android-native Repentance+ port exists publicly**: the
-closest neighbours are `chenxukk-web/tboi-arm64` (Android arm64, but Repentance
-1.7.9b, unmaintained since 2026-12-03) and
-`erofey88/isaac-repentance-plus-native-aarch64` (1.9.7.20, but aarch64 *Linux*
-handhelds, no Android).
+### Phase 6 — targets (M3, #66)
+Linux x86_64 is the primary M1 host: clean-clone verify, pacing/vsync, reads on
+the user's own install. Android arm64 is M3: after the Linux room is playable,
+cross-build the same slice, add touch, package the APK, and verify on a device.
+The libpng cross-build (#16) is solved by fetching a pinned static libpng.
+On-device verification and README sideload docs remain. **No Android-native
+Repentance+ port exists publicly**: the closest neighbours are
+`chenxukk-web/tboi-arm64` (Android arm64, but Repentance 1.7.9b, unmaintained
+since 2026-12-03) and `erofey88/isaac-repentance-plus-native-aarch64`
+(1.9.7.20, but aarch64 *Linux* handhelds, no Android).
 
 ### Phase 7 — mod system (future, design phase only)
 When bindings settle: resource-mod overlays using the Android-port guide's
@@ -143,7 +172,8 @@ ultimate upstream. Reference: modding guide recorded as consulted-only in
 
 ### Phase 8 — tracking discipline
 Every phase closes with merged evidence (tests, README Progress rewrite,
-same-turn issue comment). Epic #71 tracks this document's execution.
+same-turn issue comment). Epic #71 tracks the long-term roadmap; epic #192
+tracks the current Milestone 1 slice.
 
 ---
 
@@ -160,24 +190,31 @@ same-turn issue comment). Epic #71 tracks this document's execution.
 
 ---
 
-## Current blockers (all measured, 2026-11-15)
+## Current blockers (2026-12-13)
 
-- PR #68 (white-box slice) and PR #72 (Lua-API consultation doc) **await the
-  maintainer's merge** — do not merge for him.
-- #64 (Audio), #65 (Input), #66 (Linux/Android epic), #16 (Android libpng)
-  open and unowned until picked up.
-- #52 (ARCH000 LZW decode) silently corrupts chunk mode — blocks Phase 1 data
-  path if ARCH000 is in it.
-- Sound on his current Proton session is a Proton/OpenAL Soft issue (`pactl
-  list sink-inputs` empty); unrelated to engine progress but worth fixing for
-  daily play (`PULSE_LATENCY_MSEC=60 %command%`).
-- Heat: upstream 1.9.7.17 busy-loop; his call on any exe modification; never
-  ours.
+- #183 (per-axis collision and clamped camera), #193 (runtime asset provider),
+  #194 (room composition) and #195 (smoke harness) are the M1 path; #196 is the
+  M0 content-blocklist guardrail.
+- #138 (ANM2 runtime tick) is open. M1 uses a fixed 60 Hz simulation and
+  documents that choice; capture the real tick later.
+- #110 (mode 0x02 MiniZ/PRNG) is open. M1 uses assets that decode with the
+  existing modes and fails loudly on the rest.
+- #190 and #191 are docs PRs awaiting the maintainer's merge. They do not block
+  M1.
+- #66 (Android) is M3. It is not the development loop.
+- The old sound and heat notes were local to the maintainer's Proton session;
+  they are not roadmap items.
 
 ---
 
 ## What we say no to
 
+- **Static recompilation as this project's method** — no lifted machine code, no
+  `isaac-ng.exe` re-link, no hybrid. This is a clean-room reimplementation; see
+  [playable-slice-plan.md](playable-slice-plan.md). `repentogxm` is a different
+  bet, not a shortcut.
+- **Full 1:1 content parity as the gate** — full content/Lua/mod parity is M4,
+  optional. M1 is one real room.
 - "Compile the lift wasm/C natively" (switch-native-style) — not distributable,
   needs an unpack step this project refuses, learns nothing reusable for our
   tree. Read-only lesson only.
