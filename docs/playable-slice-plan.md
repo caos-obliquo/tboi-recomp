@@ -53,7 +53,8 @@ Direct launch into one real room, with no game menu and no floor generation:
    suite with audio on and off. ASan/UBSan build is clean.
 2. **Owned install only:** runtime reads the user's own install; no game bytes
    are committed. Missing install or missing resource produces a clear error,
-   not a placeholder that lets the smoke test pass.
+   not a placeholder that lets the smoke test pass. The provider is
+   [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193).
 3. **Real room:** geometry, spawn, doors, and dimensions come from a parsed
    `rooms.a` room. Not a hardcoded rectangle.
 4. **Real player art:** body and head ANM2 from the shipped archives, with idle
@@ -86,9 +87,16 @@ M1 is a **room**, not a floor, menu, save system, or mod host.
 The critical path is #183 and #193, then #194 and #195. #196 is a guardrail and
 can land in parallel.
 
-Status (2026-12-14): #183 is implemented and tested on
-`fix/183-room-collision-camera` — per-axis collision, sliding, door passability
-and a clamped/centring camera over real `rooms.a` geometry. #193 is next.
+Work map status (2026-12-14): #183 landed on `main` via #199 — per-axis
+collision, sliding, door passability and a clamped/centring camera over real
+`rooms.a` geometry. #193 is implemented on `feature/193-asset-provider`:
+`isaec::engine::AssetProvider` reads the room list, player document and both
+declared sheets, the basement floor and one SFX from a caller-supplied install
+root, with typed hard errors and 28 new tests (12 WAV, 16 provider); the walk
+route now takes the install root instead of one archive path. The art is loaded
+but not composed and the SFX is not triggered, so #194 is next. All measured
+asset figures come from the current Repentance+ Steam build (appid 250900,
+buildid 26934614).
 
 ## M2: floor loop and game shell
 

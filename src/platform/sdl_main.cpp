@@ -13,7 +13,7 @@
 //   isaec_window slice [width] [height] [frames]
 //   isaec_window anm2 <archive.a> <anm2-entry> <png-entry> [animation|-] [frames] [width] [height]
 //   isaec_window room <rooms.a> <entry> <room-index> [frames] [width] [height]
-//   isaec_window walk <rooms.a> <entry> <room-index> [frames] [width] [height]
+//   isaec_window walk <install-root> [room-index] [frames] [width] [height]
 //   isaec_window tone [seconds] [frequency]
 //
 // The archive form runs the whole pipeline inside the engine: read the ARCH000
@@ -34,6 +34,13 @@
 // window closes (the actual playtest mode); the default budget of 300 frames
 // exists so headless smoke runs self-terminate.
 //
+// The walk form takes the game install root (the directory that contains
+// resources/packed) and asks engine::AssetProvider for every M1 asset: the room
+// list from rooms.a entry 1, the player ANM2 and its sheets, the basement
+// backdrop and one tear sound. Missing or undecodable assets abort with a typed
+// error naming the archive and resource. The drawn scene is still the #183 white
+// box; composing the loaded art and playing the sound are #194.
+//
 // Argument handling mirrors null_main.cpp positionally rather than adding a
 // parser, so the two binaries stay diffable.
 
@@ -42,6 +49,7 @@
 #include "isaec/data/image.hpp"
 #include "isaec/data/rooms.hpp"
 #include "isaec/engine/animation.hpp"
+#include "isaec/engine/asset_provider.hpp"
 #include "isaec/engine/framebuffer.hpp"
 #include "isaec/engine/renderer.hpp"
 #include "isaec/engine/room_move.hpp"
@@ -352,41 +360,77 @@ int run_room(const std::string& archive_path, isaec::usize entry, isaec::usize r
     return 0;
 }
 
-// Walk the same parsed room through a camera with a white-box square (#183).
-// The geometry, door gaps and spawn markers come from rooms.a; the entity is
-// a square moved by keyboard or pad 0 and stopped by the room's border walls.
-// Tiles, props and entity sprites are still not decoded, and walking through a
-// door does not start a room transition.
-int run_walk(const std::string& archive_path, isaec::usize entry,
-             isaec::usize room_index, isaec::u64 frame_budget, isaec::i32 width,
-             isaec::i32 height) {
-    isaec::data::Archive archive;
-    if (!archive.open(archive_path)) {
-        std::fprintf(stderr, "%s\n", archive.error().c_str());
+// Walk the M1 room straight out of the user's install (#193, #183).
+//
+// Every asset the slice needs now arrives through engine::AssetProvider: the
+// room list from rooms.a entry 1 (the basement group), the player ANM2 from
+// afterbirthp.a and both sheets it declares from graphics.a, the basement
+// backdrop, and one tear sound. Any missing or undecodable asset aborts with a
+// typed error naming the archive and resource; there is no placeholder.
+//
+// The rendering is still the #183 white box. The player sheets, floor texture
+// and sound are loaded and measured, but composing them is #194, as is playing
+// the sound.
+int run_walk(const std::string& install_root, isaec::usize room_index,
+             isaec::u64 frame_budget, isaec::i32 width, isaec::i32 height) {
+    isaec::engine::AssetProvider provider(install_root);
+    if (!provider.open()) {
+        std::fprintf(stderr, "%s: %s\n",
+                     isaec::engine::asset_error_name(provider.error()),
+                     provider.message().c_str());
         return 1;
     }
-    std::vector<isaec::u8> bytes;
-    if (!archive.decode(entry, bytes)) {
-        std::fprintf(stderr, "%s: entry %zu: %s\n", archive_path.c_str(), entry,
-                     archive.error().c_str());
+
+    // rooms.a entry 1 is the basement room group: 572 rooms on the reference
+    // install. A room list has no resource name, so it is addressed by index.
+    std::vector<isaec::u8> room_bytes;
+    if (!provider.read_entry("rooms.a", 1, room_bytes)) {
+        std::fprintf(stderr, "%s: %s\n",
+                     isaec::engine::asset_error_name(provider.error()),
+                     provider.message().c_str());
         return 1;
     }
     std::vector<isaec::data::Room> rooms;
     std::string error;
-    if (!isaec::data::parse_rooms(bytes.data(), bytes.size(), rooms, error)) {
-        std::fprintf(stderr, "entry %zu is not a room list: %s\n", entry, error.c_str());
+    if (!isaec::data::parse_rooms(room_bytes.data(), room_bytes.size(), rooms, error)) {
+        std::fprintf(stderr, "rooms.a entry 1 is not a room list: %s\n", error.c_str());
         return 1;
     }
     if (room_index >= rooms.size()) {
-        std::fprintf(stderr, "entry %zu has %zu rooms; index %zu is out of range\n", entry,
+        std::fprintf(stderr, "rooms.a entry 1 has %zu rooms; index %zu is out of range\n",
                      rooms.size(), room_index);
         return 1;
     }
     const isaec::data::Room& room = rooms[room_index];
 
+    isaec::engine::Anm2Asset player;
+    if (!provider.read_anm2("afterbirthp.a", "resources/gfx/001.000_player.anm2", player)) {
+        std::fprintf(stderr, "%s: %s\n",
+                     isaec::engine::asset_error_name(provider.error()),
+                     provider.message().c_str());
+        return 1;
+    }
+
+    isaec::data::Image backdrop;
+    if (!provider.read_image("graphics.a", "resources/gfx/backdrop/01_basement.png",
+                             backdrop)) {
+        std::fprintf(stderr, "%s: %s\n",
+                     isaec::engine::asset_error_name(provider.error()),
+                     provider.message().c_str());
+        return 1;
+    }
+
+    isaec::data::WavClip tear;
+    if (!provider.read_sound("sfx.a", "resources/sfx/tear block.wav", tear)) {
+        std::fprintf(stderr, "%s: %s\n",
+                     isaec::engine::asset_error_name(provider.error()),
+                     provider.message().c_str());
+        return 1;
+    }
+
     isaec::engine::RoomGeometry geometry;
     geometry.origin = isaec::engine::RoomPoint{0.0f, 0.0f};
-    geometry.cell = 64.0f;  // white-box tile; the shipping tile art is not decoded
+    geometry.cell = 64.0f;  // white-box tile; the shipping tile art is not composed
     geometry.width = room.width;
     geometry.height = room.height;
     for (const isaec::data::RoomDoor& door : room.doors) {
@@ -413,13 +457,29 @@ int run_walk(const std::string& archive_path, isaec::usize entry,
 
     std::printf("backend   %.*s\n", static_cast<int>(renderer.backend_name().size()),
                 renderer.backend_name().data());
-    std::printf("rooms     entry %zu, %zu rooms, showing index %zu\n", entry, rooms.size(),
-                room_index);
+    std::printf("install   %s\n", provider.packed_root().string().c_str());
+    std::printf("rooms     rooms.a entry 1: %zu rooms (basement group), showing index %zu\n",
+                rooms.size(), room_index);
+    std::printf("player    afterbirthp.a resources/gfx/001.000_player.anm2: %zu bytes, "
+                "%zu sheets",
+                player.document_bytes, player.sheets.size());
+    for (isaec::usize i = 0; i < player.sheets.size(); ++i) {
+        std::printf("%s%dx%d", i == 0 ? " (" : ", ", player.sheets[i].width,
+                    player.sheets[i].height);
+    }
+    std::printf("), %zu animations\n", player.document.animations.size());
+    std::printf("floor     graphics.a resources/gfx/backdrop/01_basement.png: %d x %d\n",
+                backdrop.width, backdrop.height);
+    std::printf("sfx       sfx.a resources/sfx/tear block.wav: %u Hz, %s, 16-bit, "
+                "%zu frames (%.3f s)\n",
+                tear.sample_rate, tear.channels == 1 ? "mono" : "stereo", tear.frames,
+                static_cast<double>(tear.frames) / static_cast<double>(tear.sample_rate));
     std::printf("room      %s (type %u variant %u difficulty %u %ux%u cells, %.1f x %.1f px)\n",
                 room.name.c_str(), room.type, room.variant, room.difficulty, room.width,
                 room.height, room_w, room_h);
     std::printf("doors     %zu, spawns %zu\n", room.doors.size(), room.spawns.size());
-    std::printf("scene     real room floor plan with a white-box walker (tiles/entities not decoded)\n");
+    std::printf("scene     real room plan, white-box walker; player/floor art loaded but not "
+                "composed (#194)\n");
     std::printf("geometry  cell %.2f px, entity %.1f px, corridor walls from rooms.a\n",
                 geometry.cell, kEntitySize);
     std::printf("controls  arrows/WASD move; stick 0 moves; Esc quits\n");
@@ -1026,7 +1086,7 @@ int isaec_window_main(int argc, char** argv) {
                      "[animation] [frames] [width] [height] [sheet-archive.a]"
                      "  |  isaec_window room <rooms.a> <entry> <room-index> "
                      "[frames] [width] [height]"
-                     "  |  isaec_window walk <rooms.a> <entry> <room-index> "
+                     "  |  isaec_window walk <install-root> [room-index] "
                      "[frames] [width] [height]"
                      "  |  isaec_window tone [seconds] [frequency]"
                      "  (frames 0 = play until Esc)\n");
@@ -1123,15 +1183,15 @@ int isaec_window_main(int argc, char** argv) {
     }
 
     if (source == "walk") {
-        const std::string archive_path = next_arg(argc, argv, cursor, "");
-        const std::string entry_arg = next_arg(argc, argv, cursor, "");
-        const std::string room_arg = next_arg(argc, argv, cursor, "");
-        if (archive_path.empty() || entry_arg.empty() || room_arg.empty()) {
+        const std::string install_root = next_arg(argc, argv, cursor, "");
+        if (install_root.empty()) {
             std::fprintf(stderr,
-                         "usage: isaec_window walk <rooms.a> <entry> <room-index> "
+                         "usage: isaec_window walk <install-root> [room-index] "
                          "[frames] [width] [height]\n");
             return 2;
         }
+        const isaec::usize walk_room = static_cast<isaec::usize>(
+            std::strtoull(next_arg(argc, argv, cursor, "0").c_str(), nullptr, 10));
         isaec::u64 walk_frames = static_cast<isaec::u64>(
             std::strtoull(next_arg(argc, argv, cursor, "300").c_str(), nullptr, 10));
         if (walk_frames == 0) walk_frames = ~isaec::u64{0};
@@ -1139,10 +1199,7 @@ int isaec_window_main(int argc, char** argv) {
             std::strtol(next_arg(argc, argv, cursor, "1280").c_str(), nullptr, 10));
         const isaec::i32 walk_height = static_cast<isaec::i32>(
             std::strtol(next_arg(argc, argv, cursor, "720").c_str(), nullptr, 10));
-        return run_walk(archive_path,
-                        static_cast<isaec::usize>(std::strtoull(entry_arg.c_str(), nullptr, 10)),
-                        static_cast<isaec::usize>(std::strtoull(room_arg.c_str(), nullptr, 10)),
-                        walk_frames, walk_width, walk_height);
+        return run_walk(install_root, walk_room, walk_frames, walk_width, walk_height);
     }
 
     if (source == "slice") {
