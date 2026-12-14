@@ -6,12 +6,14 @@
 // other than the null backend, which is the condition for every later milestone
 // to be visible at all.
 //
-// Four source modes, picked by the first argument:
+// Source modes, picked by the first argument:
 //
 //   isaec_window <image.png> [frames] [width] [height]
 //   isaec_window <archive.a> <entry-index> [frames] [width] [height]
 //   isaec_window slice [width] [height] [frames]
 //   isaec_window anm2 <archive.a> <anm2-entry> <png-entry> [animation|-] [frames] [width] [height]
+//   isaec_window room <rooms.a> <entry> <room-index> [frames] [width] [height]
+//   isaec_window walk <rooms.a> <entry> <room-index> [frames] [width] [height]
 //   isaec_window tone [seconds] [frequency]
 //
 // The archive form runs the whole pipeline inside the engine: read the ARCH000
@@ -42,6 +44,7 @@
 #include "isaec/engine/animation.hpp"
 #include "isaec/engine/framebuffer.hpp"
 #include "isaec/engine/renderer.hpp"
+#include "isaec/engine/room_move.hpp"
 #include "isaec/engine/sandbox.hpp"
 #include "isaec/platform/sdl_input.hpp"
 #include "isaec/platform/sdl_renderer.hpp"
@@ -346,6 +349,178 @@ int run_room(const std::string& archive_path, isaec::usize entry, isaec::usize r
     std::printf("draws     %lld\n", static_cast<long long>(renderer.draw_calls()));
     std::printf("presented %lld\n", static_cast<long long>(renderer.presented()));
     std::printf("textures  %lld live\n", static_cast<long long>(renderer.live_textures()));
+    return 0;
+}
+
+// Walk the same parsed room through a camera with a white-box square (#183).
+// The geometry, door gaps and spawn markers come from rooms.a; the entity is
+// a square moved by keyboard or pad 0 and stopped by the room's border walls.
+// Tiles, props and entity sprites are still not decoded, and walking through a
+// door does not start a room transition.
+int run_walk(const std::string& archive_path, isaec::usize entry,
+             isaec::usize room_index, isaec::u64 frame_budget, isaec::i32 width,
+             isaec::i32 height) {
+    isaec::data::Archive archive;
+    if (!archive.open(archive_path)) {
+        std::fprintf(stderr, "%s\n", archive.error().c_str());
+        return 1;
+    }
+    std::vector<isaec::u8> bytes;
+    if (!archive.decode(entry, bytes)) {
+        std::fprintf(stderr, "%s: entry %zu: %s\n", archive_path.c_str(), entry,
+                     archive.error().c_str());
+        return 1;
+    }
+    std::vector<isaec::data::Room> rooms;
+    std::string error;
+    if (!isaec::data::parse_rooms(bytes.data(), bytes.size(), rooms, error)) {
+        std::fprintf(stderr, "entry %zu is not a room list: %s\n", entry, error.c_str());
+        return 1;
+    }
+    if (room_index >= rooms.size()) {
+        std::fprintf(stderr, "entry %zu has %zu rooms; index %zu is out of range\n", entry,
+                     rooms.size(), room_index);
+        return 1;
+    }
+    const isaec::data::Room& room = rooms[room_index];
+
+    isaec::engine::RoomGeometry geometry;
+    geometry.origin = isaec::engine::RoomPoint{0.0f, 0.0f};
+    geometry.cell = 64.0f;  // white-box tile; the shipping tile art is not decoded
+    geometry.width = room.width;
+    geometry.height = room.height;
+    for (const isaec::data::RoomDoor& door : room.doors) {
+        if (door.exists) geometry.doors.push_back(isaec::engine::RoomCell{door.x, door.y});
+    }
+
+    isaec::platform::SdlRenderer renderer("isaec-walk", width, height);
+    if (!renderer.initialize(width, height)) return 1;
+    const std::vector<isaec::u8> white(64 * 64 * 4, 255);
+    const isaec::i32 tex = renderer.create_texture(64, 64, white.data(), white.size());
+    if (tex < 0) {
+        renderer.shutdown();
+        return 1;
+    }
+    const isaec::engine::Rect full{0, 0, 64, 64};
+
+    const isaec::f32 room_w = geometry.cell * static_cast<isaec::f32>(geometry.width);
+    const isaec::f32 room_h = geometry.cell * static_cast<isaec::f32>(geometry.height);
+    constexpr isaec::f32 kEntitySize = 32.0f;
+    constexpr isaec::f32 kSpeedPxPerSec = 240.0f;
+    constexpr isaec::f32 kDt = 1.0f / 60.0f;  // fixed step; matches the 60 Hz pacing below
+    isaec::engine::RoomPoint entity{room_w * 0.5f, room_h * 0.5f};
+    isaec::platform::SdlGamepadSource pads;
+
+    std::printf("backend   %.*s\n", static_cast<int>(renderer.backend_name().size()),
+                renderer.backend_name().data());
+    std::printf("rooms     entry %zu, %zu rooms, showing index %zu\n", entry, rooms.size(),
+                room_index);
+    std::printf("room      %s (type %u variant %u difficulty %u %ux%u cells, %.1f x %.1f px)\n",
+                room.name.c_str(), room.type, room.variant, room.difficulty, room.width,
+                room.height, room_w, room_h);
+    std::printf("doors     %zu, spawns %zu\n", room.doors.size(), room.spawns.size());
+    std::printf("scene     real room floor plan with a white-box walker (tiles/entities not decoded)\n");
+    std::printf("geometry  cell %.2f px, entity %.1f px, corridor walls from rooms.a\n",
+                geometry.cell, kEntitySize);
+    std::printf("controls  arrows/WASD move; stick 0 moves; Esc quits\n");
+    std::printf("viewport  %d x %d\n", width, height);
+    std::fflush(stdout);
+
+    const auto draw_rect = [&](isaec::f32 x, isaec::f32 y, isaec::f32 w, isaec::f32 h,
+                               isaec::u8 r, isaec::u8 g, isaec::u8 b, isaec::f32 a) {
+        isaec::engine::DrawCall call{tex, full, x, y, w / 64.0f, h / 64.0f, a};
+        call.red = r;
+        call.green = g;
+        call.blue = b;
+        renderer.submit(call);
+    };
+
+    constexpr auto kFrameTime = std::chrono::microseconds(16666);
+    const auto started = std::chrono::steady_clock::now();
+    isaec::u64 frames = 0;
+    double busy_ms = 0.0;
+    isaec::engine::RoomPoint camera{};
+
+    while (frames < frame_budget && renderer.alive()) {
+        const auto frame_started = std::chrono::steady_clock::now();
+
+        const auto* keys = SDL_GetKeyboardState(nullptr);
+        const bool kb_left = keys[SDL_SCANCODE_LEFT] != 0 || keys[SDL_SCANCODE_A] != 0;
+        const bool kb_right = keys[SDL_SCANCODE_RIGHT] != 0 || keys[SDL_SCANCODE_D] != 0;
+        const bool kb_up = keys[SDL_SCANCODE_UP] != 0 || keys[SDL_SCANCODE_W] != 0;
+        const bool kb_down = keys[SDL_SCANCODE_DOWN] != 0 || keys[SDL_SCANCODE_S] != 0;
+        pads.poll();
+        const isaec::engine::GamepadState& pad = pads.states()[0];  // player 1
+        const isaec::engine::SandboxMove move =
+            isaec::engine::sandbox_axes(kb_left, kb_right, kb_up, kb_down, pad);
+        entity = isaec::engine::room_move(entity, move, geometry, kEntitySize,
+                                          kSpeedPxPerSec, kDt);
+        camera = isaec::engine::room_camera(entity, static_cast<isaec::f32>(width),
+                                            static_cast<isaec::f32>(height), geometry);
+
+        draw_rect(geometry.origin.x - camera.x, geometry.origin.y - camera.y, room_w,
+                  room_h, 36, 36, 44, 1.0f);
+        for (isaec::u32 cy = 0; cy < geometry.height; ++cy) {
+            for (isaec::u32 cx = 0; cx < geometry.width; ++cx) {
+                if (!isaec::engine::room_is_wall(geometry, static_cast<isaec::i32>(cx),
+                                                 static_cast<isaec::i32>(cy))) {
+                    continue;
+                }
+                const isaec::f32 wx = geometry.origin.x +
+                                      geometry.cell * static_cast<isaec::f32>(cx) -
+                                      camera.x;
+                const isaec::f32 wy = geometry.origin.y +
+                                      geometry.cell * static_cast<isaec::f32>(cy) -
+                                      camera.y;
+                draw_rect(wx, wy, geometry.cell, geometry.cell, 150, 150, 160, 1.0f);
+            }
+        }
+        for (const isaec::engine::RoomCell& door : geometry.doors) {
+            const isaec::f32 dx = geometry.origin.x +
+                                  (static_cast<isaec::f32>(door.x) + 0.5f) * geometry.cell -
+                                  camera.x;
+            const isaec::f32 dy = geometry.origin.y +
+                                  (static_cast<isaec::f32>(door.y) + 0.5f) * geometry.cell -
+                                  camera.y;
+            draw_rect(dx - geometry.cell * 0.4f, dy - geometry.cell * 0.4f,
+                      geometry.cell * 0.8f, geometry.cell * 0.8f, 20, 20, 26, 1.0f);
+        }
+        for (const isaec::data::RoomSpawn& spawn : room.spawns) {
+            const isaec::f32 sx = geometry.origin.x +
+                                  (static_cast<isaec::f32>(spawn.x) + 0.5f) * geometry.cell -
+                                  camera.x;
+            const isaec::f32 sy = geometry.origin.y +
+                                  (static_cast<isaec::f32>(spawn.y) + 0.5f) * geometry.cell -
+                                  camera.y;
+            draw_rect(sx - geometry.cell * 0.2f, sy - geometry.cell * 0.2f,
+                      geometry.cell * 0.4f, geometry.cell * 0.4f, 220, 80, 80, 1.0f);
+        }
+        draw_rect(entity.x - camera.x - kEntitySize * 0.5f,
+                  entity.y - camera.y - kEntitySize * 0.5f, kEntitySize, kEntitySize,
+                  235, 235, 245, 1.0f);
+        renderer.present();
+        ++frames;
+        const auto spent = std::chrono::steady_clock::now() - frame_started;
+        busy_ms += std::chrono::duration<double, std::milli>(spent).count();
+        if (spent < kFrameTime) std::this_thread::sleep_for(kFrameTime - spent);
+    }
+
+    const double elapsed =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    renderer.destroy_texture(tex);
+    renderer.shutdown();
+    std::printf("frames    %lld\n", static_cast<long long>(frames));
+    std::printf("elapsed   %.3f s\n", elapsed);
+    if (frames > 0) {
+        std::printf("pacing    avg=%.3f ms est=%.2f Hz\n",
+                    busy_ms / static_cast<double>(frames),
+                    static_cast<double>(frames) / elapsed);
+    }
+    std::printf("draws     %lld\n", static_cast<long long>(renderer.draw_calls()));
+    std::printf("presented %lld\n", static_cast<long long>(renderer.presented()));
+    std::printf("textures  %lld live\n", static_cast<long long>(renderer.live_textures()));
+    std::printf("position  x=%.2f y=%.2f (room px)\n", entity.x, entity.y);
+    std::printf("camera    x=%.2f y=%.2f (room px)\n", camera.x, camera.y);
     return 0;
 }
 
@@ -851,6 +1026,8 @@ int isaec_window_main(int argc, char** argv) {
                      "[animation] [frames] [width] [height] [sheet-archive.a]"
                      "  |  isaec_window room <rooms.a> <entry> <room-index> "
                      "[frames] [width] [height]"
+                     "  |  isaec_window walk <rooms.a> <entry> <room-index> "
+                     "[frames] [width] [height]"
                      "  |  isaec_window tone [seconds] [frequency]"
                      "  (frames 0 = play until Esc)\n");
         return 2;
@@ -943,6 +1120,29 @@ int isaec_window_main(int argc, char** argv) {
                         static_cast<isaec::usize>(std::strtoull(entry_arg.c_str(), nullptr, 10)),
                         static_cast<isaec::usize>(std::strtoull(room_arg.c_str(), nullptr, 10)),
                         room_frames, room_width, room_height);
+    }
+
+    if (source == "walk") {
+        const std::string archive_path = next_arg(argc, argv, cursor, "");
+        const std::string entry_arg = next_arg(argc, argv, cursor, "");
+        const std::string room_arg = next_arg(argc, argv, cursor, "");
+        if (archive_path.empty() || entry_arg.empty() || room_arg.empty()) {
+            std::fprintf(stderr,
+                         "usage: isaec_window walk <rooms.a> <entry> <room-index> "
+                         "[frames] [width] [height]\n");
+            return 2;
+        }
+        isaec::u64 walk_frames = static_cast<isaec::u64>(
+            std::strtoull(next_arg(argc, argv, cursor, "300").c_str(), nullptr, 10));
+        if (walk_frames == 0) walk_frames = ~isaec::u64{0};
+        const isaec::i32 walk_width = static_cast<isaec::i32>(
+            std::strtol(next_arg(argc, argv, cursor, "1280").c_str(), nullptr, 10));
+        const isaec::i32 walk_height = static_cast<isaec::i32>(
+            std::strtol(next_arg(argc, argv, cursor, "720").c_str(), nullptr, 10));
+        return run_walk(archive_path,
+                        static_cast<isaec::usize>(std::strtoull(entry_arg.c_str(), nullptr, 10)),
+                        static_cast<isaec::usize>(std::strtoull(room_arg.c_str(), nullptr, 10)),
+                        walk_frames, walk_width, walk_height);
     }
 
     if (source == "slice") {

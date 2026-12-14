@@ -86,6 +86,10 @@ M1 is a **room**, not a floor, menu, save system, or mod host.
 The critical path is #183 and #193, then #194 and #195. #196 is a guardrail and
 can land in parallel.
 
+Status (2026-12-14): #183 is implemented and tested on
+`fix/183-room-collision-camera` — per-axis collision, sliding, door passability
+and a clamped/centring camera over real `rooms.a` geometry. #193 is next.
+
 ## M2: floor loop and game shell
 
 M2 turns the room into a game loop:

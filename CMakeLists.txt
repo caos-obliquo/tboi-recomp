@@ -156,6 +156,7 @@ add_library(isaec_core
   src/engine/clock.cpp
   src/engine/input.cpp
   src/engine/sandbox.cpp
+  src/engine/room_move.cpp
   src/engine/animation.cpp
   src/engine/framebuffer.cpp
   src/engine/audio_mixer.cpp
