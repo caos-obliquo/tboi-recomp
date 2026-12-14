@@ -37,9 +37,9 @@ clean-room project cannot be built on a tampered artifact.
 | Payload codec | `0x00` XOR keystream, `0x01` LZW (§32), `0x02` chunked DEFLATE (§30.1); 2647 entries in an unresolved third arm |
 | PNG decoding | from an in-memory buffer, via libpng |
 | Headless binary | reads an archive, decodes, counts draws, exits |
-| Windowed binary | SDL2 window; draws real ANM2 layers, packed rooms, and the white-box sandbox |
+| Windowed binary | SDL2 window; draws real ANM2 layers, packed rooms, the white-box sandbox and a real-room walk with collision/camera |
 | Native binding surface | **911 bodies located, named and class-attributed (64 classes); 911 decompiled; 372 Lua members implemented; 0/911 closure bodies translated** |
-| Playable slice (M1) | **not started** — one real room on Linux; plan in [`playable-slice-plan.md`](playable-slice-plan.md), epic [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) |
+| Playable slice (M1) | **in progress** — collision/camera (#183) on `fix/183-room-collision-camera`; one real room on Linux, plan in [`playable-slice-plan.md`](playable-slice-plan.md), epic [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) |
 
 Closing that gap is the whole ballgame. The binding surface is the per-frame
 cost centre — `repentogxm` measures its own port and concludes that below 60 FPS
@@ -54,7 +54,7 @@ it needs enough native and engine work to own a room, a player, and entities.
 
 ```sh
 cmake -S . -B build -j$(nproc) && cmake --build build -j$(nproc)
-./build/tests/isaec_tests                                       # 239 cases, 0 failed
+./build/tests/isaec_tests                                       # 250 cases, 0 failed
 ./build/isaec_headless <install>/resources/packed/graphics.a 0 120 640 480
 ```
 
@@ -2214,3 +2214,48 @@ The missing work is the update loop that owns a room, player, and entities:
 The decision gate after M1 is whether the room is stable and actually playable,
 not how many functions are implemented. If it is not, the honest close is a
 documented prototype, not a claim of full parity.
+
+## 56. A real room walks: per-axis collision and a clamped camera (#183)
+
+M1's first code task is in `include/isaec/engine/room_move.hpp` and
+`src/engine/room_move.cpp`, both SDL-free. `RoomGeometry` carries an origin, a
+cell size, the room's grid width/height and the door cells; `room_move` takes
+the existing `SandboxMove` axes and applies movement **x first, then y**. Each
+axis is clamped against the wall cells that overlap the entity's span on the
+other axis: the border ring is wall except where a door cell sits, a blocked
+axis stops exactly at the wall face and the other axis still moves (sliding).
+Because the clamp is computed from the wall face rather than by sub-stepping,
+one huge `speed * dt` step cannot tunnel through a wall. The outer room rectangle
+is still a hard bound; walking through a door does not change rooms until M2.
+
+`room_camera(target, view_w, view_h, geometry)` follows the target and clamps to
+the room rectangle, and centres any axis whose room dimension is smaller than
+the viewport (the result can be negative, which is intentional).
+
+The runner route is `isaec_window walk <rooms.a> <entry> <room-index> [frames]
+[width] [height]`. It reads one real stage list, builds the geometry from the
+room's real width/height/door cells, draws 64 px white-box tiles, and moves a
+32 px square at 240 px/s on a fixed 60 Hz step with arrows/WASD or pad 0. Tiles,
+props, entity art and the shipping collision shape are **not** decoded; the cell
+size is a chosen white-box constant, not a measurement.
+
+Measured before opening the PR:
+
+- baseline `main` at `c69a195`: 239 cases, 0 failed;
+- with `room_move` + 11 tests: **250 cases, 0 failed**;
+- `-DISAEC_WITH_AUDIO=OFF`: **242 cases, 0 failed**;
+- Debug ASan/UBSan (`-fsanitize=address,undefined`, leak detection on):
+  **250 cases, 0 failed**, no sanitizer report;
+- real install, 5 frames at 480x270: entry 1, 572 rooms, index 0 is 15x9 cells
+  (960x576 px) with 4 doors; the walker starts at (480, 288) and the camera at
+  (240, 153), 230 draws, 5 presented, 0 live textures.
+
+Ordinary rooms in `rooms.a` literally store the six-byte name `(null)`; `room`
+and `walk` both print it. That is source data, not a formatting bug — do not
+spend time chasing it.
+
+**Not established:** tile/entity art, room transitions, door destinations, the
+shipping collision shape or pixel parity, and any camera behaviour beyond the
+rectangle clamp. The next M1 step is the runtime asset provider (#193).
+
+---

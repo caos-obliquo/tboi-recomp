@@ -15,16 +15,17 @@ it. Update this file in the same commit as the work it describes.
 | Lua surface recovered | 1,464 members (1,003 methods + 461 properties, 64 classes + 3 namespaces) | `README.md` |
 | Lua members implemented | 372 | `README.md` |
 | closure bodies decompiled | 911 / 911 | `README.md` |
-| test suite (main at `1a876cc`) | 232 cases, 0 failed; 224 with `ISAEC_WITH_AUDIO=OFF` | `./build/tests/isaec_tests` |
+| test suite (branch `fix/183-room-collision-camera`) | 250 cases, 0 failed; 242 with `ISAEC_WITH_AUDIO=OFF` | `./build/tests/isaec_tests` |
 | mode 0x02 in `repentance.a` | 1,533 decoded / 4,180 (378 stored-record, 1,155 chunked) | `docs/arch000-format.md` §9.5 |
 
 ## Current plan
 
 M1 is one real room on Linux, not a floor or a menu. The authoritative plan is
 [`docs/playable-slice-plan.md`](docs/playable-slice-plan.md); the tracking epic is
-[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). M1 code has not
-started. The next probes are #183 (collision/camera), #193 (asset provider),
-#194 (room composition) and #195 (smoke harness); #196 is the M0 guardrail.
+[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). M1 has started:
+#183 (collision/camera) is implemented and tested on
+`fix/183-room-collision-camera`; #193 (asset provider), #194 (room composition)
+and #195 (smoke harness) are next, and #196 is the M0 guardrail.
 
 ## Per subsystem
 
@@ -41,8 +42,8 @@ started. The next probes are #183 (collision/camera), #193 (asset provider),
 | Input | original path unmapped | engine XInput-shaped state + SDL2 gamepad backend | not wired to gameplay; original path unknown | trace original input poll in REA |
 | Audio | OpenAL | injected `Audio` interface with null and SDL2 backends, 16-voice refuse-new mixer, generated-tone tests (#165) | original OpenAL calls not hooked; no game audio decrypted or shipped | hook the original OpenAL sfx path or the Lua sfx calls |
 | Menus / save / rooms | menus/save unmapped; rooms parsed | rooms parsed and drawn from `rooms.a`; menus and save absent | menu/save entry points unmapped | map menu and save entry points in REA (M2) |
-| Playable slice (M1) | one room, player, collision, camera, tears, one enemy, one pickup, health | not started | depends on #183/#193/#194/#195 | direct-launch room with deterministic smoke |
-| Linux target | desktop run + frame pacing | clean-clone build, 232 tests on main (224 with `ISAEC_WITH_AUDIO=OFF`), visible slice, ANM2 capture | README Linux section not written yet | document the desktop build and run on the current `main` |
+| Playable slice (M1) | one room, player, collision, camera, tears, one enemy, one pickup, health | collision/camera and a real-room walker landed on `fix/183-room-collision-camera`; room composition and entities absent | depends on #193/#194/#195 | direct-launch room with deterministic smoke |
+| Linux target | desktop run + frame pacing | clean-clone build, 250 tests on `fix/183-room-collision-camera` (242 with `ISAEC_WITH_AUDIO=OFF`), visible slice, real-room walk, ANM2 capture | README Linux section not written yet | document the desktop build and run on the current `main` |
 | Android target | shipped arm64 build | `android-arm64` + `android-apk` green; APK 3,929,475 bytes sha256 `019573ac…a724d` | never run on a physical device (adb empty) | install the APK on the maintainer's phone, capture logcat + screenshot (#66) |
 
 ## Known differences / not established

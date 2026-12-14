@@ -18,6 +18,7 @@ set(ISAEC_TEST_SRC
     ${CMAKE_SOURCE_DIR}/src/platform/null_renderer.cpp
     test_input.cpp
     test_sandbox.cpp
+    test_room_move.cpp
     test_audio.cpp
     ${CMAKE_SOURCE_DIR}/src/platform/null_audio.cpp
 )
