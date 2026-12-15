@@ -3,7 +3,7 @@
 //
 // Entry names are not stored; only their hashes are. resource_name_hash() and
 // NameTable recover them against a shipped resource-path manifest, which
-// resolves 81.46% of the entries in the installed archives. See
+// resolves 81.59% of the entries in the installed archives. See
 // docs/arch000-format.md section 11.
 
 #ifndef ISAEC_DATA_ARCHIVE_HPP
