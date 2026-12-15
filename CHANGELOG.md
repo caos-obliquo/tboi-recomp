@@ -4154,6 +4154,554 @@ After merge, the workflow itself will push `release/changelog` and open the catc
 - `docs/HANDOFF.md`
 
 
+## [0.1.20] - 2026-12-15
+
+### Merged: [#197](https://github.com/caos-obliquo/tboi-recomp/pull/197) — docs(plan): anchor the first playable slice [#192]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-14  **Files:** 8 changed, +370/-76.
+
+<details>
+<summary>Pull request body</summary>
+
+## What this changes
+
+- Adds `docs/playable-slice-plan.md`, the authoritative execution plan: **M1 is one real room on Linux x86_64**, then M2 floor/shell, M3 Android parity, M4 optional parity.
+- Rewrites the roadmap around the M0-M4 milestones and removes dead PR/sound/heat blockers.
+- Adds a clear **not static recompilation** section. This project does not lift `isaac-ng.exe` machine code, does not load the original binary, and does not re-link it.
+- Corrects the output order to **Linux first, then Android**, and removes stale "0 implemented", "draws nothing", old-hash, and "nothing to draw" claims.
+- Updates `README.md`, `MAP.md`, `PROGRESS.md`, `docs/HANDOFF.md` §1/§2/§55, `docs/handoff.md` (archived banner), and the `AGENTS.md` cross-document list.
+
+## Why
+
+The project already spent its discovery budget on the binding surface, ANM2/ARCH000/room parsing, renderer, audio, and input. The missing piece is an update loop that owns a room, a player, and entities. Full 1:1 content parity is a multi-year tail, not the gate. M1 is deliberately one room, not a floor, menu, save system, or mod host.
+
+Tracking epic: #192. Child work: #183 (collision/camera), #193 (asset provider), #194 (room composition), #195 (smoke harness), #196 (content-blocklist CI).
+
+## Verification
+
+- `cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j$(nproc)`
+- `./build/tests/isaec_tests` → **239 cases, 0 failed**
+- `git diff --check` clean
+- Docs/comment only; no engine behavior, no game bytes.
+
+Refs #192.
+
+</details>
+
+#### Closes
+
+- [` `] [#183](https://github.com/caos-obliquo/tboi-recomp/issues/183) Walk a real room: per-axis wall collision and a clamped camera (open)
+- [` `] [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) Epic: first playable slice - one real room on Linux, then Android parity (open)
+- [`x`] [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193) M1: runtime asset provider from the user's install (closed)
+- [` `] [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) M1: compose the first playable room (player, tears, enemy, pickup, health) (open)
+- [` `] [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) M1: deterministic smoke harness and evidence capture (open)
+- [` `] [#196](https://github.com/caos-obliquo/tboi-recomp/issues/196) M0: content-blocklist CI for game assets and oversized files (open)
+
+#### Commits
+
+- `dbb347ae` docs(plan): anchor the first playable slice and rewrite the roadmap […
+  …#192]
+  Add the execution plan that replaces 'full 1:1 port' as the success criterion with one real room on Linux, then Android. The plan names M0-M4, the M1 acceptance criteria, the work map (#183, #193-#196), non-goals, risks and the decision gate.
+  Clarify that this is a clean-room reimplementation, not static recompilation: no isaac-ng.exe machine code is lifted, loaded or re-linked. Correct the stale Linux/Android order, the '0 implemented' and 'draws nothing' claims, the dead PR blockers, and the old hash. Mark docs/handoff.md as an archived snapshot and add the plan to the cross-document list.
+  Plan-only change; no engine behavior. Test suite: 239 cases, 0 failed.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `AGENTS.md` | 3 | 0 |
+| `MAP.md` | 11 | 9 |
+| `PROGRESS.md` | 10 | 1 |
+| `README.md` | 50 | 12 |
+| `docs/HANDOFF.md` | 44 | 12 |
+| `docs/handoff.md` | 6 | 0 |
+| `docs/playable-slice-plan.md` | 167 | 0 |
+| `docs/roadmap.md` | 79 | 42 |
+
+#### Documentation
+
+- `AGENTS.md`
+- `MAP.md`
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/handoff.md`
+- `docs/playable-slice-plan.md`
+- `docs/roadmap.md`
+
+
+### Merged: [#199](https://github.com/caos-obliquo/tboi-recomp/pull/199) — feat(engine): walk a real room with per-axis collision and a camera [#183]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-14  **Files:** 10 changed, +789/-16.
+
+<details>
+<summary>Pull request body</summary>
+
+## Summary
+
+M1's first code task: walk one real `rooms.a` room with white-box geometry, per-axis collision and a following camera. No game bytes, no machine code lifted, no change to the binding surface.
+
+- `include/isaec/engine/room_move.hpp` + `src/engine/room_move.cpp` (SDL-free): `RoomGeometry{origin, cell, width, height, doors}`, `room_is_wall`, `room_move`, `room_camera`.
+- Movement is x first, then y. The border ring is wall except door cells. A blocked axis stops exactly at the wall face and the other axis slides; because the clamp uses the wall face, one large `speed * dt` cannot tunnel. The outer rectangle stays a hard bound until room transitions exist (M2).
+- `room_camera` follows the entity, clamps inside the room rectangle and centres an axis smaller than the viewport.
+- `isaec_window walk <rooms.a> <entry> <room-index> [frames] [width] [height]` draws a real floor plan as 64 px white-box tiles and moves a 32 px square at 240 px/s on a fixed 60 Hz step (keyboard or XInput-shaped pad 0). It prints room size, doors/spawns, frames, elapsed, pacing, draws, presented, live textures, final position and camera.
+- 11 new tests: wall stop, slide, corner, door passability vs adjacent border wall, large-dt tunnelling, zero move/zero dt/negative dt/zero speed, degenerate geometry, camera edges, centring, non-zero origin.
+- README Progress, README run section, PROGRESS.md, `docs/playable-slice-plan.md` and HANDOFF §56 updated in the same commit.
+
+## Verification (run in this tree)
+
+| Build | Result |
+|---|---|
+| baseline `main` @ `c69a195` | **239 cases, 0 failed** |
+| this branch, RelWithDebInfo | **250 cases, 0 failed** |
+| this branch, `-DISAEC_WITH_AUDIO=OFF` | **242 cases, 0 failed** |
+| Debug ASan/UBSan (`-fsanitize=address,undefined`, `ASAN_OPTIONS=detect_leaks=1`) | **250 cases, 0 failed**, no sanitizer report |
+
+Real install headless run (5 frames, 480x270):
+
+```
+rooms     entry 1, 572 rooms, showing index 0
+room      (null) (type 0 variant 0 difficulty 1 15x9 cells, 960.0 x 576.0 px)
+doors     4, spawns 0
+position  x=480.00 y=288.00 (room px)
+camera    x=240.00 y=153.00 (room px)
+frames    5
+draws     230
+presented 5
+textures  0 live
+```
+
+The `(null)` room name is the six bytes literally stored in `rooms.a` for an ordinary room (confirmed at the parser: `name_length=6`, bytes `( n u l l )`). `isaec_window room` printed the same before this change; it is source data, not a formatting bug.
+
+## Not established
+
+- Tiles, props, entity types/art: still white boxes.
+- Room transitions and door destinations: door cells are passable but lead nowhere; the outer rectangle is a hard bound.
+- The shipping collision shape and any pixel/gameplay parity; the 64 px cell and 32 px square are chosen white-box constants.
+- Camera behaviour beyond the rectangle clamp and axis centring.
+
+## Issue
+
+Refs #183. Part of the M1 critical path in #192.
+
+</details>
+
+#### Closes
+
+- [` `] [#183](https://github.com/caos-obliquo/tboi-recomp/issues/183) Walk a real room: per-axis wall collision and a clamped camera (open)
+- [` `] [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) Epic: first playable slice - one real room on Linux, then Android parity (open)
+
+#### Commits
+
+- `d17fafbd` feat(engine): walk a real room with per-axis collision and a camera […
+  …#183]
+  M1's first code task: make one real `rooms.a` room walkable before any
+  asset or entity work. `room_move` is SDL-free and takes the room's real
+  width, height and door cells. Movement is x then y; each axis stops at the
+  wall face, so a blocked axis slides and a large `speed * dt` cannot tunnel
+  through the one-cell border. Door cells are passable but still bounded by
+  the room rectangle because transitions are M2. `room_camera` follows the
+  walker, clamps to the room and centres an axis smaller than the viewport.
+  `isaec_window walk <rooms.a> <entry> <index>` draws the real floor plan as
+  64 px white-box tiles and moves a 32 px square with keyboard or pad 0. The
+  model is explicit white box: tiles, props, entity art and the shipping
+  collision shape are not decoded.
+  Verified: 250 cases, 0 failed (239 before); 242 with ISAEC_WITH_AUDIO=OFF;
+  250 under Debug ASan/UBSan with no report. Real install, 5 frames at
+  480x270: basement entry 1, room 0 is 15x9 cells / 960x576 px with 4 doors,
+  camera (240,153), 230 draws, 5 presented.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `PROGRESS.md` | 7 | 6 |
+| `README.md` | 25 | 6 |
+| `docs/HANDOFF.md` | 48 | 3 |
+| `docs/playable-slice-plan.md` | 4 | 0 |
+| `include/isaec/engine/room_move.hpp` | 79 | 0 |
+| `src/engine/room_move.cpp` | 185 | 0 |
+| `src/platform/sdl_main.cpp` | 201 | 1 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_room_move.cpp` | 238 | 0 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#200](https://github.com/caos-obliquo/tboi-recomp/pull/200) — feat(engine): load the M1 assets from the user's install [#193]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-14  **Files:** 13 changed, +1785/-67.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #193.
+
+## Why
+
+Every existing route took an archive *path*, so it hardcoded which file an asset lived in, and nothing could report a missing install as a missing install. #193 replaces that with one provider configured by an install root, so the M1 room can load all five assets it needs and fail loudly when one is absent.
+
+## What
+
+- `isaec::engine::AssetProvider` (SDL-free, `include/isaec/engine/asset_provider.hpp`, `src/engine/asset_provider.cpp`): validates `<root>/resources/packed`; resolves `<name>` inside it while rejecting `/`, `\` and `..`; caches an archive after its first successful open; finds resources by `data::resource_name_hash` over `Archive::entries()` (no manifest needed); typed errors `install_missing`, `archive_missing`, `invalid_archive_name`, `resource_missing`, `decode_failed`, `unsupported_mode`, `malformed_asset`; surface `read_entry`, `read`, `read_image`, `read_anm2`, `read_sound`. `read_anm2` resolves **every** declared spritesheet and treats a missing one as a hard error.
+- `data::decode_wav` (`include/isaec/data/wav.hpp`, `src/data/wav.cpp`): RIFF/WAVE 16-bit PCM mono/stereo, unknown chunks skipped with their pad byte; 8/24/32-bit, float, compressed, truncated and empty data rejected with a `wav:` error.
+- `isaec_window walk <install-root> [room-index] [frames] [width] [height]` (defaults 0 / 300 / 1280x720) loads `rooms.a` entry 1, the player document with both sheets, the basement floor and `resources/sfx/tear block.wav` through the provider and prints one evidence line each. Rendering stays white box.
+- 28 tests: `tests/test_wav.cpp` (12) and `tests/test_asset_provider.cpp` (16) over synthetic temp archives, so the suite never needs the game. The real-install case is gated by `ISAEC_TBOI_INSTALL`: silent when unset, loud when set but unusable.
+- Docs in this commit: README Progress + walk command + `ISAEC_TBOI_INSTALL`, `PROGRESS.md`, HANDOFF §57, `playable-slice-plan.md`.
+
+## Evidence (all run in this session)
+
+Reference install is the current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated 2026-11-27).
+
+```
+clean RelWithDebInfo build                         278 cases, 0 failed
+-DISAEC_WITH_AUDIO=OFF                             270 cases, 0 failed
+Debug ASan/UBSan (-fsanitize=address,undefined)    278 cases, 0 failed, no report
+same, with ISAEC_TBOI_INSTALL set                  278 cases, 0 failed, no report
+ISAEC_TBOI_INSTALL=<install> ./build/tests/isaec_tests
+  real install: rooms.a entry 1 572 rooms; player 258304 bytes, 2 sheets; floor 468x468; sfx 44100 Hz 1 ch 7196 frames
+SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 5 480 270
+  install/rooms/player/floor/sfx evidence lines, exit 0, 230 draws, 5 presented,
+  0 live textures, position (480, 288), camera (240, 153), peak RSS 657892 KB
+negative: walk /tmp/opencode/no-such-install ...
+  install_missing: install missing: <root>/resources/packed is not a directory (expected <root>/resources/packed)   exit 1
+negative: walk "$GAME" 572 ...
+  rooms.a entry 1 has 572 rooms; index 572 is out of range                                                          exit 1
+```
+
+The walk peak RSS is the accepted cost of caching the 633 MB `afterbirthp.a` for M1.
+
+## Not established
+
+- The loaded art is **not composed** — the walker is still a white box; the floor texture is measured, not drawn.
+- The SFX is **decoded, not triggered** (no mixing, no trigger policy).
+- The mode 0x02 third arm (#110) is untouched; M1 does not depend on it, and the player entry it uses decodes cleanly.
+- No mod overlays, no full resource graph, no locale variants, no archive writing.
+- No Android check of the provider; no shipping-game behavioural or pixel parity.
+
+No game bytes are committed.
+
+</details>
+
+#### Closes
+
+- [` `] [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) Implement MiniZ stage for mode 0x02 and correct PRNG transcription (open)
+- [`x`] [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193) M1: runtime asset provider from the user's install (closed)
+
+#### Commits
+
+- `23ce4a97` feat(engine): load the M1 assets from the user's install [#193](https…
+  …://github.com/caos-obliquo/tboi-recomp/issues/193)
+  The walk route only ever read one archive path at a time, so every route
+  hardcoded which file an asset lived in and nothing could fail on a missing
+  install. #193 replaces that with one provider configured by an install root.
+  `isaec::engine::AssetProvider` validates `<root>/resources/packed`, resolves
+  archive names inside it while rejecting `/`, `\` and `..`, caches an archive
+  after its first successful open, and finds resources by full-path hash over the
+  archive index. Failures are typed (install_missing, archive_missing,
+  invalid_archive_name, resource_missing, decode_failed, unsupported_mode,
+  malformed_asset) instead of placeholders. `read_anm2` resolves every declared
+  spritesheet and treats a missing sheet as a hard error, which the #145 runner
+  previously handled by hand.
+  `data::decode_wav` adds the missing RIFF/WAVE reader: 16-bit PCM mono or
+  stereo, unknown chunks skipped, and 8/24/32-bit, float, compressed, truncated
+  and empty data rejected with a `wav:` error.
+  `isaec_window walk` now takes the install root and loads rooms.a entry 1, the
+  player document with both sheets, the basement floor and one SFX through the
+  provider, printing one evidence line each. Rendering is unchanged and still
+  white box: composition and SFX playback are #194.
+  Tests: 12 WAV + 16 provider cases over synthetic temp archives, so the suite
+  never needs the game; the real-install case runs only when ISAEC_TBOI_INSTALL
+  is set and is silent otherwise. 278 cases, 0 failed; 270 with
+  ISAEC_WITH_AUDIO=OFF; ASan/UBSan clean, including with the real install.
+  Measured on the reference install: 572 rooms, player 258304 bytes / 2 sheets,
+  floor 468x468, sfx 44100 Hz mono 7196 frames; walk peak RSS 657892 KB with the
+  633 MB afterbirthp.a cached.
+  Not established: art composition, SFX triggering, mod overlays, the full
+  resource graph, Android, and parity.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 2 | 0 |
+| `PROGRESS.md` | 14 | 6 |
+| `README.md` | 44 | 18 |
+| `docs/HANDOFF.md` | 97 | 6 |
+| `docs/playable-slice-plan.md` | 12 | 4 |
+| `include/isaec/data/wav.hpp` | 44 | 0 |
+| `include/isaec/engine/asset_provider.hpp` | 130 | 0 |
+| `src/data/wav.cpp` | 167 | 0 |
+| `src/engine/asset_provider.cpp` | 326 | 0 |
+| `src/platform/sdl_main.cpp` | 90 | 33 |
+| `tests/CMakeLists.txt` | 2 | 0 |
+| `tests/test_asset_provider.cpp` | 577 | 0 |
+| `tests/test_wav.cpp` | 280 | 0 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#190](https://github.com/caos-obliquo/tboi-recomp/pull/190) — docs(handoff): correct stale manifest counts
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-15  **Files:** 2 changed, +5/-5.
+
+<details>
+<summary>Pull request body</summary>
+
+Follow-up to the re-measurement in #110.
+
+Commit 5f55c0b moved name resolution to the current install — `filelist.txt` grew from 18,789 to 18,926 paths, so coverage is now **22,323 / 27,361 = 81.59%** and `afterbirthp.a` reaches **99.70%** — and updated `docs/arch000-format.md` §11 plus the coverage table in `docs/HANDOFF.md`. Two places were missed and still quoted the old manifest:
+
+- `docs/HANDOFF.md` §5.3: 18,789 → 18,926 paths, 99.58% → 99.70% for `afterbirthp.a`, and the derived unnamed share 18.5% → 18.4%.
+- `include/isaec/data/archive.hpp`: header still claimed 81.46%; now 81.59%.
+
+Historical references that explicitly describe the older 18,789-path install (e.g. the drift note at `docs/HANDOFF.md` line 157 and the correction paragraphs) are intentionally unchanged. The accidental-collision estimate remains ≈1.8% (4180 × 18926 / 2^32).
+
+Refs #110. Docs/comment only; no behaviour change.
+
+</details>
+
+#### Closes
+
+- [` `] [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) Implement MiniZ stage for mode 0x02 and correct PRNG transcription (open)
+
+#### Commits
+
+- `ae74d085` docs(handoff): correct stale manifest counts [#110](https://github.co…
+  …m/caos-obliquo/tboi-recomp/issues/110)
+  Commit 5f55c0b re-measured name resolution against the updated install
+  (22,323 / 27,361 = 81.59%, up from 22,186 / 27,236 = 81.46%) and updated
+  docs/arch000-format.md §11 plus the coverage table in docs/HANDOFF.md, but
+  left §5.3's body and the archive.hpp header on the old manifest.
+  Update the remaining §5.3 figures to the 18,926-path manifest: 18,926 paths
+  in place of 18,789, afterbirthp.a at 99.70% in place of 99.58%, and the
+  derived unnamed share from 18.5% to 18.4%. The collision estimate stays at
+  about 1.8% (4180 x 18926 / 2^32). Historical references that explicitly say
+  they describe the older 18,789-path install are left intact.
+- `75fafa4c` Merge branch 'main' into fix/110-stale-manifest-counts
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `docs/HANDOFF.md` | 4 | 4 |
+| `include/isaec/data/archive.hpp` | 1 | 1 |
+
+#### Documentation
+
+- `docs/HANDOFF.md`
+
+
+### Merged: [#126](https://github.com/caos-obliquo/tboi-recomp/pull/126) — chore(deps): bump actions/upload-artifact from 4 to 7
+
+**Author:** @app/dependabot  **Merged:** 2026-12-15  **Files:** 1 changed, +1/-1.
+
+<details>
+<summary>Pull request body</summary>
+
+Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 4 to 7.
+<details>
+<summary>Release notes</summary>
+<p><em>Sourced from <a href="https://github.com/actions/upload-artifact/releases">actions/upload-artifact's releases</a>.</em></p>
+<blockquote>
+<h2>v7.0.0</h2>
+<h2>v7 What's new</h2>
+<h3>Direct Uploads</h3>
+<p>Adds support for uploading single files directly (unzipped). Callers can set the new <code>archive</code> parameter to <code>false</code> to skip zipping the file during upload. Right now, we only support single files. The action will fail if the glob passed resolves to multiple files. The <code>name</code> parameter is also ignored with this setting. Instead, the name of the artifact will be the name of the uploaded file.</p>
+<h3>ESM</h3>
+<p>To support new versions of the <code>@actions/*</code> packages, we've upgraded the package to ESM.</p>
+<h2>What's Changed</h2>
+<ul>
+<li>Add proxy integration test by <a href="https://github.com/Link"><code>@​Link</code></a>- in <a href="https://redirect.github.com/actions/upload-artifact/pull/754">actions/upload-artifact#754</a></li>
+<li>Upgrade the module to ESM and bump dependencies by <a href="https://github.com/danwkennedy"><code>@​danwkennedy</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/762">actions/upload-artifact#762</a></li>
+<li>Support direct file uploads by <a href="https://github.com/danwkennedy"><code>@​danwkennedy</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/764">actions/upload-artifact#764</a></li>
+</ul>
+<h2>New Contributors</h2>
+<ul>
+<li><a href="https://github.com/Link"><code>@​Link</code></a>- made their first contribution in <a href="https://redirect.github.com/actions/upload-artifact/pull/754">actions/upload-artifact#754</a></li>
+</ul>
+<p><strong>Full Changelog</strong>: <a href="https://github.com/actions/upload-artifact/compare/v6...v7.0.0">https://github.com/actions/upload-artifact/compare/v6...v7.0.0</a></p>
+<h2>v6.0.0</h2>
+<h2>v6 - What's new</h2>
+<blockquote>
+<p>[!IMPORTANT]
+actions/upload-artifact@v6 now runs on Node.js 24 (<code>runs.using: node24</code>) and requires a minimum Actions Runner version of 2.327.1. If you are using self-hosted runners, ensure they are updated before upgrading.</p>
+</blockquote>
+<h3>Node.js 24</h3>
+<p>This release updates the runtime to Node.js 24. v5 had preliminary support for Node.js 24, however this action was by default still running on Node.js 20. Now this action by default will run on Node.js 24.</p>
+<h2>What's Changed</h2>
+<ul>
+<li>Upload Artifact Node 24 support by <a href="https://github.com/salmanmkc"><code>@​salmanmkc</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/719">actions/upload-artifact#719</a></li>
+<li>fix: update <code>@​actions/artifact</code> for Node.js 24 punycode deprecation by <a href="https://github.com/salmanmkc"><code>@​salmanmkc</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/744">actions/upload-artifact#744</a></li>
+<li>prepare release v6.0.0 for Node.js 24 support by <a href="https://github.com/salmanmkc"><code>@​salmanmkc</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/745">actions/upload-artifact#745</a></li>
+</ul>
+<p><strong>Full Changelog</strong>: <a href="https://github.com/actions/upload-artifact/compare/v5.0.0...v6.0.0">https://github.com/actions/upload-artifact/compare/v5.0.0...v6.0.0</a></p>
+<h2>v5.0.0</h2>
+<h2>What's Changed</h2>
+<p><strong>BREAKING CHANGE:</strong> this update supports Node <code>v24.x</code>. This is not a breaking change per-se but we're treating it as such.</p>
+<ul>
+<li>Update README.md by <a href="https://github.com/GhadimiR"><code>@​GhadimiR</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/681">actions/upload-artifact#681</a></li>
+<li>Update README.md by <a href="https://github.com/nebuk89"><code>@​nebuk89</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/712">actions/upload-artifact#712</a></li>
+<li>Readme: spell out the first use of GHES by <a href="https://github.com/danwkennedy"><code>@​danwkennedy</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/727">actions/upload-artifact#727</a></li>
+<li>Update GHES guidance to include reference to Node 20 version by <a href="https://github.com/patrikpolyak"><code>@​patrikpolyak</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/725">actions/upload-artifact#725</a></li>
+<li>Bump <code>@actions/artifact</code> to <code>v4.0.0</code></li>
+<li>Prepare <code>v5.0.0</code> by <a href="https://github.com/danwkennedy"><code>@​danwkennedy</code></a> in <a href="https://redirect.github.com/actions/upload-artifact/pull/734">actions/upload-artifact#734</a></li>
+</ul>
+<!-- raw HTML omitted -->
+</blockquote>
+<p>... (truncated)</p>
+</details>
+<details>
+<summary>Commits</summary>
+<ul>
+<li><a href="https://github.com/actions/upload-artifact/commit/cf430e030ddbb5b0abf93d22962f4752f3646cd9"><code>cf430e0</code></a> Merge pull request <a href="https://redirect.github.com/actions/upload-artifact/issues/822">#822</a> from actions/tunc-d-prepare-upload-v7-0-2</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/c2acdedd35a8824a1552c7137f8c18288c3ea469"><code>c2acded</code></a> chore: prepare v7.0.2 release</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/4687c1bbaa0a58abb517d90b4bbade6754c80c1a"><code>4687c1b</code></a> Merge pull request <a href="https://redirect.github.com/actions/upload-artifact/issues/821">#821</a> from actions/tunc-d-upload-artifact-package-bump</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/8cbe1bebdb858105d8fdd88f81404d4de4595719"><code>8cbe1be</code></a> Bump <code>@​actions/artifact</code> to 6.3.1</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"><code>043fb46</code></a> Merge pull request <a href="https://redirect.github.com/actions/upload-artifact/issues/797">#797</a> from actions/yacaovsnc/update-dependency</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/634250c1388765ea7ed0f053e636f1f399000b94"><code>634250c</code></a> Include changes in typespec/ts-http-runtime 0.3.5</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/e454baaac2be505c9450e11b8f3215c6fc023ce8"><code>e454baa</code></a> Readme: bump all the example versions to v7 (<a href="https://redirect.github.com/actions/upload-artifact/issues/796">#796</a>)</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/74fad66b98a6d799dc004d3353ccd0e6f6b2530e"><code>74fad66</code></a> Update the readme with direct upload details (<a href="https://redirect.github.com/actions/upload-artifact/issues/795">#795</a>)</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/bbbca2ddaa5d8feaa63e36b76fdaad77386f024f"><code>bbbca2d</code></a> Support direct file uploads (<a href="https://redirect.github.com/actions/upload-artifact/issues/764">#764</a>)</li>
+<li><a href="https://github.com/actions/upload-artifact/commit/589182c5a4cec8920b8c1bce3e2fab1c97a02296"><code>589182c</code></a> Upgrade the module to ESM and bump dependencies (<a href="https://redirect.github.com/actions/upload-artifact/issues/762">#762</a>)</li>
+<li>Additional commits viewable in <a href="https://github.com/actions/upload-artifact/compare/v4...v7">compare view</a></li>
+</ul>
+</details>
+<br />
+
+</details>
+
+#### Commits
+
+- `972c2216` chore(deps): bump actions/upload-artifact from 4 to 7
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 4 to 7.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/v4...v7)
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-version: '7'
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+  Signed-off-by: dependabot[bot] <support@github.com>
+- `af7a34b1` Merge branch 'main' into dependabot/github_actions/actions/upload-art…
+  …ifact-7
+- `b26485ec` Merge branch 'main' into dependabot/github_actions/actions/upload-art…
+  …ifact-7
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 1 | 1 |
+
+#### Discussion
+
+**@caos-obliquo** (2026-12-12):
+
+> @dependabot rebase
+>
+**@caos-obliquo** (2026-12-12):
+
+> @dependabot rebase
+>
+
+
+### Merged: [#191](https://github.com/caos-obliquo/tboi-recomp/pull/191) — docs(findings): exclude the shipped executable as the index hasher
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-15  **Files:** 5 changed, +318/-9.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #185.
+
+## What this establishes
+
+The ARCH000 index `crc` column is not computed by any code in the shipped
+`isaac-ng.exe` (sha256 `c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a`).
+The writer is build-side.
+
+`tools/probe_crc_tables.py` finds the exact 1024-byte standard zlib CRC-32
+table and counts 4-byte absolute immediates in executable sections:
+
+| table | file offset | VA | refs |
+|---|---|---|---|
+| A | `0x0073ef80` | `0x00b40980` | **0** |
+| B | `0x0076e430` | `0x00b6fe30` | **24** |
+
+All 24 references are inside twelve libpng chunk-CRC procedures (the `crc32()`
+primitive plus PNG writers/readers). The `Not a PNG file` control is found at
+`0x00bcbb9c`, and REA xrefs return the same 0 / 24 lists.
+
+A second zlib-compatible CRC-32 exists at `0x0068a270`, but it generates its own
+table at `0x00ca4920` and is called by save-game, netplay and entity code. The
+`0x04C11DB7` polynomial in `.text` is inside the Ogg Vorbis decoder. Neither
+touches the archive index.
+
+## Documents
+
+- `docs/binding-surface-findings.md` §28 — full reference list, function
+  ranges, per-function REA evidence IDs, dynamic-CRC caveat.
+- `docs/arch000-format.md` §7.2 — format-side write-up.
+- `docs/HANDOFF.md` §53 — handoff paragraph and issue closure.
+- `tools/README.md` — tool contract and limitations.
+
+## Limits
+
+The scanner matches absolute immediates, not decoded instructions, so it cannot
+exclude every runtime-computed address. It does not name the pipeline's
+algorithm, and it does not test whether the column protects anything. Mode
+`0x00` remains the failing positive control; no checksum is called verified.
+
+No game bytes are committed.
+
+</details>
+
+#### Closes
+
+- [`x`] [#185](https://github.com/caos-obliquo/tboi-recomp/issues/185) Find the code that reads the zlib CRC-32 table, to name or exclude the index fold (closed)
+
+#### Commits
+
+- `f4962913` docs(findings): exclude the shipped executable as the index hasher [#…
+  …185](https://github.com/caos-obliquo/tboi-recomp/issues/185)
+  The ARCH000 index crc column was known to be content-derived but unmatched by eight candidate folds, including on mode 0x00. This adds the binary probe that closes the question negatively.
+  tools/probe_crc_tables.py finds the exact 1024-byte standard zlib CRC-32 table, maps each hit to a VA and counts absolute immediates in executable sections. It finds two tables in .rdata: table A (0xb40980) has zero references; table B (0xb6fe30) has 24, all inside twelve libpng chunk-CRC procedures. A 'Not a PNG file' string control is found, and REA xrefs agree exactly.
+  A second zlib-compatible CRC-32 exists at 0x68a270, but it builds its own table at 0xca4920 and is called only by save-game, netplay and entity code; the 0x04C11DB7 polynomial belongs to the Ogg Vorbis decoder. Neither touches the archive index, so the writer is build-side. Findings 28, arch000 7.2 and HANDOFF 53 record the evidence and the limitation that this excludes literal table reads, not every possible runtime-computed address.
+- `a52ecd98` Merge branch 'main' into fix/185-crc-table-probe
+- `9f10b53e` Merge branch 'main' into fix/185-crc-table-probe
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `docs/HANDOFF.md` | 22 | 7 |
+| `docs/arch000-format.md` | 25 | 2 |
+| `docs/binding-surface-findings.md` | 80 | 0 |
+| `tools/README.md` | 23 | 0 |
+| `tools/probe_crc_tables.py` | 168 | 0 |
+
+#### Documentation
+
+- `docs/HANDOFF.md`
+- `docs/arch000-format.md`
+- `docs/binding-surface-findings.md`
+- `tools/README.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
