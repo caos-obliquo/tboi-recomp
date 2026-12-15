@@ -1178,6 +1178,20 @@ in `README.md`; the first physical run is an owner step and stays open on #66.
 the same commit passed unchanged. That is an upstream-registry flake, not a
 build defect — check the failing URL before changing the build.
 
+**Maven/Gradle 429 failure mode (#202, fixed 2026-12-15).** Maven Central and
+the Gradle plugin portal intermittently answer GitHub-hosted runners with
+`HTTP 429 Too Many Requests` while resolving the same artifacts (observed twice
+on 2026-12-15: runs 49434543570 and 49217212395, both passing unchanged on
+rerun). The `android-apk` job now (a) caches `~/.gradle/caches` keyed on the
+Gradle files and (b) runs the build through `tools/gradle-retry.sh`, which
+retries up to 4 attempts with exponential backoff **only** when the log
+contains `429` / `Too Many Requests`; any other failure exits immediately. The
+job's self-test step exercises one forced 429 followed by success each run.
+Decision: a red `android-apk` whose log shows a 429 **after** the retries are
+exhausted is still infrastructure, not a code defect — do not edit the build
+or remove the required context (`AGENTS.md` §6). Rerun `gh run rerun <run-id>
+--failed` once; if it fails without a 429, treat it as a real build failure.
+
 ## 32. Mode 0x01 LZW ported from the natives; #52
 
 Work on `fix/52-lzw-decoder`

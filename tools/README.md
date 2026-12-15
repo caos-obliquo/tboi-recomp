@@ -25,6 +25,7 @@ a binary **you** already own, from a path **you** pass in.
 | `probe_anm2_fps.py` | Proves whether the shipped ANM2 parser reads `Info@Fps` and which arithmetic advances the frame cursor. Byte-pattern based, with string and xref controls. | yes |
 | `probe_class_attribution.py` | Attributes every closure registration to the game class that owns it, classifies it (method / property / metamethod) and writes `bindings/code-derived-surface.json`. | yes |
 | `negctl-baseline.py` | Negative control for the test suite. Proves a green baseline can go red. | no |
+| `gradle-retry.sh` | Runs a command (the `android-apk` Gradle build) with bounded exponential-backoff retries only when the log contains an HTTP 429 / rate-limit error; non-rate-limit failures fail immediately. Does not cache or alter dependency resolution. | no |
 
 Current findings from these probes are written up in
 [`../docs/binding-surface-findings.md`](../docs/binding-surface-findings.md).
