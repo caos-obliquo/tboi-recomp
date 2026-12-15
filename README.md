@@ -3,14 +3,14 @@
 > ⚠️ !! WARNING !! ⚠️
 > **THE MOST AI-SLOP SHIT YOU HAVE EVER SEEN**
 >
-> This repository contains industrial quantities of AI-assisted reverse engineering, vibe coding, ugly experiments, suspiciously effective slop, and a clean-room engine that does not yet play a single frame.
+> This repository contains industrial quantities of AI-assisted reverse engineering, vibe coding, ugly experiments, suspiciously effective slop, and a clean-room engine that does not yet play the game.
 >
 > **If you are anti-AI, please close this repository now.** Continued exposure may be harmful to your blood pressure, sleep schedule, and faith in software engineering. Yes, it is AI-assisted. You have been warned.
 
 ---
 
 A clean-room reimplementation of *The Binding of Isaac: Repentance*, built to run
-on arm64 Android and Linux x86_64 from one source tree.
+on Linux x86_64 and arm64 Android from one source tree.
 
 **This is an independent project. It is not affiliated with, endorsed by, or
 connected to Nicalis or Edmund McMillen.** "The Binding of Isaac" is a trademark
@@ -22,6 +22,11 @@ aims to be compatible with.
 > bodies are decompiled. **372 members** are implemented, led by the binary-derived
 > `Vector`, `Color`, `RNG` and `BitSet128` classes; the rest still refuse loudly. Read
 > [Progress](#progress) before getting excited.
+>
+> **Current plan:** one real room, playable on Linux, then Android parity —
+> [playable-slice-plan.md](docs/playable-slice-plan.md), tracked in
+> [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). Full 1:1
+> content parity is not the gate.
 
 ---
 
@@ -32,6 +37,7 @@ aims to be compatible with.
 - [What is being rebuilt, and from what](#what-is-being-rebuilt-and-from-what)
 - [How this compares to other recompilations](#how-this-compares-to-other-recompilations)
 - [The binding surface](#the-binding-surface)
+- [Current plan](#current-plan)
 - [Project map (MAP.md)](MAP.md)
 - [Progress ledger (PROGRESS.md)](PROGRESS.md)
 - [Progress](#progress)
@@ -92,12 +98,13 @@ This is the distinction that matters most and that is most often gotten wrong:
 | | What it is | Detail |
 |---|---|---|
 | **Reference binary** | The thing being read | The **Windows PC / Steam build** — `isaac-ng.exe`, a **32-bit x86 PE**. *Not* an iOS or Android build. |
-| **Output target** | What this engine produces | **arm64-android** first, then **linux-x86_64**. |
+| **Output target** | What this engine produces | **linux-x86_64** first, then **arm64-android**. |
 
 The reference is a 32-bit Windows PE linked against DirectX 9 and Win32 audio.
-It cannot run on Android and never will. So it is not being ported, recompiled,
-or re-linked. What is being reimplemented is the portable half of the game: a
-data reader, a Lua VM, and the native functions the shipped Lua calls into.
+It cannot run on Android and never will. So it is not being ported, statically
+recompiled, or re-linked. What is being reimplemented is the portable half of the
+game: a data reader, a Lua VM, and the native functions the shipped Lua calls
+into.
 
 Why the PC build and not iOS? The iOS build is ARM64 Mach-O and would have been
 *easier* to analyse. It was rejected: the only iOS copy available was a pirated
@@ -266,6 +273,28 @@ established from the shipped DLL rather than assumed — see
 
 ---
 
+## Current plan
+
+This is a **clean-room reimplementation**, not a static recompiler: no
+`isaac-ng.exe` machine code is lifted into C/LLVM, no original binary is loaded,
+and nothing is re-linked. The name `tboi-recomp` is historical. The project
+reimplements the Lua-facing interface and the host systems, and reads the user's
+own assets at runtime.
+
+The execution plan is [playable-slice-plan.md](docs/playable-slice-plan.md);
+[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) tracks it:
+
+| Milestone | Scope |
+|---|---|
+| **M0** | Plan, docs, content-blocklist CI |
+| **M1** | One real room on Linux: real geometry, player body+head, collision/camera, tears, one enemy, one pickup, health, death/restart, one SFX, deterministic smoke |
+| **M2** | Floor loop and game shell: transitions, floor generation, HUD/menu, save/load, content spine |
+| **M3** | Android parity of the M1/M2 slice: NDK, touch, APK, device run |
+| **M4** | Optional full content/Lua/mod parity — only after M1-M3 are stable |
+
+M1 is a room, not a floor, menu, save system, or mod host. Android stays a CI
+and packaging target until M1 is real. Full 1:1 content parity is not a gate.
+
 ## Progress
 
 The shipped engine, its runtime stack and the subsystem inventory are mapped in
@@ -280,11 +309,14 @@ next probe is [`PROGRESS.md`](PROGRESS.md). This table is the human summary.
 | Directory-backed data source | **done** |
 | **ANM2 animation documents** | **loader and playback done** — `isaec::data::parse_anm2` reads spritesheets, layers, nulls, events, root/layer/null timelines and triggers (4104 of 4104 documents in three shipped archives, 345497 root+layer frames); `isaec::engine::AnimationPlayer` advances one frame per update tick (the shipped rule; `Info@Fps` is ignored), honours `Loop`, composes poses and delivers ordered triggers, and `isaec_window anm2` draws cropped layers from a real document; those layers composite into an engine-defined RGBA8 framebuffer (source-over, tint, alpha, nearest scale, pivot, clockwise rotation, clipping) before one upload per frame ([#139](https://github.com/caos-obliquo/tboi-recomp/issues/139)); the runner resolves every document spritesheet relative to that document and by resource hash, so a multi-sheet document binds each layer to its own sheet ([#145](https://github.com/caos-obliquo/tboi-recomp/issues/145)); a requested walk also plays the document's matching `Head<direction>` sibling so the player document draws body and head together ([#148](https://github.com/caos-obliquo/tboi-recomp/issues/148)); `isaec_window play` switches walk direction from arrows/WASD, pans the character inside a plain room and clamps it at the walls ([#152](https://github.com/caos-obliquo/tboi-recomp/issues/152), [#154](https://github.com/caos-obliquo/tboi-recomp/issues/154)); `Interpolated` keys blend toward the next key across their own `Delay` (rule from ANM2 oracles; easing strings unsupported). Runtime tick rate not captured ([#138](https://github.com/caos-obliquo/tboi-recomp/issues/138)) — [anm2-format.md](docs/anm2-format.md), [#124](https://github.com/caos-obliquo/tboi-recomp/issues/124), [#128](https://github.com/caos-obliquo/tboi-recomp/issues/128), [#135](https://github.com/caos-obliquo/tboi-recomp/issues/135) |
 | Headless renderer (counts, draws nothing) | **done** |
-| **Audio (interface, null and SDL2 backends)** | **done** — `isaec::engine::Audio` mirrors `Renderer` and is injected into `Engine`, which never creates it: stereo signed-16 output, 16 concurrent voices that refuse a 17th rather than stealing one, linear clamped volume, looping or one-shot playback, sound handles never reused. `NullAudio` counts every call and keeps the headless build valid; `SdlAudio` mixes through one platform-free `engine::AudioMixer` and plays through SDL2. The real callback is exercised by `./build/isaec_window tone 0.3 440` (`callback 13312 frames`) and, headless, by SDL's dummy driver in `tests/test_sdl_audio.cpp`; the generator writes a 440 Hz sine in memory, never game audio. No resampler yet, so a clip must match the 48 kHz output. `ISAEC_WITH_AUDIO=OFF` builds without SDL audio and runs 231 cases against 239 with it. Not established: game SFX/music hooks and the game's own channel policy — see [#64](https://github.com/caos-obliquo/tboi-recomp/issues/64) |
+| **Audio (interface, null and SDL2 backends)** | **done** — `isaec::engine::Audio` mirrors `Renderer` and is injected into `Engine`, which never creates it: stereo signed-16 output, 16 concurrent voices that refuse a 17th rather than stealing one, linear clamped volume, looping or one-shot playback, sound handles never reused. `NullAudio` counts every call and keeps the headless build valid; `SdlAudio` mixes through one platform-free `engine::AudioMixer` and plays through SDL2. The real callback is exercised by `./build/isaec_window tone 0.3 440` (`callback 13312 frames`) and, headless, by SDL's dummy driver in `tests/test_sdl_audio.cpp`; the generator writes a 440 Hz sine in memory, never game audio. No resampler yet, so a clip must match the 48 kHz output. `ISAEC_WITH_AUDIO=OFF` builds without SDL audio and runs 270 cases against 278 with it. Not established: game SFX/music hooks and the game's own channel policy — see [#64](https://github.com/caos-obliquo/tboi-recomp/issues/64) |
 | **Packed room lists (STB)** | **parsed and drawn** — `isaec::data::parse_rooms` reads the Rebirth/Repentance STB layout from `rooms.a` (`u32 count`; per room `u32 type`, `u32 variant`, `u8 difficulty`, `u16 nameLen`, name, `f32 weight`, stored `width-2`/`height-2`, door count, spawn count, doors `s16 x-1, s16 y-1, bool`, spawn stacks and entities); all 13 packed stage lists parse exactly except the truncated depths entry (503 claimed, 443 read), e.g. basement 572 rooms and cellar 570 consume 310,344 and 322,055 bytes exactly; `isaec_window room <rooms.a> <entry> <index>` draws floor, walls, door openings and spawn markers and prints the room metadata; 5 parser tests — see [#156](https://github.com/caos-obliquo/tboi-recomp/issues/156) |
 | **Windowed renderer (SDL2 backend)** | **textured quads and both sprite blend modes** — `isaec::platform::SdlRenderer` draws a real texture with per-call tint, alpha, scale, pivot and clockwise rotation, and maps alpha/additive/multiply to `SDL_BLENDMODE_BLEND`/`ADD`/`MOD`; `engine::Framebuffer` implements the same three modes in software. Destroying a texture twice is a no-op and handles are never renumbered; `update_texture` replaces pixels in place. **Pixel-verified headless** through SDL's dummy video driver in `tests/test_sdl_renderer.cpp`, including under ASan/UBSan; the null backend stays valid. Which blend mode the shipping game selects per draw is **not yet established** — see [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5) |
 | **Playtesting box (white-box sandbox)** | **done** — controllable room, no game data: a square entity moved by arrows/WASD or the stick of XInput-shaped pad 0 (deadzone applied in the engine layer), 60 Hz fixed-step movement in `src/engine/sandbox.cpp` clamped to the room, unit-covered in `tests/test_sandbox.cpp`; `./build/isaec_window slice`, `frames=0` plays until Esc — supersedes #67's fixed marker; see [#67](https://github.com/caos-obliquo/tboi-recomp/issues/67), [#79](https://github.com/caos-obliquo/tboi-recomp/issues/79) |
+| **Room walk (M1 collision/camera)** | **done** — `isaec::engine::room_move` is SDL-free geometry plus movement: the one-cell border of a real `rooms.a` room is a wall except where a door cell sits, movement is applied x then y, a blocked axis stops at the wall face and slides on the other, the clamp is exact so one large step cannot tunnel through a wall, and `room_camera` follows the walker, clamps to the room rectangle and centres an axis smaller than the viewport; 11 tests cover wall stop, slide, corner, door passability, large-step tunnelling, zero move, and camera edges/centring; `./build/isaec_window walk <install-root> <room-index>` draws the real floor plan and a controllable square, and loads the room list, player document and sheets, floor texture and one SFX through the asset provider ([#193](https://github.com/caos-obliquo/tboi-recomp/issues/193)). Still white box: tiles, props, entity art, room transitions and the shipping collision shape are not modelled — see [#183](https://github.com/caos-obliquo/tboi-recomp/issues/183) |
+| **Install asset provider (M1)** | **done** — `isaec::engine::AssetProvider` is SDL-free and configured with an install root: it validates `<root>/resources/packed`, resolves archive names inside it while rejecting `/`, `\` and `..`, caches each archive after its first successful open, and finds resources by full path through `data::resource_name_hash` over the archive index, so no manifest is required (`tools/ResourceExtractor/filelist.txt` stays a diagnostics aid). Failures are typed — `install_missing`, `archive_missing`, `invalid_archive_name`, `resource_missing`, `decode_failed`, `unsupported_mode`, `malformed_asset` — and carry a message instead of a placeholder, and `read_anm2` resolves **every** declared spritesheet, with a missing sheet a hard error. `data::decode_wav` is a minimal RIFF/WAVE decoder: 16-bit PCM mono or stereo, unknown chunks skipped, while 8/24/32-bit, float, compressed, truncated and empty files are rejected. 28 tests (12 WAV, 16 provider) build synthetic temporary archives, so the unit suite never needs the game; the real-install case runs only when `ISAEC_TBOI_INSTALL` is set and is silent otherwise. Measured on the reference install — the current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated 2026-11-27): `rooms.a` entry 1 = 572 rooms, player ANM2 258,304 bytes with 2 sheets, floor 468x468, and one SFX at 44.1 kHz mono, 7,196 frames; caching `afterbirthp.a` (633 MB) costs a measured peak RSS of 657,892 KB in the walk route — see [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193) |
 | **Controller input (XInput-shaped)** | **done** — engine layer: four pad slots, XInput `wButtons` bit layout, signed up-positive 16-bit thumbsticks, triggers 0–255, `dwPacketNumber` bumping on change, 7849 deadzone; **SDL2 backend** (`isaec::platform::SdlGamepadSource`) — device enumeration + hot-plug rescan + both-motor rumble; **159/159 tests green**; never run against a live game — see [#65](https://github.com/caos-obliquo/tboi-recomp/issues/65) |
+| **Playable slice (M1)** | **in progress** — collision/camera ([#183](https://github.com/caos-obliquo/tboi-recomp/issues/183)) and the install asset provider ([#193](https://github.com/caos-obliquo/tboi-recomp/issues/193)) are implemented on `feature/193-asset-provider`; plan: [one real room](docs/playable-slice-plan.md), tracked in [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). Still open: room composition, tears, one enemy, one pickup, health, death/restart, one SFX trigger, deterministic smoke. Not a floor, menu, save system, or mod host |
 | **Closure bodies located** | **911 distinct bodies** of 1064 call sites — accounting complete |
 | **Closure bodies decompiled** | **911 / 911**, 0 failures, classified into 11 shapes |
 | **Property-accessor ABI** | **recovered** — [§14](docs/binding-surface-findings.md) |
@@ -297,11 +329,11 @@ next probe is [`PROGRESS.md`](PROGRESS.md). This table is the human summary.
 | **Implemented classes** | **`Vector`** — 15 methods plus the class-table `FromAngle`, the `X`/`Y` properties and 6 metamethods (`__add`, `__sub`, `__mul`, `__div`, `__unm`, `__tostring`); the 22 native function bodies are translated from the reference binary, `Clamp`/`Clamped` and the arithmetic operand rules included ([§18](docs/binding-surface-findings.md)). **`Color`** — the 7 colour properties, 5 methods (`Reset`, `SetTint`, `SetColorize`, `SetOffset`, the undocumented `Lerp`) and `__mul`, from their native functions; the colorize block at offsets 16..28 is named ([§19](docs/binding-surface-findings.md)). **`RNG`** — the five methods (`GetSeed`, `SetSeed`, `RandomInt`, `RandomFloat`, `Next`) translated from their native functions, with the callable class table and 16-byte xorshift state; implementation and tests are green, the numeric oracle is still open ([§25](docs/binding-surface-findings.md)). **`BitSet128`** — the two methods (`Get`, `Set`), six bitwise/equality metamethods and the callable `BitSet128(low, high)` constructor, all translated from their native functions over the four-word payload; implementation and tests are fully static and green ([§26](docs/binding-surface-findings.md)). **`PosVel`** — the `Position` and `Velocity` properties, with the game's own field offsets ([§20](docs/binding-surface-findings.md)). **45 field classes** — every class whose properties are plain fields, generated from the measured layout: 327 field entries with the game's own offsets, types and widths (including the 17 string fields), `ActiveItemDesc`, `KColor`, `Entity`, `ProjectileParams`, `TearParams`, `Sprite` and 37 more ([§24](docs/binding-surface-findings.md)) |
 | **Field layout cross-check** | **105 recovered field offsets confirmed** against the Repentogon `.zhl` layouts — 11 under another name, 3 moved; **187 method names confirmed** ([§21](docs/binding-surface-findings.md)) |
 | Field layout | **21 classes with a complete layout**, 434 fields with an offset and a type (174 int, 104 float, 48 bool, 75 object) — **44 of the classes are implemented** as plain field objects, with 310 plain fields ([§24](docs/binding-surface-findings.md)) |
-| **Closure bodies implemented** | **0 / 911 translated** — the closures are glue; 42 native methods behind them are now translated from the binary (22 `Vector`, 6 `Color`, 5 `RNG`, 9 `BitSet128`) |
+| **Closure bodies implemented** | **0 / 911 closure bodies translated** — the closures are glue; 372 Lua members are implemented overall, including 42 native methods behind them (22 `Vector`, 6 `Color`, 5 `RNG`, 9 `BitSet128`) |
 | **Packed archive (`ARCH000`) container** | **container solved**; modes `0x00`, `0x01` (LZW from the natives) and `0x02` chunked implemented |
-| → `ARCH000` payload codec | **mode 0x02 mostly decoded** — stored records copy at `offset + 9` (378/378 PNGs valid), chunked entries inflate chunk-by-chunk with a `0x400` verbatim arm (1155 entries, 203/203 PNGs valid); 2647 entries remain an unresolved third arm and fail explicitly instead of returning noise; `tests/test_archive.cpp` runs a real-archive check when `ISAEC_TBOI_ARCHIVE` is set — see [#2](https://github.com/caos-obliquo/tboi-recomp/issues/2), [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) |
+| → `ARCH000` payload codec | **mode 0x02 mostly decoded** — stored records copy at `offset + 9` (378/378 PNGs valid), chunked entries inflate chunk-by-chunk with a `0x400` verbatim arm (1155 `repentance.a` entries, 203/203 PNGs valid); 18,128 of the 24,612 mode 0x02 entries across all 22 archives fail explicitly instead of returning noise (2,647 of them in `repentance.a`, and every one of those 2,647 was measured to contain a `0x400` chunk); `tests/test_archive.cpp` runs a real-archive check when `ISAEC_TBOI_ARCHIVE` is set — see [#2](https://github.com/caos-obliquo/tboi-recomp/issues/2), [#110](https://github.com/caos-obliquo/tboi-recomp/issues/110) |
 | → `ARCH000` 64-bit name hash | **not started** — see [#1](https://github.com/caos-obliquo/tboi-recomp/issues/1) |
-| **GPU rendering (`Renderer` backends)** | **textured quads, tint, alpha and blend modes implemented and pixel-tested** — `SdlRenderer` draws real textures with per-call tint, alpha, scale, pivot and clockwise rotation and maps `BlendMode::{alpha,additive,multiply}` to SDL `BLEND`/`ADD`/`MOD`; `NullRenderer` stays valid for headless CI; texture lifetime is covered (double destroy, bad handles, no reuse, `update_texture` keeps the handle). The suite reports 239 cases, 0 failed in both normal and local ASan/UBSan builds. Not established: which blend mode the shipping game selects per draw (named probe on [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)); bilinear filtering, palettes, shaders and GPU rounding are unmodelled |
+| **GPU rendering (`Renderer` backends)** | **textured quads, tint, alpha and blend modes implemented and pixel-tested** — `SdlRenderer` draws real textures with per-call tint, alpha, scale, pivot and clockwise rotation and maps `BlendMode::{alpha,additive,multiply}` to SDL `BLEND`/`ADD`/`MOD`; `NullRenderer` stays valid for headless CI; texture lifetime is covered (double destroy, bad handles, no reuse, `update_texture` keeps the handle). The suite reports 278 cases, 0 failed in both normal and local ASan/UBSan builds. Not established: which blend mode the shipping game selects per draw (named probe on [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)); bilinear filtering, palettes, shaders and GPU rounding are unmodelled |
 | Graphics/performance epic | **scoped, not started** — see [#19](https://github.com/caos-obliquo/tboi-recomp/issues/19) |
 | **Class coverage** | 64 classes + 3 global namespaces, every name code-derived |
 | **Repentance+ (2024 co-op update) API** | **not examined at all** — see [#6](https://github.com/caos-obliquo/tboi-recomp/issues/6) |
@@ -418,6 +450,49 @@ draws the 15x9 floor plan with walls, door openings and entity-spawn markers
 and entity types are not decoded yet; this is the real room geometry, not a
 playable stage.
 
+Walk the same real room with collision, a following camera, and the M1 assets
+loaded from the install:
+
+```sh
+GAME="$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth"
+./build/isaec_window walk "$GAME" 0 300 1280 720
+```
+
+The first argument is the install root — the directory that contains
+`resources/packed` — and there is no hardcoded Steam path anywhere in the engine.
+The optional arguments are room index (default `0`), frames (default `300`, `0`
+plays until Esc) and width/height (default `1280x720`). The route loads the
+basement list (`rooms.a` entry 1), the player document
+`resources/gfx/001.000_player.anm2` with both declared sheets, the basement floor
+`resources/gfx/backdrop/01_basement.png` and `resources/sfx/tear block.wav`
+through `isaec::engine::AssetProvider`, and prints `install`, `rooms`, `player`,
+`floor` and `sfx` evidence lines before the room summary. A missing install,
+missing archive, missing resource or unsupported codec mode exits `1` with a
+typed error as its first line. The room's real width, height and door cells come
+from `rooms.a`; the renderer draws them as 64 px white-box tiles with a 32 px
+controllable square (arrows/WASD or the stick of pad 0, 240 px/s, fixed 60 Hz).
+Movement is applied one axis at a time: a blocked axis stops at the wall face and
+slides along the other, and the exact clamp means a large step cannot tunnel
+through a wall. Door cells are passable but lead nowhere yet — room transitions
+are M2. The camera follows the square, clamps to the room rectangle and centres
+an axis that is smaller than the viewport; the summary prints the final
+`position` and `camera` in room pixels (see
+[#183](https://github.com/caos-obliquo/tboi-recomp/issues/183)). The loaded art is
+**not composed**: the walker is still a white box, the floor texture is only
+measured, and the SFX is decoded but never played, which is
+[#194](https://github.com/caos-obliquo/tboi-recomp/issues/194).
+
+The unit suite builds its own synthetic archives and never touches the game. The
+real-install case is opt-in:
+
+```sh
+ISAEC_TBOI_INSTALL="$GAME" ./build/tests/isaec_tests
+```
+
+It is skipped silently when `ISAEC_TBOI_INSTALL` is unset, and fails loudly when
+the variable is set but does not name a usable install
+([#193](https://github.com/caos-obliquo/tboi-recomp/issues/193)).
+
 Draws a white-box room (floor, walls) with a controllable marker square —
 arrows/WASD or the stick of XInput-shaped pad 0 moves it (pad Y flipped to
 screen convention, the engine's 7849 deadzone applies). Movement math lives in
@@ -478,7 +553,7 @@ tools/                     research + codegen scripts; see tools/README.md
   decompile_corpus.py      resumable batch decompiler for the 911 bodies
 docs/                      measured findings; see docs/binding-surface-findings.md
 bindings/                  recovered surface + generated spec
-tests/                     239 cases with PNG, ctest
+tests/                     278 cases with PNG, ctest
 third_party/lua-5.3.6/    vendored, checksum in third_party/CMakeLists.txt
 ```
 
@@ -494,15 +569,22 @@ official Nicalis artifact.
 ## Open work
 
 Work is issue-driven; [`AGENTS.md` §1](AGENTS.md) defines the loop. The
-milestone `M1 Foundation` covers the current blockers.
+[first playable slice](docs/playable-slice-plan.md) (#192) covers the current
+blockers.
 
 | # | What | State |
 |---|---|---|
+| [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) | First playable slice (epic) | **in progress** — plan/docs merged; M1 started with #183 |
+| [#183](https://github.com/caos-obliquo/tboi-recomp/issues/183) | Per-axis wall collision and clamped camera | **in progress** — implemented and tested on `fix/183-room-collision-camera` |
+| [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193) | Runtime asset provider | **open** — M1 |
+| [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) | Compose the first playable room | **open** — M1, depends on #183/#193 |
+| [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) | Deterministic smoke harness | **open** — M1 |
+| [#196](https://github.com/caos-obliquo/tboi-recomp/issues/196) | Content-blocklist CI | **open** — M0 |
 | [#1](https://github.com/caos-obliquo/tboi-recomp/issues/1) | Locate the runtime archive loader | **blocked** — enumeration ruled out; approach exhausted |
 | [#2](https://github.com/caos-obliquo/tboi-recomp/issues/2) | `ARCH000` payload codec | **partially advanced** — mode 0x02 chunk framing recovered; 1533/4180 entries decode (581 PNGs, all valid); 2647-entry third arm open |
-| [#3](https://github.com/caos-obliquo/tboi-recomp/issues/3) | Recover bodies and signatures | **partially advanced** — 911/911 decompiled, the shape census done, 24 members implemented, **0 of 911 bodies translated** |
+| [#3](https://github.com/caos-obliquo/tboi-recomp/issues/3) | Recover bodies and signatures | **partially advanced** — 911/911 decompiled, shape census done; 372 Lua members implemented, **0 of 911 closure bodies translated** |
 | [#4](https://github.com/caos-obliquo/tboi-recomp/issues/4) | Per-class attribution | **largely resolved** — 64 classes + 3 namespaces, code-derived; hierarchy not recoverable |
-| [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5) | Real GPU renderer | **blocked** — nothing to draw yet |
+| [#5](https://github.com/caos-obliquo/tboi-recomp/issues/5) | Real GPU renderer | **implemented backend** — textured quads and blend modes pixel-tested; shipping blend selection unprobed |
 | [#6](https://github.com/caos-obliquo/tboi-recomp/issues/6) | Repentance+ API surface | **partially advanced** |
 | [#7](https://github.com/caos-obliquo/tboi-recomp/issues/7) | Purge HUD/Isaac contamination | **resolved** — the code-derived surface replaces the contaminated one |
 | [#12](https://github.com/caos-obliquo/tboi-recomp/issues/12) | Name the patched-Lua anchored value | **open** — the last gap in the ABI |
@@ -524,8 +606,9 @@ milestone `M1 Foundation` covers the current blockers.
 | [`docs/arch000-format.md`](docs/arch000-format.md) | container format claims only |
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | what is in flight, what is blocked, what is a dead end |
 | [`docs/rea-toolchain.md`](docs/rea-toolchain.md) | the reverse-engineering toolchain and its traps |
-| [`docs/roadmap.md`](docs/roadmap.md) | priority order, references and what each skips — the build order |
-| [`docs/handoff.md`](docs/handoff.md) | the state of the project on 2026-11-17 — 5-section snapshot; mandatory next deliverable: the playtesting box ([#79](https://github.com/caos-obliquo/tboi-recomp/issues/79)) |
+| [`docs/playable-slice-plan.md`](docs/playable-slice-plan.md) | the current execution plan, M1 acceptance criteria and order — authoritative for what comes next |
+| [`docs/roadmap.md`](docs/roadmap.md) | historical phases, references and what each skips; aligned to the M0–M4 plan |
+| [`docs/handoff.md`](docs/handoff.md) | archived 2026-11-17 snapshot — superseded by [`docs/HANDOFF.md`](docs/HANDOFF.md) and the playable-slice plan |
 | [`docs/reimplementation-references.md`](docs/reimplementation-references.md) | what was borrowed from other recompilations, and what was rejected |
 | [`tools/README.md`](tools/README.md) | what each tool does, and what it does *not* establish |
 | [`AGENTS.md`](AGENTS.md) | working rules |

@@ -8,19 +8,21 @@ broken, it says so explicitly rather than glossing it.
 ## 1. The project
 
 `tboi-recomp` is a clean-room reimplementation of *The Binding of Isaac:
-Repentance*, built to run on arm64 Android and Linux x86_64 from one source
-tree.
+Repentance*, built to run on Linux x86_64 and arm64 Android from one source
+tree. It is **not a static recompiler**: no `isaac-ng.exe` machine code is lifted
+into C/LLVM, no original binary is loaded, and nothing is re-linked. The name is
+historical.
 
 | | |
 |---|---|
 | Reference | the **Windows PC / Steam build** — `isaac-ng.exe`, a 32-bit x86 PE. Not iOS, not Android. |
-| Output | **arm64-android** first, then **linux-x86_64**. |
+| Output | **linux-x86_64** first, then **arm64-android**. |
 | Remote | `https://github.com/caos-obliquo/tboi-recomp.git` |
 | Test install | `$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth` |
 
-The reference cannot run on Android and is not being ported or recompiled. What
-is reimplemented is the portable half: data reading, the Lua VM, and the native
-functions the shipped Lua calls into. Why the PC build and not iOS: the only iOS
+The reference cannot run on Android and is not being ported, lifted, or
+re-linked. What is reimplemented is the portable half: data reading, the Lua VM,
+and the native functions the shipped Lua calls into. Why the PC build and not iOS: the only iOS
 copy available was a pirated repack with an injected cheat framework, and a
 clean-room project cannot be built on a tampered artifact.
 
@@ -35,12 +37,16 @@ clean-room project cannot be built on a tampered artifact.
 | Payload codec | `0x00` XOR keystream, `0x01` LZW (§32), `0x02` chunked DEFLATE (§30.1); 2647 entries in an unresolved third arm |
 | PNG decoding | from an in-memory buffer, via libpng |
 | Headless binary | reads an archive, decodes, counts draws, exits |
-| Windowed binary | SDL2 window; the renderer **counts calls and draws nothing** |
-| Native binding surface | **911 bodies located, all named and class-attributed (64 classes); 911 decompiled; 0 implemented** |
+| Windowed binary | SDL2 window; draws real ANM2 layers, packed rooms, the white-box sandbox and a real-room walk with collision/camera |
+| Native binding surface | **911 bodies located, named and class-attributed (64 classes); 911 decompiled; 372 Lua members implemented; 0/911 closure bodies translated** |
+| Playable slice (M1) | **in progress** — collision/camera (#183) on `fix/183-room-collision-camera`; one real room on Linux, plan in [`playable-slice-plan.md`](playable-slice-plan.md), epic [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) |
 
-The last row is the whole ballgame. The binding surface is the per-frame cost centre — `repentogxm` measures its own port and concludes that below 60 FPS the
-cost is *translated code, draws, and Lua* — so until those bodies are
-implemented there is nothing to render. See §13, §14, §15 and §16.
+Closing that gap is the whole ballgame. The binding surface is the per-frame
+cost centre — `repentogxm` measures its own port and concludes that below 60 FPS
+the cost is *translated code, draws, and Lua*. M1 does not need all 911 bodies:
+it needs enough native and engine work to own a room, a player, and entities.
+372 Lua members are implemented; 0/911 closure bodies are translated. See §13,
+§14, §15, §16 and §55.
 
 ---
 
@@ -48,7 +54,7 @@ implemented there is nothing to render. See §13, §14, §15 and §16.
 
 ```sh
 cmake -S . -B build -j$(nproc) && cmake --build build -j$(nproc)
-./build/tests/isaec_tests                                       # 62 cases, 0 failed
+./build/tests/isaec_tests                                       # 278 cases, 0 failed
 ./build/isaec_headless <install>/resources/packed/graphics.a 0 120 640 480
 ```
 
@@ -147,21 +153,25 @@ u32 h = 5381;
 for (byte in lowercased_path) h = h * 33 + byte;
 ```
 
-Over the full path with extension, forward slashes, lowercased. Confirmed by 22,186
-matches across 21 archives.
+Over the full path with extension, forward slashes, lowercased. Confirmed by 22,323
+matches across 21 archives (the 22nd, `repentance.a`, resolves none).
 
 The corpus is **`tools/ResourceExtractor/filelist.txt`** in the game install
-(1,028,325 bytes, 18,789 paths; also copied under `macOS/` and `Linux/`). All 18,789
-hash to distinct values — zero collisions. Auto-discovery walks up three parents
+(1,035,552 bytes, 18,926 paths on the current install; byte-identical copies under
+`macOS/` and `Linux/`). All 18,926 hash to distinct values — zero collisions.
+The manifest grew when the game updated: the previous revision of this section
+recorded 1,028,325 bytes and 18,789 paths, which was true of the older install.
+
+Auto-discovery walks up three parents
 from `resources/packed/X.a` to find it; `ISAEC_FILELIST` overrides; `--names` forces it.
 
-Per-archive coverage — **22,186 / 27,236 = 81.46%**:
+Per-archive coverage — **22,323 / 27,361 = 81.59%**:
 
 ```
 afterbirth.a        2396/2647  90.52%     repentance_de.a     888/888   100.00%
 afterbirth_jp.a      393/404   97.28%     repentance_es.a     834/834   100.00%
 afterbirth_kr.a      458/657   69.71%     repentance_fr.a     914/914   100.00%
-afterbirthp.a      10185/10228 99.58%     repentance_jp.a     845/845   100.00%
+afterbirthp.a      10322/10353 99.70%     repentance_jp.a     845/845   100.00%
 afterbirthp_jp.a     166/176   94.32%     repentance_kr.a     896/896   100.00%
 afterbirthp_kr.a       0/2      0.00%     repentance_ru.a     875/875   100.00%
 animations.a           1/1     100.00%     repentance_zh.a     941/941   100.00%
@@ -2048,3 +2058,295 @@ protected branch with 100+ merged PRs is not worth it for ignorable weight. A
 clone still pays for them, and `git log -- build-noaudio` still shows the old
 trees. Use explicit paths when staging from now on — `git add -A` is how
 `build-noaudio/` got in.
+
+## 53. The archive index checksum is content-derived but unidentified (#110)
+
+`tools/verify-archives.py` decodes every entry of every installed archive with
+`tools/isaac-archive.py` and asks which candidate fold of the decoded bytes
+reproduces the index's 32-bit `crc` column. Eight candidates: zlib CRC-32,
+FNV-1a 32, djb2-add, djb2-xor, Adler-32, and CRC-32 with the per-entry seed
+XORed into the result, used as the initial value, or XORed into the first four
+plaintext bytes.
+
+    python3 tools/verify-archives.py --manifest /tmp/opencode/110-checksum/manifest.jsonl
+
+exit 0, 27,361 entries over 22 archives, 9,233 decoded, 9,231 folded, 2 size
+mismatches, 18,128 decode failures, **0 verified for every candidate in every
+mode**.
+
+| mode | entries | decoded | size-mismatch | decode-failed | best fold hits |
+|---|---|---|---|---|---|
+| `0x00` | 2,701 | 2,701 | 0 | 0 | 0 |
+| `0x01` | 48 | 48 | 2 | 0 | 0 |
+| `0x02` | 24,612 | 6,484 | 0 | 18,128 | 0 |
+
+**Mode `0x00` is the positive control and it fails.** That codec is verified
+independently (all 2,701 decoded entries are well-formed PNG/OGG/WAV), so a real
+fold must score near 100% there. It scores 0. The tool prints the failure verdict
+itself, and `verified` is therefore not a correctness score anywhere in its
+output.
+
+The column is nevertheless **content-derived, not random or name-based**. In
+`graphics.a`, 29 distinct values are each shared by two or more entries (64
+entries total); all 29 groups decode to byte-identical content. Conversely, 282
+groups that share a size but differ in content all carry differing values.
+`checksum ^ crc32(decoded)` takes 2,265 distinct values over 2,300 entries, so
+it is not a masked CRC either.
+
+Where the value comes from is constrained but not settled. Section 7 of
+`docs/arch000-format.md` records 17 `.data` arrays byte-identical to the column,
+written by the build pipeline and never read at runtime. The live hypothesis is
+that it folds the **pre-pack source asset**; a PNG re-encode during packaging
+would invalidate such a value, which would explain every zero above. What the
+pipeline hashed is **not established**, and no candidate should be named until
+it reproduces the control.
+
+Next probe, and it is a binary probe, tracked as
+[#185](https://github.com/caos-obliquo/tboi-recomp/issues/185): `isaac-ng.exe`
+(SHA-256 `c8337b9…`) holds the standard zlib CRC-32 table at file offsets
+`0x73ef80` and `0x76e430`. Find the code that reads either table and check
+whether it is the index writer or only MiniZ's own stream integrity check. That
+is the only path that can name the fold from evidence; no third-party project
+supplies one.
+
+### Name resolution, re-measured on the current install
+
+`22,323 / 27,361 = 81.59%`, up from the documented `22,186 / 27,236 = 81.46%`.
+The cause is install drift, not a new algorithm: `filelist.txt` grew from 18,789
+to 18,926 paths (1,035,552 bytes, three byte-identical copies) and
+`afterbirthp.a` grew from 10,228 to 10,353 entries. The old figure was correct
+for the previous manifest and is superseded, not retracted. Per-archive numbers
+are in section 4; `docs/arch000-format.md` section 11 is authoritative.
+
+The external claims are **not** comparable and were not adopted: chenxukk's
+91.8% is measured against an 18,328-path manifest on game 1.7.9b, and its
+"0x400 chunk is encrypted" wording is the same unresolved arm section 50
+describes, on a different version.
+
+### Two dead ends closed here
+
+- **`tools/compare-decode.py` (plan phase 5) is not written.** It needed a second
+  manifest or a second decoder to diff against, and neither exists:
+  `chenxukk-web/tboi-arm64` has no release artifact with a manifest, and
+  `erofey88/isaac-repentance-plus-native-aarch64` contains no ARCH000 reader or
+  writer at all (asset indexing is delegated to a vendored lifter, and its
+  `afterbirthp.a` repack step is not in the tree). Recorded so nobody looks again.
+- **A container invariant that was wrong.** The first version of the verifier
+  asserted `offset + size <= index_offset` and failed 14 of 22 archives at their
+  last entries. The `size` column is the **decoded** length in modes `0x01` and
+  `0x02`, so it often exceeds the stored bytes; only the offset column bounds
+  payloads. The check now asserts ascending offsets and `offset < index_offset`,
+  and takes spans from the neighbour, as section 4 already says.
+
+**Not established:** what the checksum folds; whether it protects anything (the
+loader never reads it); whether the two mode `0x01` size mismatches are the known
+short decodes of #52 or a second defect (both are 1-byte-short entries in
+`animations.a` and `rooms.a`).
+
+## 54. The release workflow was dead for 35 merges (#187)
+
+Every `Release version` run since PR #125 failed, on every branch, at the same
+line: `gh issue view 597` exited 1, `check=True` turned that into a traceback,
+and `cmd_record_missing` died before it could push `release/changelog`. The
+changelog therefore stopped at 0.1.18 while seven merges piled up unrecorded,
+and #184/#186 merged into a repository whose release record was already frozen.
+
+The number came from a **dependabot body**, not from ours. `compose_pr_block`
+took issue references with `re.findall(r"#(\d+)", body)`; PR #125 (setup-java
+4→6) embeds upstream release notes containing
+
+```html
+<a href="https://redirect.github.com/actions/setup-java/issues/597">#597</a>
+```
+
+so an issue in someone else's repository was looked up in ours. The same shape
+will appear in every future dependabot PR whose notes cite upstream issues.
+
+Why nothing caught it: the workflow only runs on `pull_request: closed`, so no
+CI job exercises it, and the caller's `if not info: continue` guard could never
+run because `gh_issue` raised before returning. `gh_issue` was also the only
+fetch in the file using `check=True`.
+
+Fixed in #187:
+
+- `linked_issue_numbers()` resolves **links before text**. A markdown link or
+  HTML anchor contributes a number only when its URL path names this repository;
+  the link's visible text is replaced so an external `#597` cannot be re-read as
+  bare prose. Bare `#N` still counts, which is how our own bodies are written.
+- `gh_issue` now warns (`::warning::issue #N could not be read`) and returns
+  nothing, so one dead reference cannot kill the whole catch-up again.
+- `release.py selftest` carries the exact dependabot snippet as a regression
+  case, and the existing `release-notes-are-writable` job runs it.
+
+Measured before merging: the old expression returns `[597]` for that body and
+the new one returns `[]`; in a scratch clone of `main`, `record-missing
+--summary` recorded the seven missing merges (#125, #177, #179, #181, #182,
+#184, #186), bumped `0.1.18 -> 0.1.19`, and `release.py check` printed
+`changelog ok for 0.1.19`.
+
+The catch-up PR this produces is authored by `GITHUB_TOKEN`, so it arrives with
+no check runs and must be admin-merged or reopened with a personal credential —
+that is documented by the workflow itself and is not a reason to weaken a
+required context.
+
+---
+
+## 55. The first playable slice is one room, not a full port (#192)
+
+The next milestone is not a 1:1 content port and not a static recompilation. It
+is one real room, playable on Linux x86_64, followed by Android parity. The
+authoritative plan is [`playable-slice-plan.md`](playable-slice-plan.md); the
+tracking epic is [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
+
+| milestone | scope |
+|---|---|
+| M0 | plan, docs, content-blocklist CI (#196) |
+| M1 | one real room on Linux: real `rooms.a` geometry, player body+head, collision/camera (#183), tears, one enemy, one pickup, health, death/restart, one SFX, deterministic smoke (#195) |
+| M2 | floor loop and game shell: transitions, floor generation, HUD/menu, save/load, content spine |
+| M3 | Android parity: NDK, touch, APK, device run (#66) |
+| M4 | optional full content/Lua/mod parity — only if M1-M3 are stable |
+
+M1 bypasses the game's Lua/menu bootstrap and launches directly into one room.
+The remaining work is the update loop that owns a room, player, and entities:
+`#183` collision/camera and `#193` runtime asset provider are done, `#194` room
+composition and `#195` deterministic smoke harness are next. Android is not the
+debugging loop.
+
+The decision gate after M1 is whether the room is stable and actually playable,
+not how many functions are implemented. If it is not, the honest close is a
+documented prototype, not a claim of full parity.
+
+## 56. A real room walks: per-axis collision and a clamped camera (#183)
+
+M1's first code task is in `include/isaec/engine/room_move.hpp` and
+`src/engine/room_move.cpp`, both SDL-free. `RoomGeometry` carries an origin, a
+cell size, the room's grid width/height and the door cells; `room_move` takes
+the existing `SandboxMove` axes and applies movement **x first, then y**. Each
+axis is clamped against the wall cells that overlap the entity's span on the
+other axis: the border ring is wall except where a door cell sits, a blocked
+axis stops exactly at the wall face and the other axis still moves (sliding).
+Because the clamp is computed from the wall face rather than by sub-stepping,
+one huge `speed * dt` step cannot tunnel through a wall. The outer room rectangle
+is still a hard bound; walking through a door does not change rooms until M2.
+
+`room_camera(target, view_w, view_h, geometry)` follows the target and clamps to
+the room rectangle, and centres any axis whose room dimension is smaller than
+the viewport (the result can be negative, which is intentional).
+
+The runner route is `isaec_window walk <rooms.a> <entry> <room-index> [frames]
+[width] [height]` (its argument list changed with #193: the install root replaces
+the archive path — see §57). It reads one real stage list, builds the geometry from the
+room's real width/height/door cells, draws 64 px white-box tiles, and moves a
+32 px square at 240 px/s on a fixed 60 Hz step with arrows/WASD or pad 0. Tiles,
+props, entity art and the shipping collision shape are **not** decoded; the cell
+size is a chosen white-box constant, not a measurement.
+
+Measured before opening the PR:
+
+- baseline `main` at `c69a195`: 239 cases, 0 failed;
+- with `room_move` + 11 tests: **250 cases, 0 failed**;
+- `-DISAEC_WITH_AUDIO=OFF`: **242 cases, 0 failed**;
+- Debug ASan/UBSan (`-fsanitize=address,undefined`, leak detection on):
+  **250 cases, 0 failed**, no sanitizer report;
+- real install, 5 frames at 480x270: entry 1, 572 rooms, index 0 is 15x9 cells
+  (960x576 px) with 4 doors; the walker starts at (480, 288) and the camera at
+  (240, 153), 230 draws, 5 presented, 0 live textures.
+
+Ordinary rooms in `rooms.a` literally store the six-byte name `(null)`; `room`
+and `walk` both print it. That is source data, not a formatting bug — do not
+spend time chasing it.
+
+**Not established:** tile/entity art, room transitions, door destinations, the
+shipping collision shape or pixel parity, and any camera behaviour beyond the
+rectangle clamp. The next M1 step was the runtime asset provider, which landed
+in §57.
+
+---
+
+## 57. Real assets from the user's install (#193)
+
+`include/isaec/engine/asset_provider.hpp` + `src/engine/asset_provider.cpp` hold
+`isaec::engine::AssetProvider`, SDL-free and configured with an install root.
+`open()` validates `<root>/resources/packed` and fails `install_missing`
+otherwise. Archive names are resolved as `<packed>/<name>` and rejected with
+`invalid_archive_name` if they are empty or contain `/`, `\` or `..`; a missing
+file is `archive_missing`; the first successful `data::Archive::open` is cached
+for the provider's lifetime, so `afterbirthp.a` (633 MB) is opened once.
+
+Resources are located by **full path hash**: `data::resource_name_hash(path)` over
+`Archive::entries()`. The shipped `tools/ResourceExtractor/filelist.txt` is a
+diagnostics aid only; nothing in the provider requires it, and the unit tests run
+without any manifest. Every failure is typed — `install_missing`,
+`archive_missing`, `invalid_archive_name`, `resource_missing`, `decode_failed`,
+`unsupported_mode`, `malformed_asset` — and carries a message; there is no
+placeholder path that lets a broken install look healthy.
+
+The surface is `read_entry`, `read`, `read_image`, `read_anm2` and `read_sound`.
+`read_anm2` parses the document and resolves **every declared spritesheet**,
+trying the document's own archive first and then `graphics.a` (the sheet archive
+list is a parameter), with candidates derived from the declared relative path
+(`<doc dir>/<path>`, `resources/gfx/<path>`, `resources/<path>`, bare path). A
+missing declared sheet is a hard `resource_missing` error, not a partially drawn
+document, which is exactly the failure that #145's runner handled by hand.
+
+`include/isaec/data/wav.hpp` + `src/data/wav.cpp` add the other missing piece:
+`data::decode_wav` reads RIFF/WAVE 16-bit PCM mono or stereo, skips unknown
+chunks with their pad byte, and rejects 8/24/32-bit, float, compressed,
+truncated, empty or non-frame-aligned data with a `wav:` error. It returns
+`WavClip { samples, channels, sample_rate, frames }` — interleaved `i16`.
+
+The walk route changed shape: `isaec_window walk <install-root> [room-index]
+[frames] [width] [height]`, defaults room 0 / 300 frames / 1280x720. It loads the
+five M1 assets through the provider — `rooms.a` entry 1 (basement), the player
+document `resources/gfx/001.000_player.anm2` with both sheets, the floor
+`resources/gfx/backdrop/01_basement.png` and `resources/sfx/tear block.wav` — and
+prints one evidence line each before the room summary:
+
+```
+install   <root>/resources/packed
+rooms     rooms.a entry 1: 572 rooms (basement group), showing index 0
+player    afterbirthp.a resources/gfx/001.000_player.anm2: 258304 bytes, 2 sheets (384x320, 192x64), 39 animations
+floor     graphics.a resources/gfx/backdrop/01_basement.png: 468 x 468
+sfx       sfx.a resources/sfx/tear block.wav: 44100 Hz, mono, 16-bit, 7196 frames (0.163 s)
+```
+
+The render loop is unchanged: white-box tiles, a 32 px square, per-axis
+collision, a clamped camera. Loaded art is **not composed** and the SFX is
+**not played** — that is #194. Note that `afterbirthp.a` is a mode 0x02 archive
+and its entry 99 decodes cleanly, so M1 never depends on the unresolved mode
+0x02 third arm (#110).
+
+Measured before opening the PR. Every install figure below comes from the
+current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated
+2026-11-27), not from a Rebirth-era archive:
+
+- clean `RelWithDebInfo` build, no warnings from the new code; **278 cases,
+  0 failed** (250 + 12 WAV + 16 provider);
+- `-DISAEC_WITH_AUDIO=OFF`: **270 cases, 0 failed**;
+- Debug ASan/UBSan (`-fsanitize=address,undefined`): **278 cases, 0 failed**, no
+  sanitizer report, and the same result with `ISAEC_TBOI_INSTALL` set (the
+  real-install case ran under the sanitizers);
+- `ISAEC_TBOI_INSTALL=<install> ./build/tests/isaec_tests`:
+  `real install: rooms.a entry 1 572 rooms; player 258304 bytes, 2 sheets;
+  floor 468x468; sfx 44100 Hz 1 ch 7196 frames`, all cases green;
+- `SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 5 480 270`:
+  exit 0, 230 draws, 5 presented, 0 live textures, position (480, 288), camera
+  (240, 153), **peak RSS 657,892 KB** (the cached 633 MB `afterbirthp.a` plus the
+  decoded assets and the process);
+- negatives, both exit 1 with one clear line: a missing install prints
+  `install_missing: install missing: <root>/resources/packed is not a directory
+  (expected <root>/resources/packed)`; room index 572 prints `rooms.a entry 1 has
+  572 rooms; index 572 is out of range`.
+
+The unit tests build synthetic `ARCH000` archives in a temp directory, so they
+never need the game. Fixture subtlety worth keeping: mode 0x00 always runs
+bogocrypt1 keyed by `special`, so plaintext fixtures must use mode 0x02 with a
+stored-record header (`declared_total = size + 5`, flags `0x80`, kind `0x01`),
+which `Archive::decode` returns verbatim.
+
+**Not established:** composition of the loaded art (the walker is still a white
+box), SFX triggering or mixing, mod overlays, the full resource graph, locale
+variants, archive writing, any Android check of the provider, and shipping-game
+behavioural or pixel parity. The next M1 step is room composition (#194).
+
+---

@@ -90,7 +90,7 @@ and `scripts/`, so there is no loose copy to diff against.
 
 `+0x00` is a 32-bit hash of the resource path. The algorithm is djb2-add seeded
 with 5381, and it is reversible against the shipped resource-path manifest: see
-section 11, which resolves 81.46% of all installed entries.
+section 11, which resolves 81.59% of all installed entries.
 
 `+0x04` is not part of a 64-bit name hash. It is the per-entry cipher seed. This
 section previously concluded otherwise, from a sweep of nine algorithms that
@@ -161,6 +161,43 @@ the file index. That is why a 32-bit name-hash sweep found nothing: the arrays
 are checksums, not hashes. The table is never read at runtime — the master pointer
 array at `.data + 0x2E60` has zero references anywhere in the binary — so the
 loader enumerates `resources/packed/` itself at startup.
+
+### 7.1 The fold is content-derived but unidentified
+
+`tools/verify-archives.py` decodes every entry of all 22 installed archives and
+tests which candidate fold of the decoded bytes reproduces the column. Measured
+on 2026-12-12 over 27,361 entries, 9,231 of them folded (`docs/HANDOFF.md`
+section 53 has the per-mode table):
+
+| mode | entries | folded | CRC-32 | FNV-1a | djb2-add | djb2-xor | Adler-32 | three seeded CRC-32 variants |
+|---|---|---|---|---|---|---|---|---|
+| `0x00` | 2,701 | 2,701 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `0x01` | 48 | 46 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `0x02` | 24,612 | 6,484 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The seeded variants are CRC-32 XORed with the per-entry seed, initialised with
+it, and with the seed XORed into the first four plaintext bytes.
+
+**Mode `0x00` is the positive control and it fails.** That codec is verified
+independently — all 2,701 entries decode to well-formed PNG, OGG or WAV — so a
+correct fold must score near 100% there. It scores zero, and the tool prints
+that verdict itself. The column is therefore *not* any of these folds, and no
+checksum in this document may be called verified.
+
+The column is still **content-derived, not random and not name-based**. In
+`graphics.a`, 29 values are each shared by two or more entries (64 entries in
+total) and all 29 groups decode byte-identically; conversely, 282 groups that
+share a size but differ in content all carry different values. Masking is ruled
+out too: `column ^ crc32(decoded)` takes 2,265 distinct values over 2,300
+entries.
+
+Since the arrays are written by the build pipeline and never read at runtime,
+the live hypothesis is that the column folds the **pre-pack source asset**; a
+PNG re-encode during packaging would make the shipped bytes unable to reproduce
+it. That is a hypothesis, not a finding. What the pipeline hashed is **not
+established**; the next probe is the code that reads the standard zlib CRC-32
+table found at file offsets `0x73ef80` and `0x76e430` of `isaac-ng.exe`.
+
 ## 8. Provenance and licensing
 
 Section 4 was cross-checked against
@@ -611,7 +648,7 @@ installed archives:
 | archive | mode | entries | stored | PNG magics present in the blob |
 |---|---|---|---|---|
 | `repentance.a` | 0x02 | 4180 | 378 | 378 |
-| `afterbirthp.a` | 0x02 | 10228 | 587 | 587 |
+| `afterbirthp.a` | 0x02 | 10353 | 598 | 598 |
 | `afterbirth.a` | 0x02 | 2647 | 0 | 0 |
 
 The counts agree, so this is the flag rather than a heuristic. Two independent
@@ -653,8 +690,10 @@ not match it because they were being asked for a 64-bit result.
 
 The modding `ResourceExtractor` ships a complete list of extractable resource
 paths at `tools/ResourceExtractor/filelist.txt` relative to the game install
-(1,028,325 bytes, 18,789 paths, identical copies under `macOS/` and `Linux/`).
-Hashing all of them yields 18,789 distinct values with zero collisions, so the
+(1,035,552 bytes, 18,926 paths on the current install; three byte-identical
+copies, `filelist.txt`, `macOS/filelist.txt` and `Linux/filelist.txt`, all
+SHA-256 `4cad0970…f57a30a`). Hashing all of them yields 18,926 distinct values
+with zero collisions, so the
 hash is injective over the known corpus and a single match is unambiguous.
 
 `tools/isaac-archive.py` uses it as `resource_name_hash()` plus
@@ -665,7 +704,10 @@ environment variable, then auto-discovery at
 
 ### 11.2 Coverage
 
-22,186 of 27,236 entries across the 22 installed archives resolve: **81.46%**.
+22,323 of 27,361 entries across the 22 installed archives resolve: **81.59%**.
+(An earlier revision recorded 22,186 of 27,236 = 81.46% against the 18,789-path
+manifest of a previous game version; the manifest and 125 entries have since
+been added by an update, so that figure is superseded, not wrong.)
 
 | archive | mode | resolved | entries | % |
 |---|---|---|---|---|
@@ -678,7 +720,7 @@ environment variable, then auto-discovery at
 | `repentance_zh.a` | 0x02 | 941 | 941 | 100.00% |
 | `videos.a` | 0x00 | 17 | 17 | 100.00% |
 | `animations.a` | 0x01 | 1 | 1 | 100.00% |
-| `afterbirthp.a` | 0x02 | 10185 | 10228 | 99.58% |
+| `afterbirthp.a` | 0x02 | 10322 | 10353 | 99.70% |
 | `music.a` | 0x00 | 82 | 83 | 98.80% |
 | `afterbirth_jp.a` | 0x02 | 393 | 404 | 97.28% |
 | `afterbirthp_jp.a` | 0x02 | 166 | 176 | 94.32% |
@@ -708,9 +750,9 @@ font atlas page, and the matching `pftempestasevencondensed.fnt` sits in
 The main DLC archive resolves nothing at all. This is *not* a hash failure.
 Its 4,180 entry hashes are disjoint from `filelist.txt`, and also disjoint from
 `afterbirthp.a` and `afterbirth.a`. Zero overlap is exactly what a correct hash
-over absent paths predicts — 4,180 x 18,789 / 2^32 is about 1.8% of accidental
+over absent paths predicts — 4,180 x 18,926 / 2^32 is about 1.8% of accidental
 collisions — so the paths are simply not enumerated by the base-game extractor,
-while `afterbirthp.a` is 99.58% named because Afterbirth+ shipped folded into
+while `afterbirthp.a` is 99.70% named because Afterbirth+ shipped folded into
 the same install.
 
 Attempts that found nothing new: regex-harvesting resource paths from all 4,357
