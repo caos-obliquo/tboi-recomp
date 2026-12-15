@@ -87,14 +87,20 @@ M1 is a **room**, not a floor, menu, save system, or mod host.
 The critical path is #183 and #193, then #194 and #195. #196 is a guardrail and
 can land in parallel.
 
-Work map status (2026-12-14): #183 landed on `main` via #199 — per-axis
+Work map status (2026-12-15): #183 landed on `main` via #199 — per-axis
 collision, sliding, door passability and a clamped/centring camera over real
-`rooms.a` geometry. #193 is implemented on `feature/193-asset-provider`:
+`rooms.a` geometry. #193 merged on main fa5bfd0:
 `isaec::engine::AssetProvider` reads the room list, player document and both
 declared sheets, the basement floor and one SFX from a caller-supplied install
 root, with typed hard errors and 28 new tests (12 WAV, 16 provider); the walk
-route now takes the install root instead of one archive path. The art is loaded
-but not composed and the SFX is not triggered, so #194 is next. All measured
+route now takes the install root instead of one archive path. #194 phase A (room
+composition) is implemented on `feature/194-playable-room`:
+`isaec::engine::compose_floor` tiles the backdrop's 204x100 floor band at (12,56)
+at scale 1.0 (5x6 tiles in a 15x9-cell room) and `compose_player` draws the body
+and head from the shipped ANM2 at scale 1.0, and a negative scale now mirrors in
+both renderers so the left-facing layers draw. The wall ring, the door openings
+and the spawn markers are still white box, the SFX is not triggered, and phase B
+gameplay (tears, one enemy, one pickup, health) is still open. All measured
 asset figures come from the current Repentance+ Steam build (appid 250900,
 buildid 26934614).
 

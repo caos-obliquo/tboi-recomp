@@ -3,6 +3,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -17,11 +18,11 @@ namespace {
 constexpr f32 kMaxScale = 64.0f;
 
 f32 clamp_scale(f32 value) noexcept {
-    // The negated comparison, not value < 0: it is false for NaN, so NaN falls
-    // through to the clamp and is reported as zero scale rather than passing
-    // the check and poisoning the rectangle.
-    if (!(value > 0.0f)) return 0.0f;
-    return std::min(value, kMaxScale);
+    // A negative scale is a mirror, so the sign is preserved and only the
+    // magnitude is clamped. Zero and non-finite values still become zero, which
+    // submit treats as "no draw" rather than a degenerate or infinite rect.
+    if (!std::isfinite(value) || value == 0.0f) return 0.0f;
+    return std::copysign(std::min(std::fabs(value), kMaxScale), value);
 }
 
 f32 clamp_alpha(f32 value) noexcept {
@@ -243,14 +244,23 @@ void SdlRenderer::submit(const engine::DrawCall& call) {
 
     const f32 scale_x = clamp_scale(call.scale_x);
     const f32 scale_y = clamp_scale(call.scale_y);
-    const f32 pivot_x = call.pivot_x * scale_x;
-    const f32 pivot_y = call.pivot_y * scale_y;
+    if (scale_x == 0.0f || scale_y == 0.0f) return;
+    const f32 abs_scale_x = std::fabs(scale_x);
+    const f32 abs_scale_y = std::fabs(scale_y);
+    const bool flip_x = scale_x < 0.0f;
+    const bool flip_y = scale_y < 0.0f;
 
-    // x/y name the pivot's destination, so the unrotated rectangle starts one
-    // pivot offset back from it. A zero pivot degenerates to the usual blit.
+    // x/y name the pivot's destination. A mirrored axis keeps the image on the
+    // same side of the pivot as the unmirrored draw: the pivot is measured from
+    // the opposite edge once the texture is flipped.
+    const f32 pivot_x =
+        (flip_x ? static_cast<f32>(call.src.w) - call.pivot_x : call.pivot_x) * abs_scale_x;
+    const f32 pivot_y =
+        (flip_y ? static_cast<f32>(call.src.h) - call.pivot_y : call.pivot_y) * abs_scale_y;
+
     SDL_FRect dest{call.x - pivot_x, call.y - pivot_y,
-                   static_cast<f32>(call.src.w) * scale_x,
-                   static_cast<f32>(call.src.h) * scale_y};
+                   static_cast<f32>(call.src.w) * abs_scale_x,
+                   static_cast<f32>(call.src.h) * abs_scale_y};
 
     SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(clamp_alpha(call.alpha) * 255.0f));
     SDL_SetTextureColorMod(texture, call.red, call.green, call.blue);
@@ -258,13 +268,19 @@ void SdlRenderer::submit(const engine::DrawCall& call) {
     // and then normally inside a frame, and a leftover mode would leak.
     SDL_SetTextureBlendMode(texture, to_sdl_blend(call.blend));
 
+    SDL_RendererFlip flip = SDL_FLIP_NONE;
+    if (flip_x) flip = static_cast<SDL_RendererFlip>(flip | SDL_FLIP_HORIZONTAL);
+    if (flip_y) flip = static_cast<SDL_RendererFlip>(flip | SDL_FLIP_VERTICAL);
+
+    // Keep the unflipped, unrotated path on RenderCopyF so its rasterisation is
+    // unchanged; mirroring and rotation go through RenderCopyExF about (x, y).
     const int copied =
-        call.rotation == 0.0f
+        call.rotation == 0.0f && flip == SDL_FLIP_NONE
             ? SDL_RenderCopyF(device, texture, source_ptr, &dest)
             : [&] {
                   const SDL_FPoint center{call.x, call.y};
                   return SDL_RenderCopyExF(device, texture, source_ptr, &dest, call.rotation,
-                                           &center, SDL_FLIP_NONE);
+                                           &center, flip);
               }();
     if (copied != 0) return;
 
