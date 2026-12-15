@@ -13,7 +13,7 @@ format docs, not duplicated here.
 | file | `isaac-ng.exe`, v1.9.7.17.J460 |
 | size | 9,539,592 bytes |
 | sha256 (artifact measured this session) | `c8337b957b7805aee1eac0c49cc7a8ea7ba2e195c7f84a0ab41051406df9426a` |
-| architecture | x86-64 PE, native machine code |
+| architecture | 32-bit x86 PE (i386), native machine code |
 | toolchain | MSVC (`MSVCP140.dll`, `VCRUNTIME140.dll`) |
 | functions | 4,236 (kuna; [`docs/rea-toolchain.md`](docs/rea-toolchain.md)) |
 | `.text` | 0x739014 bytes (~7.57 MB) |
@@ -92,7 +92,7 @@ so the next step is to recover the real boundaries with `tools/disasm.py`.
 | **Entity update** | `0x419b90` walks entity arrays and calls each entity's vtable `+0x8`; `0x41cfe0` logs teleports; 163 functions xref `Entity`/`Player`/`Room` strings | none: no entity/room model in the tree |
 | **Input** | original path unmapped; XInput-shaped controller state exists in the engine | SDL2 gamepad backend and engine input model done; not wired to a game |
 | **Audio** | OpenAL in the original | injected `Audio` interface with null and SDL2 backends landed; original OpenAL calls not hooked (#64) |
-| **Menus / save / rooms** | original structure unmapped | not started |
+| **Menus / save / rooms** | original structure partly mapped | rooms parsed/drawn from `rooms.a`; menus and save not started |
 | **Platform targets** | Linux x86_64 and Android arm64 | Linux builds/tests/visible slice; Android CI + APK, no on-device run (#66) |
 
 ## What "playable" still needs
@@ -100,9 +100,11 @@ so the next step is to recover the real boundaries with `tools/disasm.py`.
 The tree can load real assets, play a real ANM2 document (body and head), and
 present it through an engine-owned framebuffer. It cannot yet run the game: there
 is no update loop that owns rooms, entities, collision, or save state, and Lua
-bindings are not called by a running game. The first playable milestone is a
-vertical slice — one floor, one player, one room transition, input and audio —
-not a 1:1 recompilation of all 4,236 functions.
+bindings are not called by a running game. The first playable milestone is one
+real room — player, collision, camera, tears, one enemy, one pickup, health and
+death — not a floor and not a 1:1 reimplementation of all 4,236 functions. See
+[`docs/playable-slice-plan.md`](docs/playable-slice-plan.md) and
+[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
 
 ## Size and difficulty estimate
 
@@ -113,10 +115,10 @@ measurement is a per-subsystem call-graph split (REA `analyze_function` callers
 from the update loop, renderer, input and audio entry points), recorded in
 [`PROGRESS.md`](PROGRESS.md).
 
-Order of magnitude, not a measured schedule: a 1:1 recompilation is a multi-year
-solo effort; a playable vertical slice is months, not weeks, at the project's
-current one-issue-per-branch pace. This project should be judged by the slice,
-not by a function percentage.
+Order of magnitude, not a measured schedule: a 1:1 reimplementation is a
+multi-year solo effort; a playable vertical slice is months, not weeks, at the
+project's current one-issue-per-branch pace. This project should be judged by
+the slice, not by a function percentage.
 
 ## How correctness is checked
 

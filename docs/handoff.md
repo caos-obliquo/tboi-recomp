@@ -1,5 +1,11 @@
 # Handoff — tboi-recomp (2026-11-17)
 
+> **ARCHIVED SNAPSHOT.** This file records the project on 2026-11-17 and is kept
+> for history. The live handoff is [`HANDOFF.md`](HANDOFF.md); the current plan is
+> [`playable-slice-plan.md`](playable-slice-plan.md). Its “clean-room recompile”
+> wording predates the project’s clean-room reimplementation framing and is not
+> a static-recompilation claim.
+
 ## 1. Goal
 Clean-room recompile of The Binding of Isaac: Repentance+ v1.9.7.17.J460
 (`isaac-ng.exe`, sha256 `3bdfc8bae0dc7e334b76009d0ad45dfbb16ee5f00c06ffbc3a0094e34d44616b`,

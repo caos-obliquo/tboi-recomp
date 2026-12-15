@@ -10,6 +10,8 @@ set(ISAEC_TEST_SRC
     test_field_class.cpp
     test_codec.cpp
     test_archive.cpp
+    test_wav.cpp
+    test_asset_provider.cpp
     test_anm2.cpp
     test_anm2_player.cpp
     test_framebuffer.cpp
@@ -18,6 +20,7 @@ set(ISAEC_TEST_SRC
     ${CMAKE_SOURCE_DIR}/src/platform/null_renderer.cpp
     test_input.cpp
     test_sandbox.cpp
+    test_room_move.cpp
     test_audio.cpp
     ${CMAKE_SOURCE_DIR}/src/platform/null_audio.cpp
 )
