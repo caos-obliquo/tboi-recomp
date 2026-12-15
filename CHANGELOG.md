@@ -4702,6 +4702,57 @@ No game bytes are committed.
 - `tools/README.md`
 
 
+## [0.1.21] - 2026-12-15
+
+### Merged: [#204](https://github.com/caos-obliquo/tboi-recomp/pull/204) — docs(process): record the standing merge authority and auto-merge settings [#203]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-15  **Files:** 1 changed, +23/-2.
+
+<details>
+<summary>Pull request body</summary>
+
+Records the 2026-12-15 repository-setting change in `AGENTS.md` §6:
+
+- the agent merges a pull request whose required contexts are all green, without waiting for the owner; a **failing** required check is still never bypassed;
+- `--auto` is the way to open a PR (`allow_auto_merge` and `delete_branch_on_merge` are on);
+- `strict: false` is deliberate, with its cost and what covers it (`CI` runs on `push: branches: [main]`);
+- 11 required contexts, named, instead of the stale "10".
+
+This PR merges itself through auto-merge, which is the end-to-end proof that the setting works.
+
+Closes #203.
+
+</details>
+
+#### Closes
+
+- [`x`] [#203](https://github.com/caos-obliquo/tboi-recomp/issues/203) Record the standing merge authority and the auto-merge settings in AGENTS.md (closed)
+
+#### Commits
+
+- `de89ace2` docs(process): record the standing merge authority and auto-merge set…
+  …tings [#203](https://github.com/caos-obliquo/tboi-recomp/issues/203)
+  Section 6 still said "owner merges" and "all 10 CI check contexts". Both were
+  stale: the owner granted standing authority to merge green pull requests on
+  2026-12-15, and there have been 11 required contexts since the arm64 and
+  android-apk jobs were added.
+  The rule now also records the two settings that were changed with it, and why
+  `strict: false` is deliberate rather than a weakening. With up-to-date-before-
+  merge on, every merge left every other PR BEHIND and unmergeable until its
+  branch was updated, which re-ran the whole matrix; the wait was structural.
+  CI running on `push: branches: [main]` is what covers the cost.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `AGENTS.md` | 23 | 2 |
+
+#### Documentation
+
+- `AGENTS.md`
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
