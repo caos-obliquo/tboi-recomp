@@ -455,11 +455,47 @@ jobs:
             https://services.gradle.org/distributions/gradle-8.7-bin.zip
           unzip -q /tmp/gradle.zip -d /tmp
 
+      # Maven Central and the Gradle plugin portal intermittently answer
+      # GitHub-hosted runners with HTTP 429 (#202). Cache the resolved
+      # dependencies and wrap the build in bounded 429-only retries so a
+      # rate limit costs seconds instead of a red required check.
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-8.7-${{ runner.os }}-${{ hashFiles('android/**/*.gradle', 'android/gradle.properties') }}
+          restore-keys: |
+            gradle-8.7-${{ runner.os }}-
+
+      - name: Self-test Gradle retry wrapper
+        run: |
+          set -euo pipefail
+          marker="$(mktemp -u)"
+          GRADLE_RETRY_ATTEMPTS=3 GRADLE_RETRY_DELAY=0 \
+            tools/gradle-retry.sh bash -c '
+              if [ -f "$0" ]; then
+                echo "Received status code 429 from server: Too Many Requests"
+                exit 1
+              fi
+              touch "$0"
+              echo "ok  retry absorbed one 429"
+            ' "$marker"
+          test -f "$marker"
+          # Negative control: a non-429 failure must not be retried or hidden.
+          rc=0
+          GRADLE_RETRY_ATTEMPTS=3 GRADLE_RETRY_DELAY=0 \
+            tools/gradle-retry.sh bash -c 'echo "BUILD FAILED: compile error"; exit 1' || rc=$?
+          test "$rc" -eq 1
+
       - name: Assemble debug APK
         env:
           ISAEC_NDK_VERSION: 26.1.10909125
         run: |
-          /tmp/gradle-8.7/bin/gradle -p android :app:assembleDebug --no-daemon \
+          tools/gradle-retry.sh /tmp/gradle-8.7/bin/gradle -p android :app:assembleDebug --no-daemon \
+            -Dorg.gradle.internal.repository.max.retries=5 \
+            -Dorg.gradle.internal.repository.initial.backoff=2000 \
             -PsdlJavaDir=/tmp/SDL2-2.32.10/android-project/app/src/main/java
 
       - name: Verify APK contents
