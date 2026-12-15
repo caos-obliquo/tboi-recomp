@@ -195,6 +195,15 @@ linear; review threads must be resolved.
 - **One branch per issue.** Prefix `feature/`, `fix/`, `add/` or `docs/`,
   and name the issue in the branch where it stays legible: `fix/17-anonymous-body-names`.
 - **Never commit to `main`.** Work lands through a pull request.
+- **Delete the branch when the merge lands.** `delete_branch_on_merge` is on, so
+  the remote head goes with the merge; the local branch and its worktree are
+  removed in the same turn, by the agent — it is not a cleanup task for later.
+  A branch left behind is not harmless: 57 merged branches and 8 worktrees once
+  held `main` and `feature/*`, and `git checkout main` refused to run because a
+  worktree had it checked out. A branch that is abandoned **without** merging
+  gets a note on the issue it was opened for before it is deleted; a branch
+  record never just disappears. Rule recorded in
+  [#206](https://github.com/caos-obliquo/tboi-recomp/issues/206).
 - **The agent merges green pull requests; it does not wait for the owner.**
   Granted 2026-12-15: waiting for a human click after CI had already passed was
   the slowest part of the loop and proved nothing. The conditions are: every
