@@ -186,12 +186,33 @@ smaller and more precise, never to round up.
 ## 6. Branching and repository settings
 
 `main` is protected. Direct pushes, force pushes and branch deletion are
-blocked; all 10 CI check contexts are required; history must be linear; review
-threads must be resolved.
+blocked; all 11 CI check contexts are required (`linux-gcc`, `linux-clang`,
+`linux-arm64`, `android-arm64`, `android-apk`, `warnings-as-errors`,
+`asan-ubsan`, `generated-spec-is-current`, `binding-extractor-selfcheck`,
+`release-notes-are-writable`, `no-tracked-build-artifacts`); history must be
+linear; review threads must be resolved.
 
 - **One branch per issue.** Prefix `feature/`, `fix/`, `add/` or `docs/`,
   and name the issue in the branch where it stays legible: `fix/17-anonymous-body-names`.
 - **Never commit to `main`.** Work lands through a pull request.
+- **The agent merges green pull requests; it does not wait for the owner.**
+  Granted 2026-12-15: waiting for a human click after CI had already passed was
+  the slowest part of the loop and proved nothing. The conditions are: every
+  required context is green on the head commit, the change does not weaken the
+  required-context list, and the merge commit is posted on the issue the work
+  serves. A **failing** required check is never bypassed — that stays the
+  owner's decision, with the reason written on the issue.
+- **Open pull requests with `--auto`.** `allow_auto_merge` and
+  `delete_branch_on_merge` are both on, so `gh pr merge <n> --squash --auto`
+  lands the change as soon as the last required context reports, and the head
+  branch is removed. Do not sit and watch a green PR.
+- **Up-to-date-before-merge is off (`strict: false`), deliberately.** With it
+  on, every merge left every other PR `BEHIND` and unmergeable until its branch
+  was updated, which re-ran the whole matrix — the wait was structural, not
+  policy. The cost is that a PR's checks reflect its merge base rather than the
+  post-merge tree. What covers that: CI also runs on `push: branches: [main]`,
+  so `main` is verified after every merge, and a broken merge is visible on
+  `main` within one run rather than being prevented before it.
 - **Never weaken the required-context list to make a PR merge.** If a check
   fails, fix the cause. If a context name is wrong, correct the name — a wrong
   required context blocks every merge forever, which is worse than a red build.
