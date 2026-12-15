@@ -226,20 +226,20 @@ See §32 for the evidence and the negative control.
 ### 5.3 `repentance.a` is 0/4180 named
 
 Not a hash problem. Its 4180-hash set is **disjoint** from `afterbirthp.a`,
-`afterbirth.a` and the manifest alike. 4180 × 18789 / 2^32 ≈ 1.8%, so zero overlap is
+`afterbirth.a` and the manifest alike. 4180 × 18926 / 2^32 ≈ 1.8%, so zero overlap is
 exactly what correct-hash-over-unlisted-paths predicts.
 
 Harvested 4,357 text files across `mods/ resources/ data/ tools/` for path-like
 strings, in several casing and separator variants: zero hits. Only three copies of
-`filelist.txt` exist and all three are the same 18,789-path list.
+`filelist.txt` exist and all three are the same 18,926-path list.
 
 Working theory: `filelist.txt` is the **base-game** extraction list. `afterbirthp.a`
-resolves 99.58% because Afterbirth+ was folded into the base install;
+resolves 99.70% because Afterbirth+ was folded into the base install;
 `repentance.a` is the separate Repentance DLC archive the base extractor never
 enumerated. The list *does* contain 528 paths with "repentance" in them, but they're
 `resources/music/repentance/` and similar — not the DLC's gfx assets.
 
-This was bounded and stopped deliberately. 18.5% of entries stay unnamed.
+This was bounded and stopped deliberately. 18.4% of entries stay unnamed.
 
 ### 5.4 The pirated copy is not needed
 
