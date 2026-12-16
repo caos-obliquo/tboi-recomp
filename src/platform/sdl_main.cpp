@@ -14,6 +14,7 @@
 //   isaec_window anm2 <archive.a> <anm2-entry> <png-entry> [animation|-] [frames] [width] [height]
 //   isaec_window room <rooms.a> <entry> <room-index> [frames] [width] [height]
 //   isaec_window walk <install-root> [room-index] [frames] [width] [height]
+//   isaec_window smoke <install-root> <evidence-dir> [width] [height] [inject-failure]
 //   isaec_window tone [seconds] [frequency]
 //
 // The archive form runs the whole pipeline inside the engine: read the ARCH000
@@ -45,6 +46,19 @@
 // tear-hit and pickup events play the parsed tear sound. The wall ring, the door
 // openings and the spawn markers are still the #183 white box.
 //
+// The smoke form is that same scene driven by engine/smoke_run.hpp instead of by
+// a person (#195). It forces SDL's dummy video driver before the renderer opens,
+// so it needs no display; it opens no audio device; and it advances by fixed
+// 60 Hz ticks with no clock, no sleep and no frame budget, so wall-clock and GPU
+// speed cannot decide pass or fail. It writes <evidence-dir>/smoke.jsonl (one
+// header line, one line per scripted check, one result line) and
+// <evidence-dir>/smoke.bmp (the frame after the final tick), and exits 0 only
+// when every check passed and both files were written, 1 otherwise. What that
+// proves is the scripted rules and that the scene still draws: it is not a pixel
+// or behavioural parity claim, and it does not exercise gamepad hardware. The
+// optional sixth argument forces a named check to fail, so the exit-code path
+// is provable rather than asserted.
+//
 // Argument handling mirrors null_main.cpp positionally rather than adding a
 // parser, so the two binaries stay diffable.
 
@@ -60,6 +74,7 @@
 #include "isaec/engine/room_move.hpp"
 #include "isaec/engine/room_scene.hpp"
 #include "isaec/engine/sandbox.hpp"
+#include "isaec/engine/smoke_run.hpp"
 #include "isaec/platform/sdl_input.hpp"
 #include "isaec/platform/sdl_renderer.hpp"
 #include "isaec/platform/types.hpp"
@@ -68,7 +83,9 @@
 #include "isaec/platform/sdl_audio.hpp"
 #endif
 
+#include <SDL_error.h>
 #include <SDL_keyboard.h>
+#include <SDL_surface.h>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -143,6 +160,102 @@ bool read_file(const char* path, std::vector<isaec::u8>& out) {
 
     if (read != out.size()) {
         std::fprintf(stderr, "short read on %s\n", path);
+        return false;
+    }
+    return true;
+}
+
+// The optional check name the `smoke` route must force failed. It is set by the
+// argument parser and read once by run_walk. It deliberately travels outside
+// run_walk's arguments: the smoke route is one fixed room over one fixed script,
+// and widening the signature for the one path that exists to prove exit code 1
+// would affect every caller.
+std::string g_smoke_inject_failure;
+
+// JSON string escaping for the evidence log. The check details carry `->`,
+// parentheses and digits, which are all safe in a JSON string, but they also
+// carry names and numbers only because the script formats them; a quote, a
+// backslash or a control character would produce a line a JSON reader rejects.
+// Escaping is cheaper than proving those three can never appear.
+std::string json_escape(const std::string& text) {
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (const char c : text) {
+        switch (c) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char escaped[8];
+                    std::snprintf(escaped, sizeof escaped, "\\u%04x",
+                                  static_cast<unsigned>(static_cast<unsigned char>(c)));
+                    out += escaped;
+                } else {
+                    out += c;
+                }
+                break;
+        }
+    }
+    return out;
+}
+
+bool write_text_file(const std::filesystem::path& path, const std::string& text) {
+    std::FILE* file = std::fopen(path.string().c_str(), "wb");
+    if (file == nullptr) {
+        std::fprintf(stderr, "smoke: cannot open %s for writing\n", path.string().c_str());
+        return false;
+    }
+    const std::size_t written = std::fwrite(text.data(), 1, text.size(), file);
+    const int closed = std::fclose(file);
+    if (written != text.size() || closed != 0) {
+        std::fprintf(stderr, "smoke: short write on %s\n", path.string().c_str());
+        return false;
+    }
+    return true;
+}
+
+// Writes one packed RGBA8 frame as a BMP. SdlRenderer::read_pixels hands back
+// R,G,B,A byte order, so on a little-endian host the masks below name those
+// bytes directly and the file holds the frame as read rather than a channel
+// swap. SDL2 can write a BMP with no image library, which is why this format is
+// the evidence and not a PNG.
+bool write_bmp(const std::filesystem::path& path, const std::vector<isaec::u8>& rgba,
+               isaec::i32 width, isaec::i32 height) {
+    if (width <= 0 || height <= 0) return false;
+    const isaec::usize needed =
+        static_cast<isaec::usize>(width) * static_cast<isaec::usize>(height) * 4u;
+    if (rgba.size() < needed) {
+        std::fprintf(stderr, "smoke: frame is %zu bytes, %d x %d needs %zu\n", rgba.size(),
+                     width, height, needed);
+        return false;
+    }
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(
+        const_cast<isaec::u8*>(rgba.data()), width, height, 32, width * 4, 0x000000ffu,
+        0x0000ff00u, 0x00ff0000u, 0xff000000u);
+    if (surface == nullptr) {
+        std::fprintf(stderr, "smoke: CreateRGBSurfaceFrom %dx%d: %s\n", width, height,
+                     SDL_GetError());
+        return false;
+    }
+    const int saved = SDL_SaveBMP(surface, path.string().c_str());
+    SDL_FreeSurface(surface);
+    if (saved != 0) {
+        std::fprintf(stderr, "smoke: SaveBMP %s: %s\n", path.string().c_str(),
+                     SDL_GetError());
         return false;
     }
     return true;
@@ -379,8 +492,55 @@ int run_room(const std::string& archive_path, isaec::usize entry, isaec::usize r
 // the tears, one enemy, one pickup and the health, and this loop only feeds it
 // input and draws what it reports. The wall ring, the door openings and the
 // spawn markers are still white boxes.
+//
+// The smoke route below reuses every part of this scene -- assets, geometry,
+// textures and the per-frame draw -- and only replaces the input source, the
+// pacing and the summary. Keeping them in one function is what stops the two
+// routes drifting apart in draw order or constants.
+enum class WalkMode { interactive, smoke };
+
 int run_walk(const std::string& install_root, isaec::usize room_index,
-             isaec::u64 frame_budget, isaec::i32 width, isaec::i32 height) {
+             isaec::u64 frame_budget, isaec::i32 width, isaec::i32 height,
+             WalkMode mode = WalkMode::interactive, const std::string& evidence_dir = {}) {
+    // SDL reads the video driver when the video subsystem initialises, which
+    // SdlRenderer::initialize does below. The override therefore has to be in
+    // place here, before construction, and it is forced rather than defaulted:
+    // a smoke run must behave the same on a headless CI box as on a desktop
+    // with a display, and it must not open a real window just because the
+    // caller forgot to export the variable. `walk` keeps whatever driver the
+    // caller chose.
+    if (mode == WalkMode::smoke) {
+        SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+    }
+
+    // The evidence paths are resolved before a single asset is read, so a bad
+    // destination fails the run immediately instead of after a full tick
+    // sequence that has nowhere to write its result.
+    std::filesystem::path evidence_log;
+    std::filesystem::path evidence_bmp;
+    if (mode == WalkMode::smoke) {
+        if (evidence_dir.empty()) {
+            std::fprintf(stderr, "smoke: an evidence directory is required\n");
+            return 2;
+        }
+        std::error_code ec;
+        if (!std::filesystem::is_directory(evidence_dir, ec)) {
+            if (std::filesystem::exists(evidence_dir, ec)) {
+                std::fprintf(stderr, "smoke: evidence path %s exists and is not a directory\n",
+                             evidence_dir.c_str());
+                return 1;
+            }
+            std::filesystem::create_directories(evidence_dir, ec);
+            if (ec) {
+                std::fprintf(stderr, "smoke: cannot create evidence directory %s: %s\n",
+                             evidence_dir.c_str(), ec.message().c_str());
+                return 1;
+            }
+        }
+        evidence_log = std::filesystem::path(evidence_dir) / "smoke.jsonl";
+        evidence_bmp = std::filesystem::path(evidence_dir) / "smoke.bmp";
+    }
+
     isaec::engine::AssetProvider provider(install_root);
     if (!provider.open()) {
         std::fprintf(stderr, "%s: %s\n",
@@ -509,9 +669,15 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     // because SdlAudio refuses a clip whose rate differs from the device rate
     // and there is no resampler (#194 B3). A refused device is a logged no-op,
     // never a crash: the run continues silently.
+    //
+    // The smoke route opens no device at all: it must not depend on a sound card
+    // to pass, and its evidence must not imply audio was exercised. The tear
+    // clip is still read above, so a missing sfx.a fails the smoke run exactly
+    // the way it fails `walk`; only playback is absent.
     std::optional<isaec::platform::SdlAudio> audio;
     isaec::i32 sfx_sound = -1;
-    if (tear.sample_rate > 0 && tear.channels >= 1 && tear.channels <= 2) {
+    if (mode == WalkMode::interactive && tear.sample_rate > 0 && tear.channels >= 1 &&
+        tear.channels <= 2) {
         audio.emplace();
         if (!audio->initialize(static_cast<isaec::i32>(tear.sample_rate), 2)) {
             std::printf("audio     device init failed at %u Hz; running silent\n",
@@ -569,97 +735,108 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
         if (!visual.walk.play("Walk" + next)) return;
         direction = next;
         if (!visual.head.play("Head" + next)) visual.head.set_document(&player.document);
-        std::printf("direction  %s/%s\n", visual.walk.animation()->name.c_str(),
-                    visual.head.animation() == nullptr
-                        ? "-"
-                        : visual.head.animation()->name.c_str());
-        std::fflush(stdout);
+        // The interactive route traces every facing change it makes; the smoke
+        // route's stdout is its check list, so it stays silent here.
+        if (mode == WalkMode::interactive) {
+            std::printf("direction  %s/%s\n", visual.walk.animation()->name.c_str(),
+                        visual.head.animation() == nullptr
+                            ? "-"
+                            : visual.head.animation()->name.c_str());
+            std::fflush(stdout);
+        }
     };
 
-    std::printf("backend   %.*s\n", static_cast<int>(renderer.backend_name().size()),
-                renderer.backend_name().data());
-    std::printf("install   %s\n", provider.packed_root().string().c_str());
-    std::printf("rooms     rooms.a entry 1: %zu rooms (basement group), showing index %zu\n",
-                rooms.size(), room_index);
-    std::printf("player    afterbirthp.a resources/gfx/001.000_player.anm2: %zu bytes, "
-                "%zu sheets",
-                player.document_bytes, player.sheets.size());
-    for (isaec::usize i = 0; i < player.sheets.size(); ++i) {
-        std::printf("%s%dx%d", i == 0 ? " (" : ", ", player.sheets[i].width,
-                    player.sheets[i].height);
-    }
-    std::printf("), %zu animations\n", player.document.animations.size());
-    std::printf("floor     graphics.a resources/gfx/backdrop/01_basement.png: %d x %d\n",
-                backdrop.width, backdrop.height);
-    std::printf("floor src %dx%d tx %d ty %d scale %.2f\n", floor_plan.src.w, floor_plan.src.h,
-                floor_tx, floor_ty, static_cast<double>(kFloorScale));
-    std::printf("player scale %.2f anim %s/%s frames %d/%d fps %d sim %d\n",
-                static_cast<double>(kEntitySize / isaec::engine::kPlayerEntitySize),
-                visual.walk.animation()->name.c_str(), visual.head.animation()->name.c_str(),
-                visual.walk.animation()->frame_num, visual.head.animation()->frame_num,
-                player.document.fps, isaec::engine::kGameTicksPerSecond);
+    // The interactive route prints the install report a person needs to read
+    // before playing. The smoke route prints only its check list, evidence
+    // paths and result, because that is the contract a CI consumer parses and
+    // because an `audio ...` or `controls ...` line there would describe a
+    // mode that neither opened a device nor read a key.
+    if (mode == WalkMode::interactive) {
+        std::printf("backend   %.*s\n", static_cast<int>(renderer.backend_name().size()),
+                    renderer.backend_name().data());
+        std::printf("install   %s\n", provider.packed_root().string().c_str());
+        std::printf("rooms     rooms.a entry 1: %zu rooms (basement group), showing index %zu\n",
+                    rooms.size(), room_index);
+        std::printf("player    afterbirthp.a resources/gfx/001.000_player.anm2: %zu bytes, "
+                    "%zu sheets",
+                    player.document_bytes, player.sheets.size());
+        for (isaec::usize i = 0; i < player.sheets.size(); ++i) {
+            std::printf("%s%dx%d", i == 0 ? " (" : ", ", player.sheets[i].width,
+                        player.sheets[i].height);
+        }
+        std::printf("), %zu animations\n", player.document.animations.size());
+        std::printf("floor     graphics.a resources/gfx/backdrop/01_basement.png: %d x %d\n",
+                    backdrop.width, backdrop.height);
+        std::printf("floor src %dx%d tx %d ty %d scale %.2f\n", floor_plan.src.w, floor_plan.src.h,
+                    floor_tx, floor_ty, static_cast<double>(kFloorScale));
+        std::printf("player scale %.2f anim %s/%s frames %d/%d fps %d sim %d\n",
+                    static_cast<double>(kEntitySize / isaec::engine::kPlayerEntitySize),
+                    visual.walk.animation()->name.c_str(), visual.head.animation()->name.c_str(),
+                    visual.walk.animation()->frame_num, visual.head.animation()->frame_num,
+                    player.document.fps, isaec::engine::kGameTicksPerSecond);
 
-    // #194 D7: WalkLeft/HeadLeft declare XScale="-100" and both backends used to
-    // drop a non-positive scale, so walking left drew nothing. Compose each
-    // sideways facing once and report the horizontal scale the renderer
-    // receives: the mirrored one must be -1.00, not 0.
-    for (const char* sideways : {"Left", "Right"}) {
-        isaec::engine::PlayerVisual probe;
-        probe.document = &player.document;
-        probe.walk.set_document(&player.document);
-        probe.head.set_document(&player.document);
-        if (!probe.walk.play(std::string("Walk") + sideways)) continue;
-        probe.head.play(std::string("Head") + sideways);
-        std::vector<isaec::engine::DrawCall> composed;
-        isaec::engine::compose_player(probe, sheet_textures, 0.0f, 0.0f, kEntitySize, composed);
-        if (composed.empty()) continue;
-        const isaec::f32 body = composed.front().scale_x;
-        const isaec::f32 head = composed.size() > 1 ? composed[1].scale_x : body;
-        std::printf("mirror    Walk%s body xscale %.2f head xscale %.2f\n", sideways,
-                    static_cast<double>(body), static_cast<double>(head));
-    }
-    std::printf("sfx       sfx.a resources/sfx/tear block.wav: %u Hz, %s, 16-bit, "
-                "%zu frames (%.3f s)\n",
-                tear.sample_rate, tear.channels == 1 ? "mono" : "stereo", tear.frames,
-                static_cast<double>(tear.frames) / static_cast<double>(tear.sample_rate));
+        // #194 D7: WalkLeft/HeadLeft declare XScale="-100" and both backends used to
+        // drop a non-positive scale, so walking left drew nothing. Compose each
+        // sideways facing once and report the horizontal scale the renderer
+        // receives: the mirrored one must be -1.00, not 0.
+        for (const char* sideways : {"Left", "Right"}) {
+            isaec::engine::PlayerVisual probe;
+            probe.document = &player.document;
+            probe.walk.set_document(&player.document);
+            probe.head.set_document(&player.document);
+            if (!probe.walk.play(std::string("Walk") + sideways)) continue;
+            probe.head.play(std::string("Head") + sideways);
+            std::vector<isaec::engine::DrawCall> composed;
+            isaec::engine::compose_player(probe, sheet_textures, 0.0f, 0.0f, kEntitySize, composed);
+            if (composed.empty()) continue;
+            const isaec::f32 body = composed.front().scale_x;
+            const isaec::f32 head = composed.size() > 1 ? composed[1].scale_x : body;
+            std::printf("mirror    Walk%s body xscale %.2f head xscale %.2f\n", sideways,
+                        static_cast<double>(body), static_cast<double>(head));
+        }
+        std::printf("sfx       sfx.a resources/sfx/tear block.wav: %u Hz, %s, 16-bit, "
+                    "%zu frames (%.3f s)\n",
+                    tear.sample_rate, tear.channels == 1 ? "mono" : "stereo", tear.frames,
+                    static_cast<double>(tear.frames) / static_cast<double>(tear.sample_rate));
 #if ISAEC_AUDIO
-    if (audio && sfx_sound >= 0) {
-        std::printf("audio     sdl2 %d Hz stereo, 1 sound (tear block.wav); plays on enemy "
-                    "hit and pickup\n",
-                    audio->output_sample_rate());
-    } else {
-        std::printf("audio     silent (no audio device or clip rejected)\n");
-    }
+        if (audio && sfx_sound >= 0) {
+            std::printf("audio     sdl2 %d Hz stereo, 1 sound (tear block.wav); plays on enemy "
+                        "hit and pickup\n",
+                        audio->output_sample_rate());
+        } else {
+            std::printf("audio     silent (no audio device or clip rejected)\n");
+        }
 #else
-    std::printf("audio     not built (ISAEC_WITH_AUDIO=OFF); running silent\n");
+        std::printf("audio     not built (ISAEC_WITH_AUDIO=OFF); running silent\n");
 #endif
-    std::printf("room      %s (type %u variant %u difficulty %u %ux%u cells, %.1f x %.1f px)\n",
-                room.name.c_str(), room.type, room.variant, room.difficulty, room.width,
-                room.height, room_w, room_h);
-    std::printf("doors     %zu, spawns %zu\n", room.doors.size(), room.spawns.size());
-    std::printf("gameplay  player %.1f half-hearts at (%.1f, %.1f); enemy hp %d %.0f px at "
-                "(%.1f, %.1f) chasing %.0f px/s; pickup at (%.1f, %.1f) (#194 D6 offsets)\n",
-                static_cast<double>(game.health), static_cast<double>(game.player.x),
-                static_cast<double>(game.player.y), game.enemy.health,
-                static_cast<double>(isaec::engine::kEnemySize),
-                static_cast<double>(game.enemy.x), static_cast<double>(game.enemy.y),
-                static_cast<double>(isaec::engine::kEnemySpeed),
-                static_cast<double>(game.pickup.x), static_cast<double>(game.pickup.y));
-    std::printf("tears     %d-tick cooldown, %.0f px/s, radius %.0f px, life %d ticks; removed "
-                "on a wall cell or on an enemy hit\n",
-                isaec::engine::kFireCooldownTicks,
-                static_cast<double>(isaec::engine::kTearSpeed),
-                static_cast<double>(isaec::engine::kTearRadius),
-                isaec::engine::kTearLifeTicks);
-    std::printf("scene     drawn from game data: floor tiled from 01_basement (204x100 src, 1:1) "
-                "and player body+head from 001.000_player (1:1); white-box quads: wall ring, "
-                "door openings, spawn markers, enemy box, pickup, tears, health bar (#194)\n");
-    std::printf("geometry  cell %.2f px, entity %.1f px, corridor walls from rooms.a\n",
-                geometry.cell, kEntitySize);
-    std::printf("controls  arrows/WASD move; space/Z or pad A fire; R or pad Start restarts "
-                "after death; stick 0 moves; Esc quits\n");
-    std::printf("viewport  %d x %d\n", width, height);
-    std::fflush(stdout);
+        std::printf("room      %s (type %u variant %u difficulty %u %ux%u cells, %.1f x %.1f px)\n",
+                    room.name.c_str(), room.type, room.variant, room.difficulty, room.width,
+                    room.height, room_w, room_h);
+        std::printf("doors     %zu, spawns %zu\n", room.doors.size(), room.spawns.size());
+        std::printf("gameplay  player %.1f half-hearts at (%.1f, %.1f); enemy hp %d %.0f px at "
+                    "(%.1f, %.1f) chasing %.0f px/s; pickup at (%.1f, %.1f) (#194 D6 offsets)\n",
+                    static_cast<double>(game.health), static_cast<double>(game.player.x),
+                    static_cast<double>(game.player.y), game.enemy.health,
+                    static_cast<double>(isaec::engine::kEnemySize),
+                    static_cast<double>(game.enemy.x), static_cast<double>(game.enemy.y),
+                    static_cast<double>(isaec::engine::kEnemySpeed),
+                    static_cast<double>(game.pickup.x), static_cast<double>(game.pickup.y));
+        std::printf("tears     %d-tick cooldown, %.0f px/s, radius %.0f px, life %d ticks; removed "
+                    "on a wall cell or on an enemy hit\n",
+                    isaec::engine::kFireCooldownTicks,
+                    static_cast<double>(isaec::engine::kTearSpeed),
+                    static_cast<double>(isaec::engine::kTearRadius),
+                    isaec::engine::kTearLifeTicks);
+        std::printf("scene     drawn from game data: floor tiled from 01_basement (204x100 src, 1:1) "
+                    "and player body+head from 001.000_player (1:1); white-box quads: wall ring, "
+                    "door openings, spawn markers, enemy box, pickup, tears, health bar (#194)\n");
+        std::printf("geometry  cell %.2f px, entity %.1f px, corridor walls from rooms.a\n",
+                    geometry.cell, kEntitySize);
+        std::printf("controls  arrows/WASD move; space/Z or pad A fire; R or pad Start restarts "
+                    "after death; stick 0 moves; Esc quits\n");
+        std::printf("viewport  %d x %d\n", width, height);
+        std::fflush(stdout);
+    }
 
     const auto draw_rect = [&](isaec::f32 x, isaec::f32 y, isaec::f32 w, isaec::f32 h,
                                isaec::u8 r, isaec::u8 g, isaec::u8 b, isaec::f32 a) {
@@ -670,88 +847,16 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
         renderer.submit(call);
     };
 
-    constexpr auto kFrameTime = std::chrono::microseconds(16666);
-    const auto started = std::chrono::steady_clock::now();
-    isaec::u64 frames = 0;
-    double busy_ms = 0.0;
     isaec::engine::RoomPoint camera{};
     std::vector<isaec::engine::DrawCall> calls;
     bool was_moving = false;
 
-    while (frames < frame_budget && renderer.alive()) {
-        const auto frame_started = std::chrono::steady_clock::now();
-
-        const auto* keys = SDL_GetKeyboardState(nullptr);
-        const bool kb_left = keys[SDL_SCANCODE_LEFT] != 0 || keys[SDL_SCANCODE_A] != 0;
-        const bool kb_right = keys[SDL_SCANCODE_RIGHT] != 0 || keys[SDL_SCANCODE_D] != 0;
-        const bool kb_up = keys[SDL_SCANCODE_UP] != 0 || keys[SDL_SCANCODE_W] != 0;
-        const bool kb_down = keys[SDL_SCANCODE_DOWN] != 0 || keys[SDL_SCANCODE_S] != 0;
-        pads.poll();
-        const isaec::engine::GamepadState& pad = pads.states()[0];  // player 1
-        const isaec::engine::SandboxMove move =
-            isaec::engine::sandbox_axes(kb_left, kb_right, kb_up, kb_down, pad);
-
-        // One fixed game tick per frame. Fire is a held trigger because the
-        // 15-tick cooldown paces the tears; the state machine reads no clock.
-        isaec::engine::GameInput input;
-        input.move = move;
-        input.fire = keys[SDL_SCANCODE_SPACE] != 0 || keys[SDL_SCANCODE_Z] != 0 ||
-                     (pad.w_buttons & isaec::engine::GamepadButton::kA) != 0;
-        [[maybe_unused]] const isaec::engine::GameEvents events =
-            game.tick(input, geometry);
-
-#if ISAEC_AUDIO
-        // The parsed tear clip plays on a tear->enemy hit and on the pickup
-        // (#194 B3). A refused device left `audio` empty, so this is a no-op.
-        if (audio && sfx_sound >= 0) {
-            if (events.enemy_hit) {
-                audio->play(sfx_sound);
-                std::printf("sfx       play enemy hit\n");
-                std::fflush(stdout);
-            }
-            if (events.pickup_collected) {
-                audio->play(sfx_sound);
-                std::printf("sfx       play pickup\n");
-                std::fflush(stdout);
-            }
-        }
-#endif
-
-        // Death restarts in process: the same parsed room and the same objects,
-        // no relaunch (#194 B2).
-        if (game.phase == isaec::engine::GamePhase::dead &&
-            (keys[SDL_SCANCODE_R] != 0 ||
-             (pad.w_buttons & isaec::engine::GamepadButton::kStart) != 0)) {
-            game.reset(geometry);
-            std::printf("restart   health %d, enemy hp %d, pickup restored\n", game.health,
-                        game.enemy.health);
-            std::fflush(stdout);
-        }
-
-        camera = isaec::engine::room_camera(game.player, static_cast<isaec::f32>(width),
-                                            static_cast<isaec::f32>(height), geometry);
-
-        // Facing follows the input axis; idle keeps the last facing at frame 0.
-        const bool moving = move.axis_x != 0.0f || move.axis_y != 0.0f;
-        if (moving) {
-            if (std::fabs(move.axis_y) >= std::fabs(move.axis_x)) {
-                face(move.axis_y < 0.0f ? "Up" : "Down");
-            } else {
-                face(move.axis_x < 0.0f ? "Left" : "Right");
-            }
-        }
-        if (moving) {
-            // One frame per 60 Hz tick (#194 D3): 2x the authored 30 fps rate,
-            // documented, not a parity claim.
-            visual.walk.update_ticks(1);
-            visual.head.update_ticks(1);
-        } else if (was_moving) {
-            // The document has no Idle* animation: hold frame 0.
-            visual.walk.reset();
-            visual.head.reset();
-        }
-        was_moving = moving;
-
+    // One frame of the walk scene, in the #194 draw order. Both routes submit
+    // through this lambda: `walk` right after its keyboard/pad tick and `smoke`
+    // right after its scripted tick, so the two cannot drift apart in draw
+    // order, constants or coverage. `camera` is the captured one both loops
+    // assign before calling.
+    const auto draw_walk_frame = [&]() {
         // Draw order (#194 A3): floor tiles, wall cells, door openings, spawn
         // markers, player body, player head. compose_floor and compose_player
         // append in that order and never clear, so one submission pass per
@@ -841,6 +946,202 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
                 draw_rect(hx, 12.0f, 14.0f, 14.0f, 60, 30, 30, 1.0f);
             }
         }
+    };
+
+    // Advance the facing and the walk animation from one tick's movement axis.
+    // Shared for the same reason as the draw: the two routes must not disagree
+    // about which way the sprite looks while the state machine moves the player.
+    const auto advance_visual = [&](const isaec::engine::SandboxMove& move) {
+        // Facing follows the input axis; idle keeps the last facing at frame 0.
+        const bool moving = move.axis_x != 0.0f || move.axis_y != 0.0f;
+        if (moving) {
+            if (std::fabs(move.axis_y) >= std::fabs(move.axis_x)) {
+                face(move.axis_y < 0.0f ? "Up" : "Down");
+            } else {
+                face(move.axis_x < 0.0f ? "Left" : "Right");
+            }
+        }
+        if (moving) {
+            // One frame per 60 Hz tick (#194 D3): 2x the authored 30 fps rate,
+            // documented, not a parity claim.
+            visual.walk.update_ticks(1);
+            visual.head.update_ticks(1);
+        } else if (was_moving) {
+            // The document has no Idle* animation: hold frame 0.
+            visual.walk.reset();
+            visual.head.reset();
+        }
+        was_moving = moving;
+    };
+
+    if (mode == WalkMode::smoke) {
+        // The script drives the same state machine the interactive route feeds
+        // from the keyboard, so a pass here is a statement about those rules and
+        // about this scene drawing them -- nothing about a person's input, a
+        // sound card or the shipping game's pixels.
+        isaec::engine::SmokeRun run(game, geometry);
+        std::vector<isaec::u8> pixels;
+        bool screenshot_written = false;
+        bool capture_done = false;
+        isaec::u64 ticks = 0;
+
+        // Fixed 60 ticks per second with no pacing at all: one scripted tick,
+        // draw it, repeat. No clock, no sleep and no frame budget here, so a slow
+        // host changes how long the run takes and never what it decides.
+        while (!capture_done) {
+            const isaec::engine::GameInput input = run.next();
+            const isaec::engine::GameEvents events = game.tick(input, geometry);
+            run.after_tick(events);
+
+            camera = isaec::engine::room_camera(game.player, static_cast<isaec::f32>(width),
+                                               static_cast<isaec::f32>(height), geometry);
+            advance_visual(input.move);
+            draw_walk_frame();
+
+            // The last tick is the one that finished the script, or the one that
+            // reached its own cap. The readback belongs between the last draw
+            // and the present that discards the back buffer, so the screenshot
+            // is captured here rather than after the loop.
+            capture_done = run.finished() || ticks + 1 >= isaec::engine::kSmokeTickCap;
+            if (capture_done) {
+                if (!renderer.read_pixels(pixels)) {
+                    std::fprintf(stderr, "smoke: pixel readback failed\n");
+                } else {
+                    screenshot_written = write_bmp(evidence_bmp, pixels, width, height);
+                }
+            }
+            renderer.present();
+            ++ticks;
+        }
+
+        // The script's result is copied so the optional failure injection can
+        // mark a check failed without touching what the engine reported.
+        isaec::engine::SmokeResult result = run.result();
+        if (!g_smoke_inject_failure.empty()) {
+            bool replaced = false;
+            for (isaec::engine::SmokeCheck& check : result.checks) {
+                if (check.name != g_smoke_inject_failure) continue;
+                check.passed = false;
+                check.detail = "injected failure";
+                replaced = true;
+            }
+            if (!replaced) {
+                result.checks.push_back(isaec::engine::SmokeCheck{
+                    g_smoke_inject_failure, false, "injected failure"});
+            }
+            result.ok = false;
+            result.failed = g_smoke_inject_failure;
+            // The forced name also goes to stderr, so a caller that captures only
+            // stderr still sees which check was made to fail.
+            std::fprintf(stderr, "smoke: FAIL %s: injected failure\n",
+                         g_smoke_inject_failure.c_str());
+        }
+
+        for (const isaec::engine::SmokeCheck& check : result.checks) {
+            std::printf("smoke     %s %s: %s\n", check.passed ? "PASS" : "FAIL",
+                        check.name.c_str(), check.detail.c_str());
+        }
+
+        // Header, one line per check, result. The dimensions are the simulated
+        // room's cells, not the window size: the log describes the run, and the
+        // window is only where the one frame was drawn.
+        std::string log;
+        log += "{\"event\":\"smoke_run\",\"seed\":" +
+               std::to_string(isaec::engine::kSmokeSeed) + ",\"tick_rate\":" +
+               std::to_string(isaec::engine::kGameTicksPerSecond) + ",\"width\":" +
+               std::to_string(geometry.width) + ",\"height\":" +
+               std::to_string(geometry.height) + "}\n";
+        for (const isaec::engine::SmokeCheck& check : result.checks) {
+            log += "{\"event\":\"smoke_check\",\"name\":\"" + json_escape(check.name) +
+                   "\",\"passed\":" + (check.passed ? "true" : "false") + ",\"detail\":\"" +
+                   json_escape(check.detail) + "\"}\n";
+        }
+        log += "{\"event\":\"smoke_result\",\"passed\":" +
+               std::string(result.ok ? "true" : "false") + ",\"failed\":\"" +
+               json_escape(result.failed) + "\",\"ticks\":" +
+               std::to_string(result.ticks) + "}\n";
+        const bool log_written = write_text_file(evidence_log, log);
+
+        std::printf("evidence  log %s, screenshot %s\n", evidence_log.string().c_str(),
+                    evidence_bmp.string().c_str());
+        // Exit 0 means every scripted check passed AND both files were written: a
+        // green run with no evidence is not a green run, and a log that failed to
+        // write must not report success.
+        const bool passed = result.ok && log_written && screenshot_written;
+        std::printf("result    smoke %s ticks %llu\n", passed ? "passed" : "failed",
+                    static_cast<unsigned long long>(result.ticks));
+        std::fflush(stdout);
+
+        for (const isaec::i32 handle : sheet_textures) renderer.destroy_texture(handle);
+        renderer.destroy_texture(backdrop_texture);
+        renderer.destroy_texture(tex);
+        renderer.shutdown();
+        return passed ? 0 : 1;
+    }
+
+    constexpr auto kFrameTime = std::chrono::microseconds(16666);
+    const auto started = std::chrono::steady_clock::now();
+    isaec::u64 frames = 0;
+    double busy_ms = 0.0;
+
+    while (frames < frame_budget && renderer.alive()) {
+        const auto frame_started = std::chrono::steady_clock::now();
+
+        const auto* keys = SDL_GetKeyboardState(nullptr);
+        const bool kb_left = keys[SDL_SCANCODE_LEFT] != 0 || keys[SDL_SCANCODE_A] != 0;
+        const bool kb_right = keys[SDL_SCANCODE_RIGHT] != 0 || keys[SDL_SCANCODE_D] != 0;
+        const bool kb_up = keys[SDL_SCANCODE_UP] != 0 || keys[SDL_SCANCODE_W] != 0;
+        const bool kb_down = keys[SDL_SCANCODE_DOWN] != 0 || keys[SDL_SCANCODE_S] != 0;
+        pads.poll();
+        const isaec::engine::GamepadState& pad = pads.states()[0];  // player 1
+        const isaec::engine::SandboxMove move =
+            isaec::engine::sandbox_axes(kb_left, kb_right, kb_up, kb_down, pad);
+
+        // One fixed game tick per frame. Fire is a held trigger because the
+        // 15-tick cooldown paces the tears; the state machine reads no clock.
+        isaec::engine::GameInput input;
+        input.move = move;
+        input.fire = keys[SDL_SCANCODE_SPACE] != 0 || keys[SDL_SCANCODE_Z] != 0 ||
+                     (pad.w_buttons & isaec::engine::GamepadButton::kA) != 0;
+        [[maybe_unused]] const isaec::engine::GameEvents events =
+            game.tick(input, geometry);
+
+#if ISAEC_AUDIO
+        // The parsed tear clip plays on a tear->enemy hit and on the pickup
+        // (#194 B3). A refused device left `audio` empty, so this is a no-op.
+        if (audio && sfx_sound >= 0) {
+            if (events.enemy_hit) {
+                audio->play(sfx_sound);
+                std::printf("sfx       play enemy hit\n");
+                std::fflush(stdout);
+            }
+            if (events.pickup_collected) {
+                audio->play(sfx_sound);
+                std::printf("sfx       play pickup\n");
+                std::fflush(stdout);
+            }
+        }
+#endif
+
+        // Death restarts in process: the same parsed room and the same objects,
+        // no relaunch (#194 B2).
+        if (game.phase == isaec::engine::GamePhase::dead &&
+            (keys[SDL_SCANCODE_R] != 0 ||
+             (pad.w_buttons & isaec::engine::GamepadButton::kStart) != 0)) {
+            game.reset(geometry);
+            std::printf("restart   health %d, enemy hp %d, pickup restored\n", game.health,
+                        game.enemy.health);
+            std::fflush(stdout);
+        }
+
+        camera = isaec::engine::room_camera(game.player, static_cast<isaec::f32>(width),
+                                            static_cast<isaec::f32>(height), geometry);
+
+        // The same facing/animation step and the same draw the smoke route uses;
+        // only the input source and the pacing above differ.
+        advance_visual(move);
+        draw_walk_frame();
+
         renderer.present();
         ++frames;
         const auto spent = std::chrono::steady_clock::now() - frame_started;
@@ -1382,6 +1683,8 @@ int isaec_window_main(int argc, char** argv) {
                      "[frames] [width] [height]"
                      "  |  isaec_window walk <install-root> [room-index] "
                      "[frames] [width] [height]"
+                     "  |  isaec_window smoke <install-root> <evidence-dir> "
+                     "[width] [height] [inject-failure]"
                      "  |  isaec_window tone [seconds] [frequency]"
                      "  (frames 0 = play until Esc)\n");
         return 2;
@@ -1494,6 +1797,29 @@ int isaec_window_main(int argc, char** argv) {
         const isaec::i32 walk_height = static_cast<isaec::i32>(
             std::strtol(next_arg(argc, argv, cursor, "720").c_str(), nullptr, 10));
         return run_walk(install_root, walk_room, walk_frames, walk_width, walk_height);
+    }
+
+    if (source == "smoke") {
+        // The headless acceptance route (#195): same install and same scene as
+        // `walk`, but driven by the scripted smoke run, with no display, no
+        // audio and no clock. The frame budget argument is not a budget here --
+        // the script's own kSmokeTickCap ends the run -- so run_walk receives 0
+        // and never consults it in this mode.
+        const std::string install_root = next_arg(argc, argv, cursor, "");
+        const std::string evidence_dir = next_arg(argc, argv, cursor, "");
+        if (install_root.empty() || evidence_dir.empty()) {
+            std::fprintf(stderr,
+                         "usage: isaec_window smoke <install-root> <evidence-dir> "
+                         "[width] [height] [inject-failure]\n");
+            return 2;
+        }
+        const isaec::i32 smoke_width = static_cast<isaec::i32>(
+            std::strtol(next_arg(argc, argv, cursor, "1280").c_str(), nullptr, 10));
+        const isaec::i32 smoke_height = static_cast<isaec::i32>(
+            std::strtol(next_arg(argc, argv, cursor, "720").c_str(), nullptr, 10));
+        g_smoke_inject_failure = next_arg(argc, argv, cursor, "");
+        return run_walk(install_root, 0, 0, smoke_width, smoke_height, WalkMode::smoke,
+                        evidence_dir);
     }
 
     if (source == "slice") {
