@@ -2239,8 +2239,8 @@ M1 bypasses the game's Lua/menu bootstrap and launches directly into one room.
 The remaining work is the update loop that owns a room, player, and entities:
 `#183` collision/camera and `#193` runtime asset provider are done, `#194` room
 composition and gameplay have since landed (§§58-59), and `#195` deterministic
-smoke harness has landed on `feature/195-deterministic-smoke` (commits
-3335ae5..2fc3071). Android is not the
+smoke harness is implemented on `feature/195-deterministic-smoke` (commits
+3335ae5..0648aee; PR pending). Android is not the
 debugging loop.
 
 The decision gate after M1 is whether the room is stable and actually playable,
@@ -2476,8 +2476,18 @@ floor and the player only. The entity square is gone, but nothing else on screen
 is game art. Phase B is gameplay, not more art, and it landed in §59: the tear,
 the enemy, the pickup, the health, death and restart, and the one SFX trigger
 that are described there — including the scene line, which supersedes the one
-quoted above. The deterministic smoke run of #195 has landed on
-`feature/195-deterministic-smoke` (commits 3335ae5..2fc3071).
+quoted above. The deterministic smoke run of #195 is implemented on
+`feature/195-deterministic-smoke` (commits 3335ae5..0648aee; PR pending).
+
+The 10 install-free `tests/test_smoke_run.cpp` cases were run in scoped builds
+on `feature/195-deterministic-smoke`: normal RelWithDebInfo
+(`c++ -std=c++17 -O2 -g -DNDEBUG -I tests -I include tests/test_main.cpp tests/test_smoke_run.cpp build/libisaec_core.a`,
+10 cases, 0 failed, exit 0) and ASan/UBSan
+(`-fsanitize=address,undefined -fno-omit-frame-pointer`, linked against
+`build-asan/libisaec_core.a`, 10 cases, 0 failed, exit 0, no sanitizer
+diagnostics); `cmake --build build` and `cmake --build build-asan` both built
+`isaec_window` successfully. The real-install `isaec_window smoke` route was
+**not** executed under ASan/UBSan here — no reference install was available.
 
 ---
 
@@ -2605,8 +2615,8 @@ behavioural or pixel parity claim, and not a floor, menu or save path.
 **What remains white box:** the wall ring, the door openings, the spawn markers,
 and the enemy box, pickup, tears and health bar the gameplay layer draws. The
 deterministic smoke run of
-[#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) has landed on
-`feature/195-deterministic-smoke` (commits 3335ae5..2fc3071): the same fixed
+[#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) is implemented on
+`feature/195-deterministic-smoke` (commits 3335ae5..0648aee; PR pending): the same fixed
 step, a machine-readable log and an exit code that fails on a broken slice, so the
 numbers on this page become a CI artifact instead of a manual run.
 
