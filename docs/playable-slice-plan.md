@@ -98,11 +98,30 @@ composition) merged on main 3276278:
 `isaec::engine::compose_floor` tiles the backdrop's 204x100 floor band at (12,56)
 at scale 1.0 (5x6 tiles in a 15x9-cell room) and `compose_player` draws the body
 and head from the shipped ANM2 at scale 1.0, and a negative scale now mirrors in
-both renderers so the left-facing layers draw. The wall ring, the door openings
-and the spawn markers are still white box, the SFX is not triggered, and phase B
-gameplay (tears, one enemy, one pickup, health) is still open. All measured
-asset figures come from the current Repentance+ Steam build (appid 250900,
-buildid 26934614).
+both renderers so the left-facing layers draw.
+
+#194 phase B — the gameplay half of this issue — is implemented in this change;
+this plan claims no separate merge for it. `engine::RoomGame`
+(`include/isaec/engine/room_game.hpp`, SDL-free, 14 tests) is a deterministic
+integer-tick state machine with no clock and no RNG: tears on a 15-tick cooldown
+at 300 px/s with radius 6 px and 90-tick life, removed on a wall cell or an enemy
+hit; one 32 px enemy at 3 HP chasing at 120 px/s through `room_move` with a death
+state; one pickup at a 20 px radius; 6 half-hearts with 1 damage per contact and a
+30-tick invulnerability window; `GamePhase{playing,dead}` with `reset()` in
+process; and a 120-held-tick run equal to two 60-tick runs. The runner draws it
+(floor, walls, doors, spawn markers, enemy, pickup, tears, player, then a
+screen-space six-slot health bar) and plays the parsed `tear block.wav` at its own
+44100 Hz on an enemy hit and on a pickup — one clip for both events. Enemy and
+pickup placement is engine-chosen (D6: player at the interior centre, enemy 2
+cells right, pickup 2 cells below), not `rooms.a` data, and the enemy is not real
+AI.
+
+The wall ring, the door openings, the spawn markers, the enemy box, the pickup,
+the tears and the health bar are still white box. What is next is #195: the
+deterministic smoke run with a machine-readable log and a failing exit code, so
+the M1 criteria in items 8 and 9 are evidenced rather than described. All
+measured asset figures come from the current Repentance+ Steam build (appid
+250900, buildid 26934614).
 
 ## M2: floor loop and game shell
 

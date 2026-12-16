@@ -158,6 +158,7 @@ add_library(isaec_core
   src/engine/sandbox.cpp
   src/engine/room_move.cpp
   src/engine/room_scene.cpp
+  src/engine/room_game.cpp
   src/engine/animation.cpp
   src/engine/asset_provider.cpp
   src/engine/framebuffer.cpp
