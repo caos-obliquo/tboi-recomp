@@ -40,8 +40,10 @@
 // backdrop and one tear sound. Missing or undecodable assets abort with a typed
 // error naming the archive and resource. The drawn scene composes the real
 // floor art and the player body+head at 1:1 through engine/room_scene.hpp
-// (#194); the wall ring, the door openings and the spawn markers are still the
-// #183 white box, and playing the sound is #194 phase B.
+// (#194), and the gameplay layer -- tears, one enemy, one pickup and a health
+// bar -- comes from the SDL-free engine/room_game.hpp state machine, whose
+// tear-hit and pickup events play the parsed tear sound. The wall ring, the door
+// openings and the spawn markers are still the #183 white box.
 //
 // Argument handling mirrors null_main.cpp positionally rather than adding a
 // parser, so the two binaries stay diffable.
@@ -54,6 +56,7 @@
 #include "isaec/engine/asset_provider.hpp"
 #include "isaec/engine/framebuffer.hpp"
 #include "isaec/engine/renderer.hpp"
+#include "isaec/engine/room_game.hpp"
 #include "isaec/engine/room_move.hpp"
 #include "isaec/engine/room_scene.hpp"
 #include "isaec/engine/sandbox.hpp"
@@ -371,9 +374,11 @@ int run_room(const std::string& archive_path, isaec::usize entry, isaec::usize r
 // backdrop, and one tear sound. Any missing or undecodable asset aborts with a
 // typed error naming the archive and resource; there is no placeholder.
 //
-// The rendering is still the #183 white box. The player sheets, floor texture
-// and sound are loaded and measured, but composing them is #194, as is playing
-// the sound.
+// The floor and the player are composed from the shipped art (#194 phase A).
+// Phase B adds the gameplay layer: engine::RoomGame owns the player position,
+// the tears, one enemy, one pickup and the health, and this loop only feeds it
+// input and draws what it reports. The wall ring, the door openings and the
+// spawn markers are still white boxes.
 int run_walk(const std::string& install_root, isaec::usize room_index,
              isaec::u64 frame_budget, isaec::i32 width, isaec::i32 height) {
     isaec::engine::AssetProvider provider(install_root);
@@ -489,10 +494,42 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     const isaec::f32 room_w = geometry.cell * static_cast<isaec::f32>(geometry.width);
     const isaec::f32 room_h = geometry.cell * static_cast<isaec::f32>(geometry.height);
     constexpr isaec::f32 kEntitySize = 32.0f;
-    constexpr isaec::f32 kSpeedPxPerSec = 240.0f;
-    constexpr isaec::f32 kDt = 1.0f / 60.0f;  // fixed step; matches the 60 Hz pacing below
-    isaec::engine::RoomPoint entity{room_w * 0.5f, room_h * 0.5f};
+
+    // The gameplay state machine (#194 B1/B2). The player spawns at the
+    // interior centre derived from the parsed dimensions; the enemy and the
+    // pickup are engine-chosen cell offsets from it (D6), not rooms.a records.
+    // The loop feeds it input and draws what it reports; it never reads a clock.
+    isaec::engine::RoomGame game;
+    game.reset(geometry);
     isaec::platform::SdlGamepadSource pads;
+
+#if ISAEC_AUDIO
+    // ISAEC_AUDIO is the compile definition for CMake's ISAEC_AUDIO_FOUND. The
+    // device opens at the clip's own rate -- 44100 on the reference install --
+    // because SdlAudio refuses a clip whose rate differs from the device rate
+    // and there is no resampler (#194 B3). A refused device is a logged no-op,
+    // never a crash: the run continues silently.
+    std::optional<isaec::platform::SdlAudio> audio;
+    isaec::i32 sfx_sound = -1;
+    if (tear.sample_rate > 0 && tear.channels >= 1 && tear.channels <= 2) {
+        audio.emplace();
+        if (!audio->initialize(static_cast<isaec::i32>(tear.sample_rate), 2)) {
+            std::printf("audio     device init failed at %u Hz; running silent\n",
+                        tear.sample_rate);
+            audio.reset();
+        } else {
+            isaec::engine::AudioClip clip;
+            clip.samples = tear.samples.data();
+            clip.frames = tear.frames;
+            clip.channels = static_cast<isaec::i32>(tear.channels);
+            clip.sample_rate = static_cast<isaec::i32>(tear.sample_rate);
+            sfx_sound = audio->create_sound(clip);
+            if (sfx_sound < 0) {
+                std::printf("audio     clip rejected by the backend; running silent\n");
+            }
+        }
+    }
+#endif
 
     // The floor is the top-left piece's floor band of the backdrop atlas,
     // measured at (12,56) 204x100 texels, tiled at scale 1.0 and never
@@ -585,16 +622,42 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
                 "%zu frames (%.3f s)\n",
                 tear.sample_rate, tear.channels == 1 ? "mono" : "stereo", tear.frames,
                 static_cast<double>(tear.frames) / static_cast<double>(tear.sample_rate));
+#if ISAEC_AUDIO
+    if (audio && sfx_sound >= 0) {
+        std::printf("audio     sdl2 %d Hz stereo, 1 sound (tear block.wav); plays on enemy "
+                    "hit and pickup\n",
+                    audio->output_sample_rate());
+    } else {
+        std::printf("audio     silent (no audio device or clip rejected)\n");
+    }
+#else
+    std::printf("audio     not built (ISAEC_WITH_AUDIO=OFF); running silent\n");
+#endif
     std::printf("room      %s (type %u variant %u difficulty %u %ux%u cells, %.1f x %.1f px)\n",
                 room.name.c_str(), room.type, room.variant, room.difficulty, room.width,
                 room.height, room_w, room_h);
     std::printf("doors     %zu, spawns %zu\n", room.doors.size(), room.spawns.size());
-    std::printf("scene     floor tiled from 01_basement (204x100 src, 1:1) and player body+head "
-                "from 001.000_player (1:1) composed; wall ring, door openings and spawn markers "
-                "stay white box (#194)\n");
+    std::printf("gameplay  player %.1f half-hearts at (%.1f, %.1f); enemy hp %d %.0f px at "
+                "(%.1f, %.1f) chasing %.0f px/s; pickup at (%.1f, %.1f) (#194 D6 offsets)\n",
+                static_cast<double>(game.health), static_cast<double>(game.player.x),
+                static_cast<double>(game.player.y), game.enemy.health,
+                static_cast<double>(isaec::engine::kEnemySize),
+                static_cast<double>(game.enemy.x), static_cast<double>(game.enemy.y),
+                static_cast<double>(isaec::engine::kEnemySpeed),
+                static_cast<double>(game.pickup.x), static_cast<double>(game.pickup.y));
+    std::printf("tears     %d-tick cooldown, %.0f px/s, radius %.0f px, life %d ticks; removed "
+                "on a wall cell or on an enemy hit\n",
+                isaec::engine::kFireCooldownTicks,
+                static_cast<double>(isaec::engine::kTearSpeed),
+                static_cast<double>(isaec::engine::kTearRadius),
+                isaec::engine::kTearLifeTicks);
+    std::printf("scene     drawn from game data: floor tiled from 01_basement (204x100 src, 1:1) "
+                "and player body+head from 001.000_player (1:1); white-box quads: wall ring, "
+                "door openings, spawn markers, enemy box, pickup, tears, health bar (#194)\n");
     std::printf("geometry  cell %.2f px, entity %.1f px, corridor walls from rooms.a\n",
                 geometry.cell, kEntitySize);
-    std::printf("controls  arrows/WASD move; stick 0 moves; Esc quits\n");
+    std::printf("controls  arrows/WASD move; space/Z or pad A fire; R or pad Start restarts "
+                "after death; stick 0 moves; Esc quits\n");
     std::printf("viewport  %d x %d\n", width, height);
     std::fflush(stdout);
 
@@ -627,9 +690,45 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
         const isaec::engine::GamepadState& pad = pads.states()[0];  // player 1
         const isaec::engine::SandboxMove move =
             isaec::engine::sandbox_axes(kb_left, kb_right, kb_up, kb_down, pad);
-        entity = isaec::engine::room_move(entity, move, geometry, kEntitySize,
-                                          kSpeedPxPerSec, kDt);
-        camera = isaec::engine::room_camera(entity, static_cast<isaec::f32>(width),
+
+        // One fixed game tick per frame. Fire is a held trigger because the
+        // 15-tick cooldown paces the tears; the state machine reads no clock.
+        isaec::engine::GameInput input;
+        input.move = move;
+        input.fire = keys[SDL_SCANCODE_SPACE] != 0 || keys[SDL_SCANCODE_Z] != 0 ||
+                     (pad.w_buttons & isaec::engine::GamepadButton::kA) != 0;
+        [[maybe_unused]] const isaec::engine::GameEvents events =
+            game.tick(input, geometry);
+
+#if ISAEC_AUDIO
+        // The parsed tear clip plays on a tear->enemy hit and on the pickup
+        // (#194 B3). A refused device left `audio` empty, so this is a no-op.
+        if (audio && sfx_sound >= 0) {
+            if (events.enemy_hit) {
+                audio->play(sfx_sound);
+                std::printf("sfx       play enemy hit\n");
+                std::fflush(stdout);
+            }
+            if (events.pickup_collected) {
+                audio->play(sfx_sound);
+                std::printf("sfx       play pickup\n");
+                std::fflush(stdout);
+            }
+        }
+#endif
+
+        // Death restarts in process: the same parsed room and the same objects,
+        // no relaunch (#194 B2).
+        if (game.phase == isaec::engine::GamePhase::dead &&
+            (keys[SDL_SCANCODE_R] != 0 ||
+             (pad.w_buttons & isaec::engine::GamepadButton::kStart) != 0)) {
+            game.reset(geometry);
+            std::printf("restart   health %d, enemy hp %d, pickup restored\n", game.health,
+                        game.enemy.health);
+            std::fflush(stdout);
+        }
+
+        camera = isaec::engine::room_camera(game.player, static_cast<isaec::f32>(width),
                                             static_cast<isaec::f32>(height), geometry);
 
         // Facing follows the input axis; idle keeps the last facing at frame 0.
@@ -699,12 +798,49 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
                       geometry.cell * 0.4f, geometry.cell * 0.4f, 220, 80, 80, 1.0f);
         }
 
+        // Gameplay layer (#194 B4): one white-box quad per entity on the same
+        // white texture. The enemy and pickup positions are the state machine's
+        // D6 engine-chosen offsets, not rooms.a spawn records.
+        if (game.enemy.alive) {
+            draw_rect(game.enemy.x - camera.x - isaec::engine::kEnemySize * 0.5f,
+                      game.enemy.y - camera.y - isaec::engine::kEnemySize * 0.5f,
+                      isaec::engine::kEnemySize, isaec::engine::kEnemySize, 200, 60, 60,
+                      1.0f);
+        } else {
+            // Death state: a dark husk in place, so a kill is visible.
+            draw_rect(game.enemy.x - camera.x - isaec::engine::kEnemySize * 0.5f,
+                      game.enemy.y - camera.y - isaec::engine::kEnemySize * 0.5f,
+                      isaec::engine::kEnemySize, isaec::engine::kEnemySize, 60, 30, 30,
+                      0.8f);
+        }
+        if (!game.pickup.taken) {
+            draw_rect(game.pickup.x - camera.x - 8.0f, game.pickup.y - camera.y - 8.0f,
+                      16.0f, 16.0f, 240, 210, 90, 1.0f);
+        }
+        for (const isaec::engine::Tear& tear : game.tears) {
+            draw_rect(tear.x - camera.x - isaec::engine::kTearRadius,
+                      tear.y - camera.y - isaec::engine::kTearRadius,
+                      isaec::engine::kTearRadius * 2.0f,
+                      isaec::engine::kTearRadius * 2.0f, 150, 220, 255, 1.0f);
+        }
+
         // Body first, then head, both anchored at the entity's feet point and
         // scaled entity_size / 32 = 1.0 at the white-box entity size (#194 D5).
         calls.clear();
-        isaec::engine::compose_player(visual, sheet_textures, entity.x - camera.x,
-                                      entity.y - camera.y, kEntitySize, calls);
+        isaec::engine::compose_player(visual, sheet_textures, game.player.x - camera.x,
+                                      game.player.y - camera.y, kEntitySize, calls);
         for (const isaec::engine::DrawCall& call : calls) renderer.submit(call);
+
+        // Health bar: six half-heart slots in the top-left, in screen space. A
+        // filled slot is one remaining half-heart (#194 B4).
+        for (isaec::i32 slot = 0; slot < isaec::engine::kPlayerHealth; ++slot) {
+            const isaec::f32 hx = 12.0f + static_cast<isaec::f32>(slot) * 18.0f;
+            if (slot < game.health) {
+                draw_rect(hx, 12.0f, 14.0f, 14.0f, 220, 70, 70, 1.0f);
+            } else {
+                draw_rect(hx, 12.0f, 14.0f, 14.0f, 60, 30, 30, 1.0f);
+            }
+        }
         renderer.present();
         ++frames;
         const auto spent = std::chrono::steady_clock::now() - frame_started;
@@ -727,8 +863,15 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     std::printf("draws     %lld\n", static_cast<long long>(renderer.draw_calls()));
     std::printf("presented %lld\n", static_cast<long long>(renderer.presented()));
     std::printf("textures %lld live\n", static_cast<long long>(renderer.live_textures()));
-    std::printf("position  x=%.2f y=%.2f (room px)\n", entity.x, entity.y);
+    std::printf("position  x=%.2f y=%.2f (room px)\n", game.player.x, game.player.y);
     std::printf("camera    x=%.2f y=%.2f (room px)\n", camera.x, camera.y);
+    std::printf("result    ticks %llu phase %s health %d/%d enemy hp %d alive %d pickups %u "
+                "tears fired %u hits %u damage %u\n",
+                static_cast<unsigned long long>(game.ticks),
+                game.phase == isaec::engine::GamePhase::dead ? "dead" : "playing",
+                game.health, isaec::engine::kPlayerHealth, game.enemy.health,
+                game.enemy.alive ? 1 : 0, game.pickups_collected, game.tears_fired,
+                game.enemy_hits, game.damage_taken);
     for (const isaec::i32 handle : sheet_textures) renderer.destroy_texture(handle);
     renderer.destroy_texture(backdrop_texture);
     renderer.shutdown();

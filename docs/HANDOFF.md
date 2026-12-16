@@ -39,7 +39,7 @@ clean-room project cannot be built on a tampered artifact.
 | Headless binary | reads an archive, decodes, counts draws, exits |
 | Windowed binary | SDL2 window; draws real ANM2 layers, packed rooms, the white-box sandbox and a real-room walk with collision/camera |
 | Native binding surface | **911 bodies located, named and class-attributed (64 classes); 911 decompiled; 372 Lua members implemented; 0/911 closure bodies translated** |
-| Playable slice (M1) | **in progress** — collision/camera (#183) on `fix/183-room-collision-camera`; one real room on Linux, plan in [`playable-slice-plan.md`](playable-slice-plan.md), epic [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) |
+| Playable slice (M1) | **in progress** — collision/camera (#183, landed on `main` via #199) and the asset provider (#193, merged on main fa5bfd0); one real room on Linux with the real floor and player art, deterministic tears/enemy/pickup/health/restart and one SFX (§§56-59); plan in [`playable-slice-plan.md`](playable-slice-plan.md), epic [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) |
 
 Closing that gap is the whole ballgame. The binding surface is the per-frame
 cost centre — `repentogxm` measures its own port and concludes that below 60 FPS
@@ -54,7 +54,7 @@ it needs enough native and engine work to own a room, a player, and entities.
 
 ```sh
 cmake -S . -B build -j$(nproc) && cmake --build build -j$(nproc)
-./build/tests/isaec_tests                                       # 289 cases, 0 failed
+./build/tests/isaec_tests                                       # 303 cases, 0 failed
 ./build/isaec_headless <install>/resources/packed/graphics.a 0 120 640 480
 ```
 
@@ -2238,7 +2238,8 @@ tracking epic is [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
 M1 bypasses the game's Lua/menu bootstrap and launches directly into one room.
 The remaining work is the update loop that owns a room, player, and entities:
 `#183` collision/camera and `#193` runtime asset provider are done, `#194` room
-composition and `#195` deterministic smoke harness are next. Android is not the
+composition and gameplay have since landed (§§58-59), and `#195` deterministic
+smoke harness is next. Android is not the
 debugging loop.
 
 The decision gate after M1 is whether the room is stable and actually playable,
@@ -2339,15 +2340,18 @@ floor     graphics.a resources/gfx/backdrop/01_basement.png: 468 x 468
 sfx       sfx.a resources/sfx/tear block.wav: 44100 Hz, mono, 16-bit, 7196 frames (0.163 s)
 ```
 
-The render loop is unchanged: white-box tiles, a 32 px square, per-axis
-collision, a clamped camera. Loaded art is **not composed** and the SFX is
-**not played** — that is #194. Note that `afterbirthp.a` is a mode 0x02 archive
+The render loop at that point was unchanged: white-box tiles, a 32 px square,
+per-axis collision, a clamped camera. Loaded art was **not composed** and the SFX
+was **not played** — that was the gap #194 owned. Both have since landed: room
+composition in §58, gameplay state and SFX playback in §59. Note that
+`afterbirthp.a` is a mode 0x02 archive
 and its entry 99 decodes cleanly, so M1 never depends on the unresolved mode
 0x02 third arm (#110).
 
-Measured before opening the PR, and re-measured after #194 phase A added the
-`room_scene` tests (the counts below are the current tree; #193 itself landed
-with the 11 room-composition cases absent). Every install figure below comes from the
+Measured before opening the #193 PR, and the case counts below are the #193-era
+record (#193 landed with the 11 room-composition cases absent). The current tree
+is **303 cases, 295 with `ISAEC_WITH_AUDIO=OFF`** — see §59. Every install figure
+comes from the
 current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated
 2026-11-27), not from a Rebirth-era archive:
 
@@ -2363,7 +2367,9 @@ current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated
 - `SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 5 480 270`:
   exit 0, 230 draws, 5 presented, 0 live textures, position (480, 288), camera
   (240, 153), **peak RSS 657,892 KB** (the cached 633 MB `afterbirthp.a` plus the
-  decoded assets and the process);
+  decoded assets and the process; the #194 phase-B tree measures 661,844 KB in
+  §59, and the 5-presented/230-draw figures are that phase-A tree, since phase B
+  adds the gameplay quads);
 - negatives, both exit 1 with one clear line: a missing install prints
   `install_missing: install missing: <root>/resources/packed is not a directory
   (expected <root>/resources/packed)`; room index 572 prints `rooms.a entry 1 has
@@ -2375,10 +2381,12 @@ bogocrypt1 keyed by `special`, so plaintext fixtures must use mode 0x02 with a
 stored-record header (`declared_total = size + 5`, flags `0x80`, kind `0x01`),
 which `Archive::decode` returns verbatim.
 
-**Not established:** SFX triggering or mixing, mod overlays, the full resource
+**Not established:** mod overlays, the full resource
 graph, locale variants, archive writing, any Android check of the provider, and
-shipping-game behavioural or pixel parity. The next M1 step was room
-composition (#194 phase A), which landed in §58.
+shipping-game behavioural or pixel parity. SFX triggering was not established
+here; it is now one clip played on a hit and on a pickup (§59), and mixing policy
+is still unmodelled. The next M1 step was room composition (#194 phase A), which
+landed in §58.
 
 ---
 
@@ -2447,24 +2455,156 @@ scene     floor tiled from 01_basement (204x100 src, 1:1) and player body+head
 ```
 
 Measured in this worktree, with the reference install (appid 250900, buildid
-26934614):
+26934614). The counts are the current tree after #194 phase B added the 14
+`room_game` cases, and the RSS figure is this phase-A run:
 
 - `SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 300`: exit 0 and
   **peak VmHWM 661,624 KB**, against the **700,000 KB** working budget for this
   route (38,376 KB headroom) — the residency cost itself is #201, unchanged by
   this work because no new archive is opened;
-- clean `RelWithDebInfo`: **289 cases, 0 failed**;
+- clean `RelWithDebInfo`: **303 cases, 0 failed**;
 - `-DISAEC_WITH_AUDIO=OFF` (configured in `/tmp/opencode/isaec-audiooff` with
-  `-DISAEC_WITH_AUDIO=OFF`): **281 cases, 0 failed**, read off
+  `-DISAEC_WITH_AUDIO=OFF`): **295 cases, 0 failed**, read off
   `./tests/isaec_tests | tail -1`;
-- Debug `-Werror`: **289 cases, 0 failed**.
+- Debug `-Werror`: **303 cases, 0 failed**.
 
-What is still white box, and what phase B owns: the wall ring, the door openings
+What is still white box: the wall ring, the door openings
 and the spawn markers are flat white boxes on the 64 px grid — they are not
 atlas art and do not use the shipped tile set, so "composed" here means the
 floor and the player only. The entity square is gone, but nothing else on screen
-is game art. Phase B is gameplay, not more art: one tear, one enemy, one pickup,
-health, death and restart, one SFX trigger (the decoded `tear block.wav` is still
-never played), and the deterministic smoke run of #195.
+is game art. Phase B is gameplay, not more art, and it landed in §59: the tear,
+the enemy, the pickup, the health, death and restart, and the one SFX trigger
+that are described there — including the scene line, which supersedes the one
+quoted above. The deterministic smoke run of #195 is still open.
+
+---
+
+## 59. The room is playable: deterministic gameplay and one SFX (#194 phase B)
+
+`include/isaec/engine/room_game.hpp` + `src/engine/room_game.cpp` are the
+simulation half of the playable room, and `tests/test_room_game.cpp` (14 cases,
+registered unconditionally in `tests/CMakeLists.txt`) drives it with no window, no
+sound card and no install. The runner in `src/platform/sdl_main.cpp` owns nothing
+but input and drawing: it feeds `RoomGame` the keyboard/pad axes, plays a sound
+for the events the tick returns, and draws what the state reports.
+
+**Why SDL-free.** Every rule below is a plain struct field and an integer tick, so
+the whole rule set is asserted on every CI host instead of only being visible on a
+screen, and the audio-off, sanitizer and headless builds exercise the same code.
+The header reaches only `animation.hpp`, `room_move.hpp` and `sandbox.hpp`; the
+runner is the only place that knows about SDL.
+
+**The tick is integer and reads no clock.** `tick(const GameInput&, const
+RoomGeometry&)` advances the state by exactly one fixed step, `kGameDt = 1/60 s`
+(`kGameTicksPerSecond`, the engine's stated 60 Hz assumption, #138), and returns
+`GameEvents {enemy_hit, enemy_died, pickup_collected, player_damaged,
+player_died}` so the caller — not the state machine — decides what a sound is.
+Nothing sleeps, nothing reads a wall clock, and nothing draws a random number, so
+the same input sequence replayed from `reset()` produces the same state after the
+same number of ticks; one test asserts exactly that, and another asserts that 120
+held-input ticks equal two 60-tick runs. `phase == dead` advances only the tick
+counter and `reset()` restores the initial state in process — same object, same
+parsed room, no relaunch.
+
+**The constants are the rule set.** Player 32 px at 240 px/s through `room_move`,
+so the wall ring and the door openings block exactly as they do on foot. A tear
+fires while `fire` is held on a **15-tick cooldown** (0.25 s, so at most 4/s), at
+**300 px/s** = 5 px per tick in the facing direction, **radius 6 px** (a 12 px
+box), **life 90 ticks** = 1.5 s, and is removed when its centre enters a wall cell
+(`room_is_wall`) or when it hits the enemy. The enemy is a **32 px box with 3 HP**
+chasing the player at **120 px/s** = 2 px per tick through `room_move`; a tear
+deals 1 damage, and at 0 HP the death state stops it moving and damaging and a tear
+can no longer hit it. Contact deals **1 of 6 half-hearts** and opens a **30-tick
+(0.5 s) invulnerability window**, so repeated contact inside the window is
+ignored; six separate contacts cannot land faster than 5 x 30 = 150 ticks after
+the first, i.e. **at least 2.5 s of continuous touching** to die. The pickup
+disappears
+and increments `pickups_collected` at **within 20 px** centre-to-centre (squared
+distance). Health 0 sets `GamePhase::dead`.
+
+**Spawn ruling (D6): placement is engine-chosen, not source data.** `rooms.a`
+carries no player spawn and no per-cell collision layer, so the player spawns at
+the interior centre derived from the parsed dimensions, `origin + cell *
+(width, height) / 2` — for the reference 15x9 room at 64 px that is `(480, 288)`
+— and the enemy sits **2 cells right** (`480 + 2*64 = 608`, y 288) and the pickup
+**2 cells below** (x 480, `288 + 2*64 = 416`). These offsets are constants, not
+`rooms.a` records, and they are what makes any 15x9 basement room playable without
+a spawn table.
+
+**One SFX, at the clip's own rate.** The route opens `SdlAudio` at the decoded
+clip's own rate — **44100 Hz** on the reference install, not the 48 kHz the `tone`
+route uses — because `SdlAudio` refuses a clip whose rate differs from the device
+rate and there is no resampler. The device is opened with 2 output channels and a
+**mono clip is accepted** (the mixer maps one channel onto both). The parsed
+`resources/sfx/tear block.wav` is played on an **enemy hit** and on a **pickup**:
+**one clip, both events**, no per-event sound selection and no mixing policy. A
+device that fails to initialise, or a clip the backend rejects, is a **logged
+no-op** — the run continues silently rather than crashing — and `ISAEC_WITH_AUDIO=OFF`
+compiles the whole audio block out so the audio-off build is silent by
+construction. The source guard is `#if ISAEC_AUDIO`, which is the compile
+definition; it is **not** `ISAEC_AUDIO_FOUND`, which is the CMake variable that
+decides whether the definition exists.
+
+**Draw order is fixed**, back-to-front in one submission pass per group: floor tiles
+from
+`compose_floor`, then the wall ring, the door openings and the spawn markers, then
+the enemy box (a dark husk in place once it is dead, so a kill is visible), the
+pickup, the tears, the player body then head from `compose_player`, and finally the
+six-slot health bar in screen space. Floor and player are game art at 1:1; the
+walls, doors, markers, enemy, pickup, tears and health bar are white-box quads on
+the existing white texture, not atlas art. Keyboard and pad keep the #193 movement
+path and add fire and restart: arrows/WASD or stick 0 move, Space/Z or pad A fire,
+R or pad Start restart after death, Esc quits.
+
+The route prints its own arithmetic, so a run states it instead of implying it:
+
+```
+floor src 204x100 tx 5 ty 6 scale 1.00
+player scale 1.00 anim WalkDown/HeadDown frames 20/4 fps 30 sim 60
+audio     sdl2 44100 Hz stereo, 1 sound (tear block.wav); plays on enemy hit and pickup
+gameplay  player 6.0 half-hearts at (480.0, 288.0); enemy hp 3 32 px at (608.0, 288.0) chasing 120 px/s; pickup at (480.0, 416.0) (#194 D6 offsets)
+tears     15-tick cooldown, 300 px/s, radius 6 px, life 90 ticks; removed on a wall cell or on an enemy hit
+scene     drawn from game data: floor tiled from 01_basement (204x100 src, 1:1) and player body+head from 001.000_player (1:1); white-box quads: wall ring, door openings, spawn markers, enemy box, pickup, tears, health bar (#194)
+textures 3 live
+```
+
+The `scene` line above supersedes the one quoted in §58: two lines of text now
+describe art and quads separately instead of claiming the whole scene is
+composed.
+
+Measured in this worktree, with the reference install (appid 250900, buildid
+26934614):
+
+- clean `RelWithDebInfo`: **303 cases, 0 failed** (289 before phase B + 14
+  `room_game`);
+- `-DISAEC_WITH_AUDIO=OFF`: **295 cases, 0 failed** — the 8 `sdl_audio` cases drop
+  out, and the state machine is unaffected because it never touches audio;
+- Debug ASan/UBSan: **303 cases, 0 failed**, no sanitizer report;
+- `SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 300`: exit 0, and
+  **peak VmHWM 661,844 KB** against the **700,000 KB** working budget for this
+  route (**38,156 KB** headroom). The §58 tree measured 661,624 KB on the same
+  budget, i.e. this is +220 KB; no new archive is opened, so the residency cost
+  itself is still #201; three later reruns measured 661,484, 661,556 and
+  661,656 KB, so the small delta is run-to-run variation, not a regression;
+- the same 300-frame route under a dedicated `Xvfb :97` display with XTest key
+  events exited 0 and printed `direction WalkRight/HeadRight`, `WalkLeft/HeadLeft`,
+  `WalkUp/HeadUp`, `WalkDown/HeadDown`, so all four facings were exercised through
+  the real input path. That run is not the RSS evidence: the Xvfb/X11 stack is
+  outside the dummy-driver budget;
+- the full `walk` evidence block prints `gameplay`, `tears`, `audio`, `scene` and
+  `textures 3 live`, then a `result` line with ticks, phase, health, enemy HP and
+  alive flag, pickups, tears fired, hits and damage taken.
+
+**What this is not.** Not real enemy AI: the enemy walks straight at the player and
+does nothing else — no line of sight, no attack pattern, no pathfinding. Not the
+shipping game's collision shape or spawn data, not an item system, not a
+behavioural or pixel parity claim, and not a floor, menu or save path.
+
+**What remains white box:** the wall ring, the door openings, the spawn markers,
+and the enemy box, pickup, tears and health bar the gameplay layer draws. What
+remains open for M1 is the deterministic smoke run of
+[#195](https://github.com/caos-obliquo/tboi-recomp/issues/195): the same fixed
+step, a machine-readable log and an exit code that fails on a broken slice, so the
+numbers on this page become a CI artifact instead of a manual run.
 
 ---
