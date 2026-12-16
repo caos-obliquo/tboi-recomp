@@ -81,11 +81,11 @@ M1 is a **room**, not a floor, menu, save system, or mod host.
 | Per-axis collision and clamped camera | [#183](https://github.com/caos-obliquo/tboi-recomp/issues/183) | none |
 | Runtime asset provider from the user's install | [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193) | none |
 | Playable-room composition | [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) | #183, #193 |
-| Deterministic smoke harness and evidence | [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) | #194 |
+| Deterministic smoke harness and evidence | [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) — landed | #194 |
 | Content-blocklist CI | [#196](https://github.com/caos-obliquo/tboi-recomp/issues/196) | none |
 
-The critical path is #183 and #193, then #194 and #195. #196 is a guardrail and
-can land in parallel.
+The critical path is #183 and #193, then #194 and #195; #194 and #195 have both
+landed. #196 is a guardrail and can land in parallel.
 
 Work map status (2026-12-15): #183 landed on `main` via #199 — per-axis
 collision, sliding, door passability and a clamped/centring camera over real
@@ -117,9 +117,10 @@ cells right, pickup 2 cells below), not `rooms.a` data, and the enemy is not rea
 AI.
 
 The wall ring, the door openings, the spawn markers, the enemy box, the pickup,
-the tears and the health bar are still white box. What is next is #195: the
-deterministic smoke run with a machine-readable log and a failing exit code, so
-the M1 criteria in items 8 and 9 are evidenced rather than described. All
+the tears and the health bar are still white box. #195 — the deterministic
+smoke run with a machine-readable log and a failing exit code, so the M1
+criteria in items 8 and 9 are evidenced rather than described — has landed on
+`feature/195-deterministic-smoke` (commits 3335ae5..2fc3071). All
 measured asset figures come from the current Repentance+ Steam build (appid
 250900, buildid 26934614).
 
