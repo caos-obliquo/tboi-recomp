@@ -94,7 +94,7 @@ collision, sliding, door passability and a clamped/centring camera over real
 declared sheets, the basement floor and one SFX from a caller-supplied install
 root, with typed hard errors and 28 new tests (12 WAV, 16 provider); the walk
 route now takes the install root instead of one archive path. #194 phase A (room
-composition) is implemented on `feature/194-playable-room`:
+composition) merged on main 3276278:
 `isaec::engine::compose_floor` tiles the backdrop's 204x100 floor band at (12,56)
 at scale 1.0 (5x6 tiles in a 15x9-cell room) and `compose_player` draws the body
 and head from the shipped ANM2 at scale 1.0, and a negative scale now mirrors in
