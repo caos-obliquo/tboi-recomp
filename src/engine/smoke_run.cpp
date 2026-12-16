@@ -43,6 +43,21 @@ constexpr std::size_t kCheckCount = 7;
 
 SmokeRun::SmokeRun(RoomGame& game, const RoomGeometry& geometry)
     : game_(game), geometry_(geometry) {
+    // Precondition, enforced by refusal rather than assumed: the phases below
+    // own the whole attempt, so the game must be fresh (`ticks == 0`). The hole
+    // this closes was measured: 50 idle warmup ticks leave one contact of damage
+    // behind, `player_damaged` then reports that inherited damage as a pass, and
+    // the run reported `ok == true` in 320 ticks on a slice it never drove from
+    // the start. A refused run emits this check and nothing else, so it cannot
+    // also emit a passing `player_damaged`, and `failed` names the precondition
+    // instead of blaming a phase that never ran.
+    if (game_.ticks != 0) {
+        record("game_is_fresh", false,
+               "game.ticks " + std::to_string(game_.ticks) +
+                   " (want 0): construct the script over a freshly reset RoomGame");
+        finish();
+        return;
+    }
     enter(Phase::move);
 }
 
@@ -170,7 +185,12 @@ void SmokeRun::step() {
                 // still fires exactly one tear.
                 if (game_.tears_fired > tears_fired_before_) wall_step_ = 2;
             } else if (game_.tears.empty()) {
-                const bool passed = game_.tears_fired > tears_fired_before_ &&
+                // Exactly one tear per firing: the 15-tick cooldown makes a
+                // second impossible, so "+1" is an equality and not a lower
+                // bound. `tears_before_fire_` is asserted with it, so the
+                // "(want 0)" in the detail is true of both ends of the arrow.
+                const bool passed = game_.tears_fired == tears_fired_before_ + 1 &&
+                                    tears_before_fire_ == 0 &&
                                     game_.enemy_hits == enemy_hits_at_wall_;
                 record("tear_fired_and_removed", passed,
                        "tears_fired " + std::to_string(tears_fired_before_) + " -> " +

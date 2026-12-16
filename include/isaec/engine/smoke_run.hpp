@@ -23,6 +23,25 @@
 // The order above is the phase order and therefore the check order; a check is
 // recorded on the tick its phase completes, or as a failure if the tick cap is
 // reached first.
+//
+// Precondition: a freshly reset game
+// ----------------------------------
+// The script must be constructed over a freshly constructed or freshly
+// `reset()` `RoomGame`: `game.ticks == 0`. The phases assume they own the whole
+// attempt, and a warm game can pass a check for the wrong reason. The hole was
+// measured, not imagined: 50 idle warmup ticks before the script inherited one
+// contact of damage, so `player_damaged` was satisfied by damage this script
+// never caused and the run reported `ok == true` in 320 ticks on a slice it had
+// not driven from the start.
+//
+// The precondition is enforced, not just documented, and the mechanism is
+// refusal: a constructor over a game whose `ticks != 0` records one failed check
+// named `game_is_fresh`, finishes before the first tick, and leaves the failure
+// name as the precondition rather than blaming a phase. That shape was chosen
+// over "the first phase check fails" because it keeps the fresh path exactly the
+// seven checks below -- no eighth check leaks into the fast path -- and because a
+// refused run emits no `player_damaged` line at all, so a warm run can never
+// report that phase as a pass.
 
 #ifndef ISAEC_ENGINE_SMOKE_RUN_HPP
 #define ISAEC_ENGINE_SMOKE_RUN_HPP
@@ -75,6 +94,11 @@ struct SmokeResult {
 //
 // `after_tick` is where the script observes the state, so a caller that skips a
 // tick cannot silently pass a phase.
+//
+// The constructor enforces the fresh-game precondition described in the file
+// comment: over a warm game the run is finished before its first tick, with a
+// failed `game_is_fresh` check as the only entry in `result().checks`, so the
+// loop above exits immediately and `result().ok` is false.
 class SmokeRun {
 public:
     explicit SmokeRun(RoomGame& game, const RoomGeometry& geometry);
@@ -126,6 +150,10 @@ private:
     // kill_enemy phase ends with a cooldown pending, so the first fire tick can
     // be a no-op), then a wait for the room's tear list to empty.
     u8 wall_step_ = 0;
+    // Tears in flight when the trigger was first held. Asserted to be 0 as well
+    // as reported, so the "(want 0)" in the detail covers both ends of the arrow:
+    // the phase must start and finish with nothing of its own or the enemy's in
+    // flight. `tears_fired_before_` is the count the "+1" is measured against.
     u32 tears_before_fire_ = 0;
     u32 tears_fired_before_ = 0;
     u32 enemy_hits_at_wall_ = 0;
