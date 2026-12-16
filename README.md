@@ -595,7 +595,7 @@ blockers.
 | [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) | First playable slice (epic) | **in progress** — plan/docs merged; M1 started with #183 |
 | [#183](https://github.com/caos-obliquo/tboi-recomp/issues/183) | Per-axis wall collision and clamped camera | **resolved** — landed on `main` via #199; implemented and tested |
 | [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193) | Runtime asset provider | **merged on `main` fa5bfd0** — M1 |
-| [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) | Compose the first playable room | **phase A merged on `main` 3276278; phase B in this change** — M1 |
+| [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) | Compose the first playable room | **phase A merged on `main` 3276278; phase B merged on `main` 1234909** — M1 |
 | [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) | Deterministic smoke harness | **open** — M1 |
 | [#196](https://github.com/caos-obliquo/tboi-recomp/issues/196) | Content-blocklist CI | **open** — M0 |
 | [#1](https://github.com/caos-obliquo/tboi-recomp/issues/1) | Locate the runtime archive loader | **blocked** — enumeration ruled out; approach exhausted |

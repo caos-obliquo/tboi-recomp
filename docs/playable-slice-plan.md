@@ -100,8 +100,8 @@ at scale 1.0 (5x6 tiles in a 15x9-cell room) and `compose_player` draws the body
 and head from the shipped ANM2 at scale 1.0, and a negative scale now mirrors in
 both renderers so the left-facing layers draw.
 
-#194 phase B — the gameplay half of this issue — is implemented in this change;
-this plan claims no separate merge for it. `engine::RoomGame`
+#194 phase B — the gameplay half of this issue — merged on main 1234909.
+`engine::RoomGame`
 (`include/isaec/engine/room_game.hpp`, SDL-free, 14 tests) is a deterministic
 integer-tick state machine with no clock and no RNG: tears on a 15-tick cooldown
 at 300 px/s with radius 6 px and 90-tick life, removed on a wall cell or an enemy
