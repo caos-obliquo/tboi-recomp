@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <vector>
 
 #include "test_harness.hpp"
@@ -238,4 +239,81 @@ ISAEC_TEST(sdl_renderer_without_initialize_reads_nothing) {
     renderer.submit(call);
     renderer.present();
     CHECK(renderer.draw_calls() == 0);
+}
+
+ISAEC_TEST(sdl_renderer_negative_scale_mirrors_about_pivot) {
+    use_dummy_video_driver();
+    platform::SdlRenderer renderer("isaec-test", 8, 8);
+    REQUIRE(renderer.initialize(8, 8));
+
+    // Asymmetric 2x2 sprite: red green / blue white.
+    std::vector<u8> sprite = solid(2, 2, 255, 0, 0);
+    sprite[4] = 0;
+    sprite[5] = 255;
+    sprite[6] = 0;
+    sprite[8] = 0;
+    sprite[9] = 0;
+    sprite[10] = 255;
+    sprite[12] = 255;
+    sprite[13] = 255;
+    sprite[14] = 255;
+    const i32 texture = renderer.create_texture(2, 2, sprite.data(), sprite.size());
+    REQUIRE(texture >= 0);
+
+    DrawCall call;
+    call.texture = texture;
+    call.src = {0, 0, 2, 2};
+    call.x = 4.0f;
+    call.y = 4.0f;
+    call.pivot_x = 1.0f;
+    call.pivot_y = 0.0f;
+    renderer.submit(call);
+    CHECK(renderer.draw_calls() == 1);
+
+    const Frame unflipped = read(renderer);
+    // Unflipped: dest left = x - pivot_x = 3, top = 4.
+    CHECK(is_color(unflipped, 3, 4, 255, 0, 0));
+    CHECK(is_color(unflipped, 4, 4, 0, 255, 0));
+    CHECK(is_color(unflipped, 3, 5, 0, 0, 255));
+    CHECK(is_color(unflipped, 4, 5, 255, 255, 255));
+    renderer.present();
+
+    call.scale_x = -1.0f;
+    renderer.submit(call);
+    CHECK(renderer.draw_calls() == 2);
+
+    const Frame flipped = read(renderer);
+    // The mirrored draw keeps the same destination rect about the pivot and
+    // swaps the columns: the exact horizontal mirror of the +1 draw.
+    CHECK(is_color(flipped, 3, 4, 0, 255, 0));
+    CHECK(is_color(flipped, 4, 4, 255, 0, 0));
+    CHECK(is_color(flipped, 3, 5, 255, 255, 255));
+    CHECK(is_color(flipped, 4, 5, 0, 0, 255));
+    CHECK(is_color(flipped, 2, 4, 0, 0, 0));
+    CHECK(is_color(flipped, 5, 4, 0, 0, 0));
+}
+
+ISAEC_TEST(sdl_renderer_rejects_zero_and_nonfinite_scale) {
+    use_dummy_video_driver();
+    platform::SdlRenderer renderer("isaec-test", 8, 8);
+    REQUIRE(renderer.initialize(8, 8));
+
+    const std::vector<u8> red = solid(2, 2, 255, 0, 0);
+    const i32 texture = renderer.create_texture(2, 2, red.data(), red.size());
+    REQUIRE(texture >= 0);
+
+    for (int variant = 0; variant < 5; ++variant) {
+        DrawCall call;
+        call.texture = texture;
+        call.src = {0, 0, 2, 2};
+        if (variant == 0) call.scale_x = 0.0f;
+        if (variant == 1) call.scale_y = 0.0f;
+        if (variant == 2) call.scale_x = std::nanf("");
+        if (variant == 3) call.scale_x = std::numeric_limits<f32>::infinity();
+        if (variant == 4) call.scale_y = -std::numeric_limits<f32>::infinity();
+        renderer.submit(call);
+        CHECK(renderer.draw_calls() == 0);
+        const Frame frame = read(renderer);
+        CHECK(is_color(frame, 0, 0, 0, 0, 0));
+    }
 }

@@ -6,6 +6,7 @@
 #include "isaec/engine/framebuffer.hpp"
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "test_harness.hpp"
@@ -350,4 +351,68 @@ ISAEC_TEST(framebuffer_multiply_ignores_source_and_call_alpha) {
     framebuffer.composite(view(invisible_half), call);
 
     CHECK(is_color(framebuffer, 0, 0, 100, 50, 25, 200));
+}
+
+ISAEC_TEST(framebuffer_negative_scale_mirrors_about_pivot) {
+    Framebuffer framebuffer;
+    REQUIRE(framebuffer.resize(6, 4));
+    framebuffer.clear(0, 0, 0, 255);
+
+    // Asymmetric 2x2 sprite: red green / blue white. A unique colour at each
+    // corner makes every flip detectable.
+    Image sprite = solid(2, 2, 255, 0, 0);
+    sprite.pixels[4] = 0;
+    sprite.pixels[5] = 255;
+    sprite.pixels[6] = 0;
+    sprite.pixels[8] = 0;
+    sprite.pixels[9] = 0;
+    sprite.pixels[10] = 255;
+    sprite.pixels[12] = 255;
+    sprite.pixels[13] = 255;
+    sprite.pixels[14] = 255;
+
+    DrawCall call;
+    call.x = 4.0f;
+    call.y = 2.0f;
+    call.pivot_x = 1.0f;
+    call.pivot_y = 0.0f;
+    framebuffer.composite(view(sprite), call);
+
+    // Unflipped: dest left = x - pivot_x = 3, top = 2.
+    CHECK(is_color(framebuffer, 3, 2, 255, 0, 0));
+    CHECK(is_color(framebuffer, 4, 2, 0, 255, 0));
+    CHECK(is_color(framebuffer, 3, 3, 0, 0, 255));
+    CHECK(is_color(framebuffer, 4, 3, 255, 255, 255));
+
+    framebuffer.clear(0, 0, 0, 255);
+    call.scale_x = -1.0f;
+    framebuffer.composite(view(sprite), call);
+
+    // The mirrored draw stays at the same destination rect around the pivot
+    // and swaps the columns, which is the exact horizontal mirror of +1.
+    CHECK(is_color(framebuffer, 3, 2, 0, 255, 0));
+    CHECK(is_color(framebuffer, 4, 2, 255, 0, 0));
+    CHECK(is_color(framebuffer, 3, 3, 255, 255, 255));
+    CHECK(is_color(framebuffer, 4, 3, 0, 0, 255));
+    CHECK(is_black(framebuffer, 2, 2));
+    CHECK(is_black(framebuffer, 5, 2));
+}
+
+ISAEC_TEST(framebuffer_rejects_zero_and_nonfinite_scale) {
+    Framebuffer framebuffer;
+    REQUIRE(framebuffer.resize(3, 3));
+    framebuffer.clear(7, 7, 7, 255);
+
+    const Image white = solid(3, 3, 255, 255, 255);
+    for (int variant = 0; variant < 6; ++variant) {
+        DrawCall call;
+        if (variant == 0) call.scale_x = 0.0f;
+        if (variant == 1) call.scale_y = 0.0f;
+        if (variant == 2) call.scale_x = std::nanf("");
+        if (variant == 3) call.scale_y = std::nanf("");
+        if (variant == 4) call.scale_x = std::numeric_limits<f32>::infinity();
+        if (variant == 5) call.scale_y = -std::numeric_limits<f32>::infinity();
+        framebuffer.composite(view(white), call);
+        CHECK(is_color(framebuffer, 1, 1, 7, 7, 7, 255));
+    }
 }

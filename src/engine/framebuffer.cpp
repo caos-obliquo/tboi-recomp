@@ -9,8 +9,9 @@ namespace isaec::engine {
 
 namespace {
 
-// Same limits and the same negated comparisons as SdlRenderer: a corrupt or NaN
-// scale becomes "no draw" rather than an enormous destination rectangle.
+// Same limit as SdlRenderer: zero or non-finite scale becomes "no draw" rather
+// than an enormous destination rectangle, and the magnitude is clamped without
+// dropping a negative scale's sign.
 constexpr f32 kMaxScale = 64.0f;
 
 u8 to_byte(double value) noexcept {
@@ -78,11 +79,17 @@ void Framebuffer::composite(const RgbaView& source, const DrawCall& call) noexce
     y1 = std::min<i64>(y1, source.height);
     if (x1 <= x0 || y1 <= y0) return;
 
+    // A negative scale mirrors the sprite about the pivot; zero or non-finite
+    // still draws nothing. The magnitude is clamped while keeping the sign, so
+    // the inverse map below (which divides by the signed scale) stays exact.
     f32 scale_x = call.scale_x;
     f32 scale_y = call.scale_y;
-    if (!(scale_x > 0.0f) || !(scale_y > 0.0f)) return;
-    scale_x = std::min(scale_x, kMaxScale);
-    scale_y = std::min(scale_y, kMaxScale);
+    if (!std::isfinite(scale_x) || !std::isfinite(scale_y) || scale_x == 0.0f ||
+        scale_y == 0.0f) {
+        return;
+    }
+    scale_x = std::copysign(std::min(std::fabs(scale_x), kMaxScale), scale_x);
+    scale_y = std::copysign(std::min(std::fabs(scale_y), kMaxScale), scale_y);
 
     if (!std::isfinite(call.x) || !std::isfinite(call.y) ||
         !std::isfinite(call.pivot_x) || !std::isfinite(call.pivot_y) ||

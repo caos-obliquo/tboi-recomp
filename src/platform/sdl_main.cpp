@@ -38,8 +38,10 @@
 // resources/packed) and asks engine::AssetProvider for every M1 asset: the room
 // list from rooms.a entry 1, the player ANM2 and its sheets, the basement
 // backdrop and one tear sound. Missing or undecodable assets abort with a typed
-// error naming the archive and resource. The drawn scene is still the #183 white
-// box; composing the loaded art and playing the sound are #194.
+// error naming the archive and resource. The drawn scene composes the real
+// floor art and the player body+head at 1:1 through engine/room_scene.hpp
+// (#194); the wall ring, the door openings and the spawn markers are still the
+// #183 white box, and playing the sound is #194 phase B.
 //
 // Argument handling mirrors null_main.cpp positionally rather than adding a
 // parser, so the two binaries stay diffable.
@@ -53,6 +55,7 @@
 #include "isaec/engine/framebuffer.hpp"
 #include "isaec/engine/renderer.hpp"
 #include "isaec/engine/room_move.hpp"
+#include "isaec/engine/room_scene.hpp"
 #include "isaec/engine/sandbox.hpp"
 #include "isaec/platform/sdl_input.hpp"
 #include "isaec/platform/sdl_renderer.hpp"
@@ -430,7 +433,10 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
 
     isaec::engine::RoomGeometry geometry;
     geometry.origin = isaec::engine::RoomPoint{0.0f, 0.0f};
-    geometry.cell = 64.0f;  // white-box tile; the shipping tile art is not composed
+    // White-box cell size. The floor art is tiled at its own 1:1 texel scale
+    // over this grid; the wall ring and the door openings are still drawn as
+    // white boxes on it (#194 D1/D2).
+    geometry.cell = 64.0f;
     geometry.width = room.width;
     geometry.height = room.height;
     for (const isaec::data::RoomDoor& door : room.doors) {
@@ -447,6 +453,39 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     }
     const isaec::engine::Rect full{0, 0, 64, 64};
 
+    // The three game-data textures this route draws with (#194 A3): the backdrop
+    // atlas the floor is tiled from, and one per player spritesheet. They stay
+    // live until the run ends, which is what the `textures 3 live` summary
+    // counts once the white-box fill has been released.
+    const isaec::i32 backdrop_texture = renderer.create_texture(
+        backdrop.width, backdrop.height, backdrop.rgba.data(), backdrop.byte_count());
+    if (backdrop_texture < 0) {
+        std::fprintf(stderr, "backdrop texture upload failed (%d x %d)\n", backdrop.width,
+                     backdrop.height);
+        renderer.destroy_texture(tex);
+        renderer.shutdown();
+        return 1;
+    }
+
+    // Sheet handles are indexed by spritesheet id, the same index
+    // room_scene::compose_player uses to pick a layer's texture.
+    std::vector<isaec::i32> sheet_textures(player.sheets.size(), -1);
+    for (isaec::usize i = 0; i < player.sheets.size(); ++i) {
+        const isaec::data::Image& sheet = player.sheets[i];
+        if (sheet.empty()) continue;
+        sheet_textures[i] = renderer.create_texture(sheet.width, sheet.height, sheet.rgba.data(),
+                                                    sheet.byte_count());
+        if (sheet_textures[i] < 0) {
+            std::fprintf(stderr, "player sheet %zu upload failed (%d x %d)\n", i, sheet.width,
+                         sheet.height);
+            renderer.destroy_texture(tex);
+            renderer.destroy_texture(backdrop_texture);
+            for (const isaec::i32 handle : sheet_textures) renderer.destroy_texture(handle);
+            renderer.shutdown();
+            return 1;
+        }
+    }
+
     const isaec::f32 room_w = geometry.cell * static_cast<isaec::f32>(geometry.width);
     const isaec::f32 room_h = geometry.cell * static_cast<isaec::f32>(geometry.height);
     constexpr isaec::f32 kEntitySize = 32.0f;
@@ -454,6 +493,51 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     constexpr isaec::f32 kDt = 1.0f / 60.0f;  // fixed step; matches the 60 Hz pacing below
     isaec::engine::RoomPoint entity{room_w * 0.5f, room_h * 0.5f};
     isaec::platform::SdlGamepadSource pads;
+
+    // The floor is the top-left piece's floor band of the backdrop atlas,
+    // measured at (12,56) 204x100 texels, tiled at scale 1.0 and never
+    // stretched (#194 D1). 960x576 / 204x100 is 5x6 tiles, the last column and
+    // row clipped to the room rect by compose_floor.
+    constexpr isaec::f32 kFloorScale = 1.0f;
+    const isaec::engine::FloorPlan floor_plan{backdrop_texture,
+                                              isaec::engine::Rect{12, 56, 204, 100}};
+    const isaec::i32 floor_tx = static_cast<isaec::i32>(
+        std::ceil(room_w / static_cast<isaec::f32>(floor_plan.src.w)));
+    const isaec::i32 floor_ty = static_cast<isaec::i32>(
+        std::ceil(room_h / static_cast<isaec::f32>(floor_plan.src.h)));
+
+    // Body and head are sibling animations over the same document, and the
+    // document has no Idle* animation, so idle holds frame 0 of the current
+    // direction (#194 D3). One frame per game tick; the tick rate is the
+    // engine's 60 Hz assumption, not a runtime-measured fact (#138).
+    isaec::engine::PlayerVisual visual;
+    visual.document = &player.document;
+    visual.walk.set_document(&player.document);
+    visual.head.set_document(&player.document);
+    if (!visual.walk.play("WalkDown") || !visual.head.play("HeadDown")) {
+        std::fprintf(stderr, "player document is missing WalkDown/HeadDown\n");
+        renderer.destroy_texture(tex);
+        renderer.destroy_texture(backdrop_texture);
+        for (const isaec::i32 handle : sheet_textures) renderer.destroy_texture(handle);
+        renderer.shutdown();
+        return 1;
+    }
+    std::string direction = "Down";  // initial facing: idle WalkDown frame 0
+
+    // Switch the body and head tracks to another facing. A document without the
+    // sibling head track still draws its body, so a failed head play is not
+    // fatal.
+    const auto face = [&](const std::string& next) {
+        if (next == direction) return;
+        if (!visual.walk.play("Walk" + next)) return;
+        direction = next;
+        if (!visual.head.play("Head" + next)) visual.head.set_document(&player.document);
+        std::printf("direction  %s/%s\n", visual.walk.animation()->name.c_str(),
+                    visual.head.animation() == nullptr
+                        ? "-"
+                        : visual.head.animation()->name.c_str());
+        std::fflush(stdout);
+    };
 
     std::printf("backend   %.*s\n", static_cast<int>(renderer.backend_name().size()),
                 renderer.backend_name().data());
@@ -470,6 +554,33 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     std::printf("), %zu animations\n", player.document.animations.size());
     std::printf("floor     graphics.a resources/gfx/backdrop/01_basement.png: %d x %d\n",
                 backdrop.width, backdrop.height);
+    std::printf("floor src %dx%d tx %d ty %d scale %.2f\n", floor_plan.src.w, floor_plan.src.h,
+                floor_tx, floor_ty, static_cast<double>(kFloorScale));
+    std::printf("player scale %.2f anim %s/%s frames %d/%d fps %d sim %d\n",
+                static_cast<double>(kEntitySize / isaec::engine::kPlayerEntitySize),
+                visual.walk.animation()->name.c_str(), visual.head.animation()->name.c_str(),
+                visual.walk.animation()->frame_num, visual.head.animation()->frame_num,
+                player.document.fps, isaec::engine::kGameTicksPerSecond);
+
+    // #194 D7: WalkLeft/HeadLeft declare XScale="-100" and both backends used to
+    // drop a non-positive scale, so walking left drew nothing. Compose each
+    // sideways facing once and report the horizontal scale the renderer
+    // receives: the mirrored one must be -1.00, not 0.
+    for (const char* sideways : {"Left", "Right"}) {
+        isaec::engine::PlayerVisual probe;
+        probe.document = &player.document;
+        probe.walk.set_document(&player.document);
+        probe.head.set_document(&player.document);
+        if (!probe.walk.play(std::string("Walk") + sideways)) continue;
+        probe.head.play(std::string("Head") + sideways);
+        std::vector<isaec::engine::DrawCall> composed;
+        isaec::engine::compose_player(probe, sheet_textures, 0.0f, 0.0f, kEntitySize, composed);
+        if (composed.empty()) continue;
+        const isaec::f32 body = composed.front().scale_x;
+        const isaec::f32 head = composed.size() > 1 ? composed[1].scale_x : body;
+        std::printf("mirror    Walk%s body xscale %.2f head xscale %.2f\n", sideways,
+                    static_cast<double>(body), static_cast<double>(head));
+    }
     std::printf("sfx       sfx.a resources/sfx/tear block.wav: %u Hz, %s, 16-bit, "
                 "%zu frames (%.3f s)\n",
                 tear.sample_rate, tear.channels == 1 ? "mono" : "stereo", tear.frames,
@@ -478,8 +589,9 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
                 room.name.c_str(), room.type, room.variant, room.difficulty, room.width,
                 room.height, room_w, room_h);
     std::printf("doors     %zu, spawns %zu\n", room.doors.size(), room.spawns.size());
-    std::printf("scene     real room plan, white-box walker; player/floor art loaded but not "
-                "composed (#194)\n");
+    std::printf("scene     floor tiled from 01_basement (204x100 src, 1:1) and player body+head "
+                "from 001.000_player (1:1) composed; wall ring, door openings and spawn markers "
+                "stay white box (#194)\n");
     std::printf("geometry  cell %.2f px, entity %.1f px, corridor walls from rooms.a\n",
                 geometry.cell, kEntitySize);
     std::printf("controls  arrows/WASD move; stick 0 moves; Esc quits\n");
@@ -500,6 +612,8 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     isaec::u64 frames = 0;
     double busy_ms = 0.0;
     isaec::engine::RoomPoint camera{};
+    std::vector<isaec::engine::DrawCall> calls;
+    bool was_moving = false;
 
     while (frames < frame_budget && renderer.alive()) {
         const auto frame_started = std::chrono::steady_clock::now();
@@ -518,8 +632,37 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
         camera = isaec::engine::room_camera(entity, static_cast<isaec::f32>(width),
                                             static_cast<isaec::f32>(height), geometry);
 
-        draw_rect(geometry.origin.x - camera.x, geometry.origin.y - camera.y, room_w,
-                  room_h, 36, 36, 44, 1.0f);
+        // Facing follows the input axis; idle keeps the last facing at frame 0.
+        const bool moving = move.axis_x != 0.0f || move.axis_y != 0.0f;
+        if (moving) {
+            if (std::fabs(move.axis_y) >= std::fabs(move.axis_x)) {
+                face(move.axis_y < 0.0f ? "Up" : "Down");
+            } else {
+                face(move.axis_x < 0.0f ? "Left" : "Right");
+            }
+        }
+        if (moving) {
+            // One frame per 60 Hz tick (#194 D3): 2x the authored 30 fps rate,
+            // documented, not a parity claim.
+            visual.walk.update_ticks(1);
+            visual.head.update_ticks(1);
+        } else if (was_moving) {
+            // The document has no Idle* animation: hold frame 0.
+            visual.walk.reset();
+            visual.head.reset();
+        }
+        was_moving = moving;
+
+        // Draw order (#194 A3): floor tiles, wall cells, door openings, spawn
+        // markers, player body, player head. compose_floor and compose_player
+        // append in that order and never clear, so one submission pass per
+        // group keeps the order explicit.
+        calls.clear();
+        isaec::engine::compose_floor(geometry, floor_plan, camera,
+                                     static_cast<isaec::f32>(width),
+                                     static_cast<isaec::f32>(height), calls);
+        for (const isaec::engine::DrawCall& call : calls) renderer.submit(call);
+
         for (isaec::u32 cy = 0; cy < geometry.height; ++cy) {
             for (isaec::u32 cx = 0; cx < geometry.width; ++cx) {
                 if (!isaec::engine::room_is_wall(geometry, static_cast<isaec::i32>(cx),
@@ -555,9 +698,13 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
             draw_rect(sx - geometry.cell * 0.2f, sy - geometry.cell * 0.2f,
                       geometry.cell * 0.4f, geometry.cell * 0.4f, 220, 80, 80, 1.0f);
         }
-        draw_rect(entity.x - camera.x - kEntitySize * 0.5f,
-                  entity.y - camera.y - kEntitySize * 0.5f, kEntitySize, kEntitySize,
-                  235, 235, 245, 1.0f);
+
+        // Body first, then head, both anchored at the entity's feet point and
+        // scaled entity_size / 32 = 1.0 at the white-box entity size (#194 D5).
+        calls.clear();
+        isaec::engine::compose_player(visual, sheet_textures, entity.x - camera.x,
+                                      entity.y - camera.y, kEntitySize, calls);
+        for (const isaec::engine::DrawCall& call : calls) renderer.submit(call);
         renderer.present();
         ++frames;
         const auto spent = std::chrono::steady_clock::now() - frame_started;
@@ -567,8 +714,9 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
 
     const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    // The white-box fill is released first, so the live count below is exactly
+    // the game textures this route uploaded: backdrop + one per player sheet.
     renderer.destroy_texture(tex);
-    renderer.shutdown();
     std::printf("frames    %lld\n", static_cast<long long>(frames));
     std::printf("elapsed   %.3f s\n", elapsed);
     if (frames > 0) {
@@ -578,9 +726,12 @@ int run_walk(const std::string& install_root, isaec::usize room_index,
     }
     std::printf("draws     %lld\n", static_cast<long long>(renderer.draw_calls()));
     std::printf("presented %lld\n", static_cast<long long>(renderer.presented()));
-    std::printf("textures  %lld live\n", static_cast<long long>(renderer.live_textures()));
+    std::printf("textures %lld live\n", static_cast<long long>(renderer.live_textures()));
     std::printf("position  x=%.2f y=%.2f (room px)\n", entity.x, entity.y);
     std::printf("camera    x=%.2f y=%.2f (room px)\n", camera.x, camera.y);
+    for (const isaec::i32 handle : sheet_textures) renderer.destroy_texture(handle);
+    renderer.destroy_texture(backdrop_texture);
+    renderer.shutdown();
     return 0;
 }
 

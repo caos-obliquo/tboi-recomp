@@ -54,7 +54,7 @@ it needs enough native and engine work to own a room, a player, and entities.
 
 ```sh
 cmake -S . -B build -j$(nproc) && cmake --build build -j$(nproc)
-./build/tests/isaec_tests                                       # 278 cases, 0 failed
+./build/tests/isaec_tests                                       # 289 cases, 0 failed
 ./build/isaec_headless <install>/resources/packed/graphics.a 0 120 640 480
 ```
 
@@ -2345,14 +2345,16 @@ collision, a clamped camera. Loaded art is **not composed** and the SFX is
 and its entry 99 decodes cleanly, so M1 never depends on the unresolved mode
 0x02 third arm (#110).
 
-Measured before opening the PR. Every install figure below comes from the
+Measured before opening the PR, and re-measured after #194 phase A added the
+`room_scene` tests (the counts below are the current tree; #193 itself landed
+with the 11 room-composition cases absent). Every install figure below comes from the
 current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated
 2026-11-27), not from a Rebirth-era archive:
 
-- clean `RelWithDebInfo` build, no warnings from the new code; **278 cases,
-  0 failed** (250 + 12 WAV + 16 provider);
-- `-DISAEC_WITH_AUDIO=OFF`: **270 cases, 0 failed**;
-- Debug ASan/UBSan (`-fsanitize=address,undefined`): **278 cases, 0 failed**, no
+- clean `RelWithDebInfo` build, no warnings from the new code; **289 cases,
+  0 failed** (250 + 12 WAV + 16 provider + 11 `room_scene`);
+- `-DISAEC_WITH_AUDIO=OFF`: **281 cases, 0 failed**;
+- Debug ASan/UBSan (`-fsanitize=address,undefined`): **289 cases, 0 failed**, no
   sanitizer report, and the same result with `ISAEC_TBOI_INSTALL` set (the
   real-install case ran under the sanitizers);
 - `ISAEC_TBOI_INSTALL=<install> ./build/tests/isaec_tests`:
@@ -2373,9 +2375,96 @@ bogocrypt1 keyed by `special`, so plaintext fixtures must use mode 0x02 with a
 stored-record header (`declared_total = size + 5`, flags `0x80`, kind `0x01`),
 which `Archive::decode` returns verbatim.
 
-**Not established:** composition of the loaded art (the walker is still a white
-box), SFX triggering or mixing, mod overlays, the full resource graph, locale
-variants, archive writing, any Android check of the provider, and shipping-game
-behavioural or pixel parity. The next M1 step is room composition (#194).
+**Not established:** SFX triggering or mixing, mod overlays, the full resource
+graph, locale variants, archive writing, any Android check of the provider, and
+shipping-game behavioural or pixel parity. The next M1 step was room
+composition (#194 phase A), which landed in §58.
+
+---
+
+## 58. The room is composed from the real art (#194)
+
+`include/isaec/engine/room_scene.hpp` + `src/engine/room_scene.cpp` are the
+SDL-free half of drawing a real room. `compose_floor` and `compose_player`
+append ordered `DrawCall`s to a caller's vector and the runner submits them
+unchanged, which is what keeps the composition rules unit-tested on every CI
+host instead of only visible on a screen.
+
+**The floor is tiled, not fitted.** The source is the top-left piece's floor
+band of `resources/gfx/backdrop/01_basement.png`: the **204x100 texel rect at
+(12,56)**, drawn at **scale 1.0 and never stretched**. The atlas is a 2x3
+packing of 234x156 pieces and that rect is the walkable band inside the first
+one. For the reference room — 15x9 cells of 64 px, i.e. 960x576 px — the tiling
+arithmetic is `ceil(960/204) = 5` columns by `ceil(576/100) = 6` rows, 30 tiles,
+with the last column clipped to the 144 px that remain and the last row to the
+76 px that remain, so no tile is ever drawn outside the room rectangle. Tiles
+that miss the viewport are culled, so the draw count follows the viewport rather
+than the room. The rect and the 1.0 scale are recorded here because the
+alternative — one quad scaled to fill the room — would stretch the art by
+960/(5*204) = 0.94 horizontally and silently ship a wrong ratio.
+
+**The player is body then head at scale 1.0.** Both are sibling animations over
+the one shipped document (`resources/gfx/001.000_player.anm2`, 258,304 bytes, 2
+sheets), composed in that order over the document's own layer order. The body
+crop is 32x32 texels and the white-box entity is 32 px, so `entity_size / 32` is
+exactly 1.0 and a larger box stays proportional instead of inventing a second
+scale. Every layer is pivoted at the entity's feet point and its own ANM2 offset
+moves it from there. The document has no `Idle*` animation, so idle holds frame
+0 of the current facing rather than freezing on a frame that does not exist.
+
+**The walk plays at 2.0x the authored rate, deliberately documented.** `Walk`
+declares `FrameNum=20`, `Delay=2` and `Fps=30`. `AnimationPlayer` advances one
+frame per update tick and ignores both `Fps` and the per-frame `Delay`, so at the
+engine's assumed 60 Hz the cycle is 20 ticks = 0.333 s and the walk displays at
+~60 frame/s — **2.0x the authored 30 fps**. Honouring `Delay=2` (2 ticks per
+frame, 40 ticks per cycle, 0.667 s) would land exactly on the authored rate, so
+the discrepancy is the ignored `Delay`, not a different animation. The tick rate
+itself is still uncaptured (#138) and this is a stated 60 Hz assumption, not a
+parity claim.
+
+**Negative scale was the defect that made walking left draw nothing.**
+`WalkLeft` and `HeadLeft` declare `XScale="-100"`, so the composed draw call
+carries `scale_x = -1.0`, and both backends used to test the scale with
+`!(scale > 0)` and drop the draw. Both now reject only zero and non-finite, keep
+the sign, clamp the magnitude to 64, and mirror: `SdlRenderer` sets
+`SDL_FLIP_HORIZONTAL`/`SDL_FLIP_VERTICAL` and measures the pivot from the flipped
+edge so the image stays on the same side of the pivot, while `Framebuffer`
+divides by the signed scale so its inverse map stays exact. The unflipped,
+unrotated path still goes through `SDL_RenderCopyF`, so existing rasterisation is
+unchanged; `tests/test_sdl_renderer.cpp` and `tests/test_framebuffer.cpp` cover
+the mirrored quad, the zero and non-finite rejections, and the pivot placement.
+
+The route prints its own arithmetic, so a run states it instead of implying it:
+
+```
+floor src 204x100 tx 5 ty 6 scale 1.00
+player scale 1.00 anim WalkDown/HeadDown frames 20/4 fps 30 sim 60
+mirror    WalkLeft body xscale -1.00 head xscale -1.00
+mirror    WalkRight body xscale 1.00 head xscale 1.00
+scene     floor tiled from 01_basement (204x100 src, 1:1) and player body+head
+          from 001.000_player (1:1) composed; wall ring, door openings and
+          spawn markers stay white box (#194)
+```
+
+Measured in this worktree, with the reference install (appid 250900, buildid
+26934614):
+
+- `SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 300`: exit 0 and
+  **peak VmHWM 661,624 KB**, against the **700,000 KB** working budget for this
+  route (38,376 KB headroom) — the residency cost itself is #201, unchanged by
+  this work because no new archive is opened;
+- clean `RelWithDebInfo`: **289 cases, 0 failed**;
+- `-DISAEC_WITH_AUDIO=OFF` (configured in `/tmp/opencode/isaec-audiooff` with
+  `-DISAEC_WITH_AUDIO=OFF`): **281 cases, 0 failed**, read off
+  `./tests/isaec_tests | tail -1`;
+- Debug `-Werror`: **289 cases, 0 failed**.
+
+What is still white box, and what phase B owns: the wall ring, the door openings
+and the spawn markers are flat white boxes on the 64 px grid — they are not
+atlas art and do not use the shipped tile set, so "composed" here means the
+floor and the player only. The entity square is gone, but nothing else on screen
+is game art. Phase B is gameplay, not more art: one tear, one enemy, one pickup,
+health, death and restart, one SFX trigger (the decoded `tear block.wav` is still
+never played), and the deterministic smoke run of #195.
 
 ---

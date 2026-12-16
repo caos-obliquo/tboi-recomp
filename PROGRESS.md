@@ -15,7 +15,7 @@ it. Update this file in the same commit as the work it describes.
 | Lua surface recovered | 1,464 members (1,003 methods + 461 properties, 64 classes + 3 namespaces) | `README.md` |
 | Lua members implemented | 372 | `README.md` |
 | closure bodies decompiled | 911 / 911 | `README.md` |
-| test suite (branch `feature/193-asset-provider`) | 278 cases, 0 failed; 270 with `ISAEC_WITH_AUDIO=OFF` | `./build/tests/isaec_tests` |
+| test suite (#194 branch; #193 merged on main fa5bfd0) | 289 cases, 0 failed; 281 with `ISAEC_WITH_AUDIO=OFF` | `./build/tests/isaec_tests` |
 | mode 0x02 in `repentance.a` | 1,533 decoded / 4,180 (378 stored-record, 1,155 chunked) | `docs/arch000-format.md` §9.5 |
 
 ## Current plan
@@ -24,8 +24,9 @@ M1 is one real room on Linux, not a floor or a menu. The authoritative plan is
 [`docs/playable-slice-plan.md`](docs/playable-slice-plan.md); the tracking epic is
 [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). M1 has started:
 #183 (collision/camera) landed on `main` via #199 and #193 (asset provider) is
-implemented on `feature/193-asset-provider`; #194 (room composition) and #195
-(smoke harness) are next, and #196 is the M0 guardrail.
+merged on main fa5bfd0; #194 phase A (room composition) is implemented on
+`feature/194-playable-room`, #195 (smoke harness) is next, and #196 is the M0
+guardrail.
 
 ## Per subsystem
 
@@ -42,9 +43,9 @@ implemented on `feature/193-asset-provider`; #194 (room composition) and #195
 | Input | original path unmapped | engine XInput-shaped state + SDL2 gamepad backend | not wired to gameplay; original path unknown | trace original input poll in REA |
 | Audio | OpenAL | injected `Audio` interface with null and SDL2 backends, 16-voice refuse-new mixer, generated-tone tests (#165) | original OpenAL calls not hooked; no game audio decrypted or shipped | hook the original OpenAL sfx path or the Lua sfx calls |
 | Menus / save / rooms | menus/save unmapped; rooms parsed | rooms parsed and drawn from `rooms.a`; menus and save absent | menu/save entry points unmapped | map menu and save entry points in REA (M2) |
-| Asset provider (M1) | archives are `<install>/resources/packed/<name>`; resources resolve by full-path hash; reference install is the current Repentance+ Steam build (buildid 26934614) | `isaec::engine::AssetProvider` loads rooms.a, afterbirthp.a, graphics.a and sfx.a from an install root, caches archives after first open and returns typed errors; `data::decode_wav` decodes 16-bit PCM mono/stereo | no mod overlay layer, no install-root discovery (the caller passes it), no archive writing | compose the loaded art and trigger the SFX (#194) |
-| Playable slice (M1) | one room, player, collision, camera, tears, one enemy, one pickup, health | collision/camera landed via #199; the real-room walker now loads room list, player document and sheets, floor texture and one SFX through the provider on `feature/193-asset-provider`; art is loaded but not composed and entities are absent | depends on #194/#195 | compose the room, then a deterministic smoke run |
-| Linux target | desktop run + frame pacing | clean-clone build, 278 tests on `feature/193-asset-provider` (270 with `ISAEC_WITH_AUDIO=OFF`), visible slice, real-room walk with real assets loaded, ANM2 capture | README Linux section not written yet | document the desktop build and run on the current `main` |
+| Asset provider (M1) | archives are `<install>/resources/packed/<name>`; resources resolve by full-path hash; reference install is the current Repentance+ Steam build (buildid 26934614) | `isaec::engine::AssetProvider` loads rooms.a, afterbirthp.a, graphics.a and sfx.a from an install root, caches archives after first open and returns typed errors; `data::decode_wav` decodes 16-bit PCM mono/stereo | no mod overlay layer, no install-root discovery (the caller passes it), no archive writing | compose the remaining white-box scene pieces and trigger the SFX (#194 phase B) |
+| Playable slice (M1) | one room, player, collision, camera, tears, one enemy, one pickup, health | collision/camera landed via #199 and #193 merged on main fa5bfd0; #194 phase A landed on `feature/194-playable-room`: the floor is tiled from the backdrop atlas and the player body+head are composed from the shipped ANM2 at scale 1.0, with negative-scale mirroring fixed in both renderers; the wall ring, the door openings and the spawn markers are still white box, and tears/enemies/pickups/health/SFX are absent (phase B) | depends on #194 phase B and #195 | compose what remains white box, then a deterministic smoke run |
+| Linux target | desktop run + frame pacing | clean-clone build, 289 tests with #194 (#193 merged on main fa5bfd0; 281 with `ISAEC_WITH_AUDIO=OFF`), visible slice, real-room walk with the floor and player art composed, ANM2 capture | README Linux section not written yet | document the desktop build and run on the current `main` |
 | Android target | shipped arm64 build | `android-arm64` + `android-apk` green; APK 3,929,475 bytes sha256 `019573ac…a724d` | never run on a physical device (adb empty) | install the APK on the maintainer's phone, capture logcat + screenshot (#66) |
 
 ## Known differences / not established
@@ -52,8 +53,9 @@ implemented on `feature/193-asset-provider`; #194 (room composition) and #195
 - Renderer is an engine-defined compositor, not pixel parity with the game.
 - ANM2 body+head assembly is a runner convenience; costume hiding rules and
   non-Walk pose composition are not modelled.
-- Art is loaded through the asset provider but not composed, and the SFX is
-  decoded but never played; both are #194.
+- The floor and the player body+head are composed from the real art; the wall
+  ring, the door openings and the spawn markers are still white box, and the SFX
+  is decoded but never played (both #194 phase B).
 - The asset provider reads exactly the five M1 assets. Mod overlays, the full
   resource graph, locale variants and archive writing are not modelled, and the
   install root is always passed in — nothing searches Steam paths.
