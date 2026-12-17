@@ -144,10 +144,17 @@ the original Lua path. Do not pre-commit to Lua parity in M1.
 M3 takes the M1/M2 slice to Android:
 
 - NDK build of the same engine;
-- touch controls and a pad path;
+- install-root resolution on Android (#217): `android_main.cpp` checks
+  `<external-files>/isaec-install` then `<internal-files>/isaec-install`,
+  dispatches `smoke` on a `SMOKE` marker or `walk` otherwise, and falls back to
+  `slice 1280 720` only when no install is present (implemented, PR pending;
+  device run pending);
+- touch controls and a pad path (#65);
 - APK/AAR packaging and CI artefact;
-- physical-device run with `adb` log and screenshot;
-- frame pacing and heat measurements on the device.
+- physical-device run from a user-supplied install root with `adb` log and
+  screenshot (owner step, #217/#66);
+- frame pacing and heat measurements on the device;
+- M2 shell parity after the Linux M2 shell exists.
 
 Android does not block M1. It becomes the focus only after the Linux slice is
 stable.

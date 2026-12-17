@@ -1142,15 +1142,46 @@ the docs depends on the PRNG.
 
 ## 31. Android packaging: an arm64 debug APK exists, on-device run does not
 
-State as of 2026-11-19. This section records what is actually built, because
-"Android works" is still false.
+State as of 2026-11-19; install-root routing added 2026-12-17 for #217. This
+section records what is actually built, because "Android works" is still false.
 
 **What exists.** `android/` is a minimal Gradle project (AGP 8.5.2, Gradle 8.7,
 compileSdk/targetSdk 34, minSdk 24, `abiFilters arm64-v8a`). Its only activity
 is `org.caos.isaec.MainActivity`, which extends SDL2's `SDLActivity` and loads
 `SDL2` then `main`. `libmain.so` is built from `src/platform/android_main.cpp`,
-which calls the same `isaec_window_main` as the desktop binary with
-`{"slice","1280","720"}` — the white-box room, not a game asset.
+which calls the same `isaec_window_main` as the desktop binary.
+
+**Install-root routing (#217).** The entry no longer hardcodes the white-box
+slice. At startup it checks candidate roots in order:
+`SDL_AndroidGetExternalStoragePath() + "/isaec-install"`, then
+`SDL_AndroidGetInternalStoragePath() + "/isaec-install"`. The app-specific
+external files dir is typically
+`/storage/emulated/0/Android/data/org.caos.isaec/files`, so the conventional
+root is `/sdcard/Android/data/org.caos.isaec/files/isaec-install` containing
+`resources/packed/{rooms.a,afterbirthp.a,graphics.a,sfx.a}`; no storage
+permission is required. Selection picks the first candidate whose
+`resources/packed` is a directory. A candidate whose `resources/packed` exists
+but is not a directory (including a `stat`/`error_code` failure) is classified
+corrupt-present and dispatches `walk`, so the run exits 1 with the typed asset
+error instead of silently falling back; `slice` is never a fallback for an
+existing install. If no candidate has a valid or corrupt-present install, the
+missing-install message is logged and the entry falls back to `slice 1280 720`.
+
+Precedence when an install is valid: `<root>/SMOKE` exists dispatches
+`smoke <root> <storage_base>/isaec-evidence 1280 720`, evidence under the same
+app-specific external files dir (e.g.
+`/sdcard/Android/data/org.caos.isaec/files/isaec-evidence`); otherwise it
+dispatches `walk <root> 0 0 1280 720` (`0 0` = play until closed). Route log
+strings are:
+
+- `isaec: SMOKE marker found; running smoke with evidence <dir>`
+- `isaec: install root <root> found; running walk`
+- `isaec: install root missing; expected <candidate>/resources/packed; running slice fallback`
+
+No game bytes are embedded in the APK; the user supplies the root (e.g.
+`adb push <local-install> /sdcard/Android/data/org.caos.isaec/files/isaec-install`,
+with a `run-as org.caos.isaec` copy as fallback if adb push to app-specific
+storage is blocked).
 
 **Dependencies.** Both are fetched at configure time, pinned by tag, and built
 from source: SDL2 `release-2.32.10` (Android only) and libpng `v1.6.44`
@@ -1168,10 +1199,11 @@ land in a later dex, so a size check on `classes.dex` must not be used as a
 "Java did not compile" signal (that mistake was made once).
 
 **What is not shown.** No device or emulator ever ran this APK from the build
-host (`adb devices` is empty). There is no tap/touch input mapping, no archive
-picker, no storage permission flow, and no read of the player's install on
-Android. The APK shows the slice and nothing else. Sideload instructions are
-in `README.md`; the first physical run is an owner step and stays open on #66.
+host (`adb devices` is empty), so the install-root route above has no on-device
+evidence yet: issue #217 stays open pending the first on-device
+install/logcat/screenshot, which is an owner step (alongside #66). There is no
+tap/touch input mapping (#65), no M2 shell, no archive picker and no storage
+permission flow. Sideload and push instructions are in `README.md`.
 
 **CI lesson worth keeping.** The first `android-apk` run failed fetching
 `com.google.errorprone:error_prone_annotations:2.3.1` from Maven; a rerun of

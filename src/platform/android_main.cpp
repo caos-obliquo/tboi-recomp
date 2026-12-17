@@ -123,10 +123,10 @@ int SDL_main(int, char**) {
         return isaec_window_main(4, argv);
     }
 
-    const std::string root = selected.candidate.root.string();
+    std::string root = selected.candidate.root.string();
     if (selected.state == InstallState::valid &&
         has_smoke_marker(selected.candidate.root)) {
-        const std::string evidence = selected.candidate.evidence.string();
+        std::string evidence = selected.candidate.evidence.string();
         SDL_Log("isaec: SMOKE marker found; running smoke with evidence %s",
                 evidence.c_str());
         char* argv[] = {arg0,
