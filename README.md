@@ -552,14 +552,38 @@ no libpng, so the configure step fetches a pinned libpng and builds it static
 for arm64-v8a; nothing host-side is linked into the target. CI asserts the
 resulting library and our own objects are AArch64.
 
-The windowed slice is also packaged as an arm64 debug APK. `android/` is a
+The windowed room runner is also packaged as an arm64 debug APK. `android/` is a
 minimal Gradle project whose Activity is SDL2's `SDLActivity`; `libmain.so`
-calls the same `isaec_window_main` entry point as the desktop binary and opens
-the white-box slice at 1280×720. The `android-apk` CI job fetches pinned SDL2
-and Gradle, builds with the NDK, verifies `lib/arm64-v8a/libmain.so` and
-`libSDL2.so` are inside the APK, and uploads it as the `isaec-android-debug`
-artifact. There is no on-device run yet: no device is attached to the build
-host, so the first install is an owner step.
+calls the same `isaec_window_main` entry point as the desktop binary and
+resolves a user-supplied install root at startup, checking
+`SDL_AndroidGetExternalStoragePath() + "/isaec-install"` and then
+`SDL_AndroidGetInternalStoragePath() + "/isaec-install"`. The conventional
+install root is therefore
+`/sdcard/Android/data/org.caos.isaec/files/isaec-install`, holding
+`resources/packed/{rooms.a,afterbirthp.a,graphics.a,sfx.a}`; no storage
+permission is required. With a valid `resources/packed` directory, a `SMOKE`
+marker runs `smoke <root> <storage_base>/isaec-evidence 1280 720` (evidence
+beside the install, e.g.
+`/sdcard/Android/data/org.caos.isaec/files/isaec-evidence`), otherwise it runs
+`walk <root> 0 0 1280 720` (play until closed). A present-but-invalid
+`resources/packed` still dispatches `walk` so the run exits 1 with the typed
+asset error instead of falling back; only a missing install logs the missing
+root and falls back to the white-box `slice 1280 720`. No game bytes are
+embedded in the APK — supply the install yourself:
+
+```sh
+adb push <local-install> /sdcard/Android/data/org.caos.isaec/files/isaec-install
+# if adb push to app-specific storage is blocked:
+adb shell run-as org.caos.isaec cp -r <staged-path> files/isaec-install
+```
+
+The `android-apk` CI job fetches pinned SDL2 and Gradle, builds with the NDK,
+verifies `lib/arm64-v8a/libmain.so` and `libSDL2.so` are inside the APK, and
+uploads it as the `isaec-android-debug` artifact. There is no on-device run
+yet: no device is attached to the build host, so the first install, logcat and
+screenshot are an owner step on
+[#217](https://github.com/caos-obliquo/tboi-recomp/issues/217)/[#66](https://github.com/caos-obliquo/tboi-recomp/issues/66).
+Touch controls (#65) and the M2 shell remain future work.
 
 ```sh
 cmake -S . -B build-android \
