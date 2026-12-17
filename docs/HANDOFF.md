@@ -54,7 +54,7 @@ it needs enough native and engine work to own a room, a player, and entities.
 
 ```sh
 cmake -S . -B build -j$(nproc) && cmake --build build -j$(nproc)
-./build/tests/isaec_tests                                       # 303 cases, 0 failed
+./build/tests/isaec_tests                                       # 313 cases, 0 failed
 ./build/isaec_headless <install>/resources/packed/graphics.a 0 120 640 480
 ```
 
@@ -2351,7 +2351,7 @@ and its entry 99 decodes cleanly, so M1 never depends on the unresolved mode
 
 Measured before opening the #193 PR, and the case counts below are the #193-era
 record (#193 landed with the 11 room-composition cases absent). The current tree
-is **303 cases, 295 with `ISAEC_WITH_AUDIO=OFF`** — see §59. Every install figure
+is **313 cases, 305 with `ISAEC_WITH_AUDIO=OFF`** — see §59. Every install figure
 comes from the
 current Steam build of **Repentance+** (appid 250900, buildid 26934614, updated
 2026-11-27), not from a Rebirth-era archive:
@@ -2456,8 +2456,9 @@ scene     floor tiled from 01_basement (204x100 src, 1:1) and player body+head
 ```
 
 Measured in this worktree, with the reference install (appid 250900, buildid
-26934614). The counts are the current tree after #194 phase B added the 14
-`room_game` cases, and the RSS figure is this phase-A run:
+26934614). The counts are the historical #194 phase-B record, taken after #194
+phase B added the 14 `room_game` cases (superseded by the 313-case current tree
+noted above), and the RSS figure is this phase-A run:
 
 - `SDL_VIDEODRIVER=dummy ./build/isaec_window walk "$GAME" 0 300`: exit 0 and
   **peak VmHWM 661,624 KB**, against the **700,000 KB** working budget for this
