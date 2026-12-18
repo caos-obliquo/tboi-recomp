@@ -1159,18 +1159,22 @@ external files dir is typically
 `/storage/emulated/0/Android/data/org.caos.isaec/files`, so the conventional
 root is `/sdcard/Android/data/org.caos.isaec/files/isaec-install` containing
 `resources/packed/{rooms.a,afterbirthp.a,graphics.a,sfx.a}`; no storage
-permission is required. Selection picks the first candidate whose
-`resources/packed` is a directory. A candidate whose `resources/packed` exists
-but is not a directory (including a `stat`/`error_code` failure) is classified
-corrupt-present and dispatches `walk`, so the run exits 1 with the typed asset
-error instead of silently falling back; `slice` is never a fallback for an
-existing install. If no candidate has a valid or corrupt-present install, the
+permission is required. Selection picks the first non-absent candidate in
+external-to-internal order, so a corrupt-present external install root shadows
+a valid internal one and dispatches `walk`. A candidate whose
+`resources/packed` exists but is not a directory (including a `stat`/`error_code`
+failure) is classified corrupt-present and dispatches `walk`, so the run exits 1
+with the typed asset error instead of silently falling back; `slice` is never a
+fallback for an existing install. If no candidate has a valid or corrupt-present install, the
 missing-install message is logged and the entry falls back to `slice 1280 720`.
 
 Precedence when an install is valid: `<root>/SMOKE` exists dispatches
-`smoke <root> <storage_base>/isaec-evidence 1280 720`, evidence under the same
-app-specific external files dir (e.g.
-`/sdcard/Android/data/org.caos.isaec/files/isaec-evidence`); otherwise it
+`smoke <root> <storage_base>/isaec-evidence 1280 720`, where `<storage_base>`
+is the base paired with whichever candidate root was selected — the app-specific
+external files dir (e.g.
+`/sdcard/Android/data/org.caos.isaec/files/isaec-evidence`) or the internal
+files dir (`<internal-files>/isaec-evidence`) for an internal install root;
+otherwise it
 dispatches `walk <root> 0 0 1280 720` (`0 0` = play until closed). Route log
 strings are:
 
