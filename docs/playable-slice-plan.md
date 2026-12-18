@@ -147,8 +147,8 @@ M3 takes the M1/M2 slice to Android:
 - install-root resolution on Android (#217): `android_main.cpp` checks
   `<external-files>/isaec-install` then `<internal-files>/isaec-install`,
   dispatches `smoke` on a `SMOKE` marker or `walk` otherwise, and falls back to
-  `slice 1280 720` only when no install is present (implemented, PR pending;
-  device run pending);
+  `slice 1280 720` only when no install is present (merged on `main` 7e702e0
+  via PR #218; device run pending);
 - touch controls and a pad path (#65);
 - APK/AAR packaging and CI artefact;
 - physical-device run from a user-supplied install root with `adb` log and
