@@ -32,7 +32,8 @@ def num(x):
 
 def func_bytes(addr, size):
     try:
-        off = pe.va_to_offset(addr)
+        # Section.vma is an RVA; convert the absolute VA before translation.
+        off = pe.va_to_offset(pe.va_to_rva(addr))
     except Exception:
         return None
     if off is None or off < 0 or off + size > len(raw):
