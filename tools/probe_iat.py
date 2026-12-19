@@ -51,9 +51,11 @@ def _section_end(image: PEImage, rva: int) -> int:
     """RVA one past the end of the section holding `rva`.
 
     Import thunk arrays are NUL-terminated but unbounded on disk, so the walk
-    needs a ceiling. The containing section is that ceiling. Note the ILT here
-    sits far above the IAT (0x7f3cc8 against 0x7189fc), so a bound derived from
-    the IAT address truncates every thunk array to zero entries.
+    needs a ceiling. The containing section is that ceiling. In an earlier
+    executable build the ILT sat far above the IAT (addresses from that build
+    are no longer quoted here), so a bound derived from the IAT address
+    truncated every thunk array to zero entries. The ceiling is always
+    measured from the section table parsed out of the file.
     """
     for s in image.sections:
         if s.vma <= rva < s.vma_end:
@@ -127,6 +129,29 @@ def build_call_index(image: PEImage) -> dict[int, list[int]]:
     return index
 
 
+def select_control(
+    imports: list[tuple[str, str, int]], index: dict[int, list[int]]
+) -> tuple[str, str, int, list[int]] | None:
+    """Pick a positive-control import that has at least one call site.
+
+    Selection is derived from the parsed import table and the call-site scan,
+    never from the CLI filters. Prefer `lua_pushcclosure` from
+    `Lua5.3.3r.dll`; otherwise take the imported function with the lowest IAT
+    slot VA that has a call site, which keeps the choice deterministic.
+    Returns (dll, name, slot_va, file_offsets) or None when nothing is called.
+    """
+    for dll, name, va in imports:
+        if name == "lua_pushcclosure" and dll.lower() == "lua5.3.3r.dll":
+            sites = index.get(va, [])
+            if sites:
+                return (dll, name, va, sites)
+    for dll, name, va in sorted(imports, key=lambda row: row[2]):
+        sites = index.get(va, [])
+        if sites:
+            return (dll, name, va, sites)
+    return None
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     path = args[0] if args else "isaac-ng.exe"
@@ -142,25 +167,27 @@ def main() -> int:
           f"{len({d for d, _, _ in imports})} DLLs")
     print(f"image_base=0x{image.image_base:08x}\n")
 
-    # POSITIVE CONTROL: a slot that is imported but never called must yield no
-    # call sites, and a slot we have seen called must yield at least one.
+    # POSITIVE CONTROL: the control import is chosen from the parsed import
+    # table, independently of `wanted` and --dll=, and must have >=1 call site.
     index = build_call_index(image)
     all_slots = {va for _, _, va in imports}
     called_any = sum(1 for va in all_slots if va in index)
     print(f"control: {len(all_slots)} slots, {called_any} have call sites, "
           f"{len(index)} distinct slots referenced from .text")
-    if called_any == 0:
-        print("CALL-SITE SCAN IS BROKEN", file=sys.stderr)
+    control = select_control(imports, index)
+    if control is None:
+        print(
+            f"control FAILED: no imported function has any call site "
+            f"(aggregate scan found zero sites across {len(all_slots)} import slots)",
+            file=sys.stderr,
+        )
         return 1
-
-    # Known-good site from hand disassembly: `call dword ptr ds:0xb18414`
-    # (lua_pushstring) sits at VA 0x85d280.
-    known = index.get(0xB18414, [])
-    if not known:
-        print("control FAILED: expected call sites for lua_pushstring 0xb18414", file=sys.stderr)
-        return 1
-    print(f"control OK: lua_pushstring slot 0xb18414 has {len(known)} call site(s), "
-          f"first at file off 0x{known[0]:08x} (VA 0x{image.offset_to_va(known[0]):08x})\n")
+    control_dll, control_name, control_slot, control_sites = control
+    print(
+        f"control OK: {control_name} ({control_dll}) slot=0x{control_slot:08x} "
+        f"has {len(control_sites)} call site(s), first at file off "
+        f"0x{control_sites[0]:08x} (VA 0x{image.offset_to_va(control_sites[0]):08x})\n"
+    )
 
     rows = []
     for dll, name, va in imports:

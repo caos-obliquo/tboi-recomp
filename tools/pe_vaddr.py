@@ -3,15 +3,14 @@
 
 Why this exists
 ---------------
-In `isaac-ng.exe` the virtual-address ranges of `.rdata` and `.data` OVERLAP:
-
-    .rdata  VMA 0x00b18000  size 0x000df948  ->  ..0x00c17948
-    .data   VMA 0x00bf8000  size 0x00069e00  ->  ..0x00c61e00
-
-so roughly 0x1F948 bytes of VA space maps into BOTH sections. A helper that
-resolves a VA with a single base silently translates one of them into the other
-and yields plausible-looking garbage. A prior session lost real time to exactly
-that.
+In an earlier build of `isaac-ng.exe` the virtual-address ranges of `.rdata`
+and `.data` OVERLAPPED (measured at the time: .rdata VMA 0x00b18000 size
+0x000df948 -> ..0x00c17948; .data VMA 0x00bf8000 size 0x00069e00 ->
+..0x00c61e00), so roughly 0x1F948 bytes of VA space mapped into BOTH sections.
+The current build's section table is measured from the file, not assumed from
+that observation. A helper that resolves a VA with a single base silently
+translates one of them into the other and yields plausible-looking garbage. A
+prior session lost real time to exactly that.
 
 Design rule
 -----------
