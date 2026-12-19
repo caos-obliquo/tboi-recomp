@@ -147,8 +147,25 @@ M3 takes the M1/M2 slice to Android:
 - install-root resolution on Android (#217): `android_main.cpp` checks
   `<external-files>/isaec-install` then `<internal-files>/isaec-install`,
   dispatches `smoke` on a `SMOKE` marker or `walk` otherwise, and falls back to
-  `slice 1280 720` only when no install is present (implemented, PR pending;
-  device run pending);
+  `slice 1280 720` only when no install is present (implemented; observed
+  during the #217 device test at internal
+  `/data/data/org.caos.isaec/files/isaec-install/resources/packed`, external
+  app-specific dir not readable in that test; device run pending);
+- Android 16 KB page compatibility (#219): Android 15+ 16 KB-page devices
+  reject ELF libraries whose LOAD segments are not aligned to `0x4000`. On a
+  Motorola Android 17 device (SDK 37, arm64-v8a, 16 KB pages) the pre-fix APK
+  showed a `PageSizeMismatchDialog` naming `libSDL2.so` and `libmain.so`, and
+  the owner's `readelf` on #219 showed LOAD segment `Align 0x1000` for both
+  `lib/arm64-v8a/libmain.so` and `libSDL2.so`. The fix (PR #221, branch
+  `fix/219-android-16kb-alignment`) adds
+  `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384` in `if(ANDROID)`
+  before `FetchContent_MakeAvailable(SDL2)` so both libraries inherit 16 KB
+  LOAD alignment, and CI makes `readelf -lW` LOAD `Align >= 0x4000` mandatory
+  for both libs in `android-arm64` (after Build) and against the libraries
+  extracted from the built APK in `android-apk`; AGP stays 8.5.2. Post-fix
+  device retest is pending owner evidence (#219/#217): expected LOAD
+  `Align 0x4000` for both libs, dialog gone, M1 walk room rendering; no
+  post-fix result is claimed yet;
 - touch controls and a pad path (#65);
 - APK/AAR packaging and CI artefact;
 - physical-device run from a user-supplied install root with `adb` log and

@@ -579,9 +579,37 @@ adb shell run-as org.caos.isaec cp -r <staged-path> files/isaec-install
 
 The `android-apk` CI job fetches pinned SDL2 and Gradle, builds with the NDK,
 verifies `lib/arm64-v8a/libmain.so` and `libSDL2.so` are inside the APK, and
-uploads it as the `isaec-android-debug` artifact. There is no on-device run
-yet: no device is attached to the build host, so the first install, logcat and
-screenshot are an owner step on
+uploads it as the `isaec-android-debug` artifact.
+
+**16 KB page compatibility (#219).** Android 15+ devices with 16 KB pages reject
+ELF shared libraries whose LOAD segments are not aligned to `0x4000`. On a
+Motorola Android 17 device (SDK 37, arm64-v8a, 16 KB pages) the pre-fix APK
+showed a `PageSizeMismatchDialog` naming `libSDL2.so` and `libmain.so`; the
+owner's `readelf` on [#219](https://github.com/caos-obliquo/tboi-recomp/issues/219)
+measured LOAD segment `Align 0x1000` for both `lib/arm64-v8a/libmain.so` and
+`libSDL2.so`. The fix (`fix/219-android-16kb-alignment`, PR #221):
+
+- `CMakeLists.txt` adds
+  `add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)`
+  inside `if(ANDROID)` before `FetchContent_MakeAvailable(SDL2)`, so both
+  `libSDL2.so` and `libmain.so` inherit 16 KB LOAD alignment;
+- CI makes `readelf -lW` LOAD `Align >= 0x4000` mandatory for both libraries in
+  `android-arm64` (after Build) and in `android-apk` (extracting
+  `lib/arm64-v8a/libmain.so` and `libSDL2.so` from the built APK and running
+  the same check);
+- AGP stays 8.5.2; no downgrade.
+
+Also observed during the #217 device test: the install root was found at the
+internal path `/data/data/org.caos.isaec/files/isaec-install/resources/packed`
+(the external app-specific directory was not readable in that test).
+
+Post-fix verification is still pending the owner's device retest on
+[#219](https://github.com/caos-obliquo/tboi-recomp/issues/219): the expected
+result is a rebuilt APK with LOAD `Align 0x4000` for both libraries, no
+`PageSizeMismatchDialog`, and the M1 walk room rendering. No post-fix on-device
+result is claimed yet; #219 and #217 stay open until that evidence lands.
+No device is attached to the build host, so the install, logcat and screenshot
+are an owner step on
 [#217](https://github.com/caos-obliquo/tboi-recomp/issues/217)/[#66](https://github.com/caos-obliquo/tboi-recomp/issues/66).
 Touch controls (#65) and the M2 shell remain future work.
 
