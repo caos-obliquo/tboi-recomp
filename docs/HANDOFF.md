@@ -1142,8 +1142,9 @@ the docs depends on the PRNG.
 
 ## 31. Android packaging: an arm64 debug APK exists, on-device run does not
 
-State as of 2026-11-19; install-root routing added 2026-12-17 for #217. This
-section records what is actually built, because "Android works" is still false.
+State as of 2026-11-19; install-root routing added 2026-12-17 for #217;
+16 KB page alignment recorded 2026-12-19 for #219. This section records what
+is actually built, because "Android works" is still false.
 
 **What exists.** `android/` is a minimal Gradle project (AGP 8.5.2, Gradle 8.7,
 compileSdk/targetSdk 34, minSdk 24, `abiFilters arm64-v8a`). Its only activity
@@ -1187,6 +1188,32 @@ No game bytes are embedded in the APK; the user supplies the root (e.g.
 with a `run-as org.caos.isaec` copy as fallback if adb push to app-specific
 storage is blocked).
 
+**16 KB page compatibility (#219).** Android 15+ devices with 16 KB page size
+reject ELF shared libraries whose LOAD segments are not aligned to `0x4000`.
+Observed on the owner's Motorola Android 17 device (SDK 37, arm64-v8a, 16 KB
+pages): the pre-fix APK showed a `PageSizeMismatchDialog` naming `libSDL2.so`
+and `libmain.so`, and the owner's `readelf` on #219 measured LOAD segment
+`Align 0x1000` for both `lib/arm64-v8a/libmain.so` and `libSDL2.so`. The fix
+(branch `fix/219-android-16kb-alignment`, PR #221):
+
+- `CMakeLists.txt`: `add_link_options(-Wl,-z,max-page-size=16384
+  -Wl,-z,common-page-size=16384)` inside `if(ANDROID)` **before**
+  `FetchContent_MakeAvailable(SDL2)`, so `libSDL2.so` and `libmain.so` inherit
+  16 KB LOAD alignment;
+- CI `.github/workflows/ci.yml`: mandatory `readelf -lW` LOAD `Align >= 0x4000`
+  check for both libraries in `android-arm64` (after Build) and in `android-apk`
+  ("Verify APK contents" extracts `lib/arm64-v8a/libmain.so` and `libSDL2.so`
+  from the built APK and runs the same check);
+- AGP stays 8.5.2 (no downgrade).
+
+During the #217 device test the install root resolved at the internal path
+`/data/data/org.caos.isaec/files/isaec-install/resources/packed`; the external
+app-specific directory was not readable in that test. **Post-fix device
+verification is pending** the owner retest on #219: expected rebuilt APK shows
+LOAD `Align 0x4000` for both libraries, the dialog is gone and the M1 walk room
+renders. No post-fix on-device result has been observed; #219 stays open until
+that evidence lands (#217 also stays open).
+
 **Dependencies.** Both are fetched at configure time, pinned by tag, and built
 from source: SDL2 `release-2.32.10` (Android only) and libpng `v1.6.44`
 (static, `CMAKE_POSITION_INDEPENDENT_CODE` forced because its objects end up
@@ -1202,12 +1229,15 @@ APK with three dex files; `classes.dex` alone is tiny, the SDL Java classes
 land in a later dex, so a size check on `classes.dex` must not be used as a
 "Java did not compile" signal (that mistake was made once).
 
-**What is not shown.** No device or emulator ever ran this APK from the build
-host (`adb devices` is empty), so the install-root route above has no on-device
-evidence yet: issue #217 stays open pending the first on-device
-install/logcat/screenshot, which is an owner step (alongside #66). There is no
-tap/touch input mapping (#65), no M2 shell, no archive picker and no storage
-permission flow. Sideload and push instructions are in `README.md`.
+**What is not shown.** No device or emulator was attached to the build host
+(`adb devices` is empty). The owner's single device attempt on the pre-fix APK
+stopped at the Android 16 KB `PageSizeMismatchDialog` naming `libSDL2.so` and
+`libmain.so` (see above); the rebuilt APK after PR #221 has not been retested
+on device yet. So the install-root route above has no on-device evidence yet:
+#217 stays open pending the first on-device install/logcat/screenshot and #219
+stays open pending the post-fix retest, both owner steps (alongside #66). There
+is no tap/touch input mapping (#65), no M2 shell, no archive picker and no
+storage permission flow. Sideload and push instructions are in `README.md`.
 
 **CI lesson worth keeping.** The first `android-apk` run failed fetching
 `com.google.errorprone:error_prone_annotations:2.3.1` from Maven; a rerun of

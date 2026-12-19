@@ -158,6 +158,44 @@ jobs:
       - name: Build
         run: cmake --build build-android -j
 
+      # Android 16 KB page compatibility (issue #219): every LOAD segment in
+      # the packaged shared libraries must be 16 KB aligned (0x4000). The
+      # loader refuses to map a 4 KB-aligned library on a 16 KB-page device.
+      - name: Verify 16 KB ELF LOAD alignment
+        run: |
+          set -euo pipefail
+          check_16k() {
+            f="$1"
+            if [ ! -f "$f" ]; then
+              echo "::error::missing shared library $f"
+              exit 1
+            fi
+            aligns="$(readelf -lW "$f" | awk '$1=="LOAD" {print $NF}')"
+            if [ -z "$aligns" ]; then
+              echo "::error::no LOAD segments found in $f"
+              exit 1
+            fi
+            for a in $aligns; do
+              if [ "$((a))" -lt 16384 ]; then
+                echo "::error::16 KB page alignment failed for $f: LOAD segment Align $a < 0x4000"
+                exit 1
+              fi
+            done
+            echo "ok  $f LOAD segments aligned >= 0x4000"
+          }
+          libmain="$(find build-android -name 'libmain.so' -print -quit)"
+          libsdl="$(find build-android -name 'libSDL2.so' -print -quit)"
+          if [ -z "$libmain" ]; then
+            echo "::error::no libmain.so under build-android"
+            exit 1
+          fi
+          if [ -z "$libsdl" ]; then
+            echo "::error::no libSDL2.so under build-android"
+            exit 1
+          fi
+          check_16k "$libmain"
+          check_16k "$libsdl"
+
       # Closes the half of issue #16 that used to be invisible: a configure
       # with PNG forced off succeeded, so nothing proved the Android build
       # could decode an image. Now the cache must say PNG was found, and the
@@ -513,6 +551,27 @@ jobs:
               exit 1
             }
           done
+          # Mandatory Android 16 KB page check (issue #219): inspect the
+          # libraries actually packaged in the APK, not the build tree.
+          mkdir -p /tmp/apk-libs
+          unzip -o -q "$apk" lib/arm64-v8a/libmain.so lib/arm64-v8a/libSDL2.so -d /tmp/apk-libs
+          check_16k() {
+            f="$1"
+            aligns="$(readelf -lW "$f" | awk '$1=="LOAD" {print $NF}')"
+            if [ -z "$aligns" ]; then
+              echo "::error::no LOAD segments found in $f"
+              exit 1
+            fi
+            for a in $aligns; do
+              if [ "$((a))" -lt 16384 ]; then
+                echo "::error::16 KB page alignment failed for $f: LOAD segment Align $a < 0x4000"
+                exit 1
+              fi
+            done
+            echo "ok  $f LOAD segments aligned >= 0x4000"
+          }
+          check_16k /tmp/apk-libs/lib/arm64-v8a/libmain.so
+          check_16k /tmp/apk-libs/lib/arm64-v8a/libSDL2.so
           echo "ok  arm64 libmain.so and libSDL2.so packaged"
 
       - uses: actions/upload-artifact@v7
