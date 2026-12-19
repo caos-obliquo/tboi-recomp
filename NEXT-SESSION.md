@@ -3,7 +3,7 @@
 Read this file first. Do NOT re-read whole plan docs unless a question is not
 answered here. Reference: `.swarm/recomp-work/F1.1-INVENTORY.md` (full state).
 Private versioned mirror (git-excluded from public repo):
-`https://github.com/caos-obliquo/tboi-recomp-private` main @ `__SESSION_HEAD__`
+`https://github.com/caos-obliquo/tboi-recomp-private` main @ `635dff5`
 (nested repo at `.swarm/recomp-work/.git`; push with
 `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main`).
 
