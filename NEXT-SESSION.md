@@ -7,6 +7,44 @@ Private versioned mirror (git-excluded from public repo):
 (nested repo at `.swarm/recomp-work/.git`; push with
 `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main`).
 
+## NEXT CHAT PLAN — finish F2 Remill spike (ordered, small steps)
+
+0. Read this file + `remill-build-recipe.md` only. Ignore stale swarm reminders
+   (clean-room parked); do NOT run swarm workflow. Never touch 9 dirty public docs.
+1. Remill run env: `LD_LIBRARY_PATH=.swarm/recomp-work/remill-spike/llvm22-root/usr/lib:.swarm/recomp-work/remill-spike/clang22-root/usr/lib`
+   (for `remill-spike/remill-build2/bin/lift/remill-lift-22`).
+2. Host-validate remaining 7 selected funcs (copy harness pattern from
+   `remill-harness/`): `0x004223a0` (heap+memcpy sub_b114cf), `0x00430a60`
+   (vector insert+memmove sub_b1181d), `0x004d5850` (RB-tree erase), `0x004431a0`
+   (FP/SSE ctor; needs read/write f32/f64 stubs), `0x0040a300` (x87 floor; needs
+   fpu_exception_* stubs; host only), `0x00416840` (_CxxThrowException path;
+   stub sub_b114db), `0x006b3500` (predicate). Decompile header line numbers in
+   `f12-candidate-decompile.txt`: 4d5850=269, 4431a0=1371, 430a60=1433,
+   40a300=2180, 6b3500=2522, 4223a0=3040, 416840=3444. Build host obj:
+   `clang --target=x86_64-linux-gnu -O1 -c lifted/0xXXXX.ll -o remill-harness/0xXXXX.host.o`.
+3. AArch64-compile the 15 new lifts in `lifted/` (use a small python/shell
+   script file — shell for-loops get blocked):
+   `clang --target=aarch64-linux-gnu -O2 -c <ll> -o <ll>.aarch64.o`; record any
+   failures (expect f80-related ones).
+4. Lift remaining 5 extension candidates ONE AT A TIME (batch got killed 3× by
+   server restarts): `0x00748580:465`, `0x00a84770:248`, `0x00a3b180:534`,
+   `0x006dfcb0:714`, `0x007d42c0:834`. Run `check_boundaries.py` first and fix
+   sizes: `size=` is SUM of body ranges, slice length = max_end-start+1.
+5. Decide `0x0040a300` x86_fp80/AArch64 strategy: options = keep x87 funcs
+   x86-host-only (document), or add softfloat f80 lowering; write decision into
+   F1.2-LIFT.md.
+6. Update F1.2-LIFT.md per-function results (all 10 + extension: lifted /
+   aarch64 / host-validated) and F1.1-INVENTORY.md if needed; commit+push
+   private repo.
+7. Public issue tracker (public repo): post public-safe Nicalis-free comment on
+   #225 (Remill spike: built, 10 lifted, 3 host-validated, 9/10 aarch64, f80
+   gap, slice-length rule). Open new public issue for `tools/pe_vaddr.py` RVA
+   bug (`read_va`/`va_to_offset` expect RVA; absolute VA silently reads
+   garbage; fix + self-test). Ask user before posting if not already authorized.
+8. Phase 1 gate decision after 10/10 validated-or-documented + 20-50 slice;
+   never claim Android/device execution without NDK/device evidence.
+9. Leave swarm bookkeeping untouched (4.1 Stage A unproven; old worktrees).
+
 ## UPDATE — F2 Remill spike (2026-12-19, session cut short by server restarts)
 
 - **Remill v6.0.1 BUILT AND WORKS** (Option A confirmed): pinned commit
