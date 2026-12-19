@@ -3,6 +3,7 @@ import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.decompiler.DecompileOptions;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressIterator;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
@@ -32,7 +33,10 @@ public class AnalyzeLoader extends GhidraScript {
         w.println("imageBase=" + p.getImageBase());
         w.println("minAddress=" + p.getMinAddress());
         w.println("maxAddress=" + p.getMaxAddress());
-        w.println("entryPoint=" + getEntryPoint());
+        AddressIterator epIt = p.getSymbolTable().getExternalEntryPointIterator();
+        StringBuilder eps = new StringBuilder();
+        while (epIt.hasNext()) { if (eps.length() > 0) eps.append(","); eps.append(epIt.next()); }
+        w.println("externalEntryPoints=" + eps);
         w.println("== memory blocks ==");
         for (MemoryBlock b : p.getMemory().getBlocks()) {
             w.println(b.getName() + " start=" + b.getStart() + " end=" + b.getEnd()
