@@ -147,8 +147,10 @@ M3 takes the M1/M2 slice to Android:
 - install-root resolution on Android (#217): `android_main.cpp` checks
   `<external-files>/isaec-install` then `<internal-files>/isaec-install`,
   dispatches `smoke` on a `SMOKE` marker or `walk` otherwise, and falls back to
-  `slice 1280 720` only when no install is present (implemented; observed
-  during the #217 device test at internal
+  `slice 1280 720` only when no install is present; a corrupt-present
+  candidate shadows a valid internal one and dispatches `walk`, exiting 1 with
+  the typed asset error (merged on `main` 7e702e0 via PR #218; observed during
+  the #217 device test at internal
   `/data/data/org.caos.isaec/files/isaec-install/resources/packed`, external
   app-specific dir not readable in that test; device run pending);
 - Android 16 KB page compatibility (#219): Android 15+ 16 KB-page devices
