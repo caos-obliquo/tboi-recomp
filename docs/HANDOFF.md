@@ -1,5 +1,15 @@
 # tboi-recomp — handoff
 
+> **STATUS (2026-12-19): PARKED CLEAN-ROOM REFERENCE.** The active direction is a
+> **private/local, BO2-mac-style static recompilation** of the owner's own Steam
+> `isaac-ng.exe` to Android arm64 — see
+> [`static-recomp-plan.md`](static-recomp-plan.md). This document and the M0–M4
+> clean-room work it describes (playable slice, smoke harness, Android APK) are
+> **parked historical reference** for the active direction. Technical findings,
+> measurements, and operational notes below remain valid reference. Public repo
+> boundary: no Nicalis-derived code, assets, lifted IR, or recompiled output may
+> enter this repository.
+
 Everything below was verified by running it. Where something is unknown or known
 broken, it says so explicitly rather than glossing it.
 
@@ -7,9 +17,11 @@ broken, it says so explicitly rather than glossing it.
 
 ## 1. The project
 
-`tboi-recomp` is a clean-room reimplementation of *The Binding of Isaac:
-Repentance*, built to run on Linux x86_64 and arm64 Android from one source
-tree. It is **not a static recompiler**: no `isaac-ng.exe` machine code is lifted
+`tboi-recomp` is the parked clean-room reimplementation of *The Binding of
+Isaac: Repentance*, built to run on Linux x86_64 and arm64 Android from one
+source tree. The active private/local direction is static recompilation; see
+[`static-recomp-plan.md`](static-recomp-plan.md). Under the parked clean-room
+path it is **not a static recompiler**: no `isaac-ng.exe` machine code is lifted
 into C/LLVM, no original binary is loaded, and nothing is re-linked. The name is
 historical.
 
@@ -20,11 +32,14 @@ historical.
 | Remote | `https://github.com/caos-obliquo/tboi-recomp.git` |
 | Test install | `$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth` |
 
-The reference cannot run on Android and is not being ported, lifted, or
-re-linked. What is reimplemented is the portable half: data reading, the Lua VM,
-and the native functions the shipped Lua calls into. Why the PC build and not iOS: the only iOS
-copy available was a pirated repack with an injected cheat framework, and a
-clean-room project cannot be built on a tampered artifact.
+Under the parked clean-room path the reference cannot run on Android and is not
+being ported, lifted, or re-linked. What the clean-room path reimplements is the
+portable half: data reading, the Lua VM, and the native functions the shipped
+Lua calls into. (The active private/local plan does statically recompile the
+owned executable; see [`static-recomp-plan.md`](static-recomp-plan.md).) Why the
+PC build and not iOS: the only iOS copy available was a pirated repack with an
+injected cheat framework, and a clean-room project cannot be built on a tampered
+artifact.
 
 ---
 
@@ -274,7 +289,7 @@ Ranked by expected value.
 
 ## 7. Operational gotchas — these will cost you hours if you don't know
 
-**The repo path is `/home/caos/src/isaec-engine` and it flaps.** Intermittently the
+**The repo path is `<repo>` and it flaps.** Intermittently the
 `read` and `edit` tools *and* python's `open()` raise `NotFound` on the same path in
 the same session, while `ls` works. Working pattern:
 
@@ -283,7 +298,7 @@ import glob, time
 def find_repo():
     for _ in range(60):
         try:
-            for h in glob.glob('/home/caos/src/*/tools/isaac-archive.py'):
+            for h in glob.glob('<parent>/*/tools/isaac-archive.py'):
                 d = os.path.dirname(os.path.dirname(h))
                 if os.path.isdir(os.path.join(d, '.git')): return d
         except OSError: pass
@@ -1213,7 +1228,7 @@ During the #217 device test the install root resolved at the internal path
 app-specific directory was not readable in that test.
 
 **Post-fix device verification (2026-12-19).** Verified on a Motorola
-Signature (Android 17 / SDK 37, arm64-v8a, serial 0091035729) with the APK
+Signature (Android 17 / SDK 37, arm64-v8a, device serial redacted) with the APK
 from green `main` CI run 50452349069 (`main` `6bf9f79`, artifact
 `isaec-android-debug`, 4,368,475 bytes, sha256
 `91d42eaf4f2c9cb0ad27e861d6a2d3bffd57af959fc5f98caebfd59903900604`), freshly
@@ -1870,8 +1885,8 @@ Verified in this session (commands run in the branch's worktree):
 - `-DISAEC_WITH_AUDIO=OFF` build — all targets build, **224 cases, 0 failed**,
   and `isaec_window` links no audio object.
 
-**Not established:** no game `sfx`/music call is hooked — that needs the Lua
-binding layer and is the next milestone; no archive music streaming; no
+**Not established:** no game `sfx`/music call is hooked — that needed the Lua
+binding layer and was the next milestone then; no archive music streaming; no
 resampler; and the game's own channel count, volume curve and overflow policy
 have not been measured, so the 16-voice refusal rule is this engine's decision,
 not a recovered one. No game audio is used by any test: the sine is generated in
@@ -2301,12 +2316,16 @@ required context.
 
 ---
 
-## 55. The first playable slice is one room, not a full port (#192)
+## 55. The parked clean-room first playable slice is one room, not a full port (#192)
 
-The next milestone is not a 1:1 content port and not a static recompilation. It
-is one real room, playable on Linux x86_64, followed by Android parity. The
-authoritative plan is [`playable-slice-plan.md`](playable-slice-plan.md); the
-tracking epic is [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
+This section is historical/reference for the parked clean-room path. The active
+direction is [`static-recomp-plan.md`](static-recomp-plan.md).
+
+The parked clean-room milestone was not a 1:1 content port and not a static
+recompilation. It was one real room, playable on Linux x86_64, followed by
+Android parity. The authoritative historical plan is
+[`playable-slice-plan.md`](playable-slice-plan.md); the tracking epic was
+[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
 
 | milestone | scope |
 |---|---|

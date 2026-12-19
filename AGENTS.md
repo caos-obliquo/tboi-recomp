@@ -6,6 +6,22 @@ next to the rule so the reasoning is auditable.
 
 ---
 
+## 0. Public repository boundary (2026-12-19 pivot)
+
+The active direction is a **private/local, BO2-mac-style static recompilation**
+of the owner's own Steam `isaac-ng.exe` to Android arm64, documented in
+[`docs/static-recomp-plan.md`](docs/static-recomp-plan.md). The clean-room
+playable-slice engine in this repository is **parked** as fallback/reference.
+
+This public repository remains **GPL-3.0-only clean-room**: **never commit
+Nicalis-derived code, assets, game data, lifted IR, decompiled bodies, or
+recompiled output here.** Static-recompilation work and generated artifacts stay
+private/local and gitignored. Public changes are limited to clean-room docs,
+tooling, format notes, and notes carrying no Nicalis bits. The rules below remain
+in force for any public-repo work.
+
+---
+
 ## 1. Work is issue-driven, start to finish
 
 The GitHub issue tracker is the project memory. Work that is not anchored to an
@@ -116,10 +132,12 @@ When a result lands:
 - `docs/HANDOFF.md` — what is in flight, what is blocked, what is a known dead
   end. A dead end recorded here saves the next session from re-mining it.
 - `docs/arch000-format.md` — container format claims only.
-- `docs/roadmap.md` — priority order of the build, with per-reference grades.
-- `docs/playable-slice-plan.md` — the current milestone, acceptance criteria, and
-  order of work. Authoritative when it disagrees with the roadmap about what
-  comes next.
+- `docs/roadmap.md` — parked clean-room phase history and references; the active
+  plan is `docs/static-recomp-plan.md`.
+- `docs/static-recomp-plan.md` — **the active direction**: public-safe summary of
+  the private/local static-recompilation plan.
+- `docs/playable-slice-plan.md` — **parked/superseded** clean-room milestone
+  history and acceptance criteria (not the active plan).
 - `README.md` — progress and scope for humans. Never a place for a raw address.
 - `docs/reimplementation-references.md` — what other people's projects offered, and
   what this project keeps. External sources consulted there are never vendored.

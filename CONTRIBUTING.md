@@ -1,20 +1,31 @@
 # Contributing
 
-Thank you for helping. This project is a clean-room reimplementation of the
+> **Project pivot (2026-12-19):** the clean-room engine in this repository is
+> **parked** as fallback/reference. Active work is the owner's **private/local**
+> BO2-mac-style static recompilation to Android arm64 — see
+> [`docs/static-recomp-plan.md`](docs/static-recomp-plan.md). Clean-room feature
+> contributions are parked with the engine; public pull requests remain welcome
+> for clean-room docs, tooling, and public-code fixes that obey the boundary
+> below.
+
+Thank you for helping. This repository is a clean-room reimplementation of the
 runtime that *The Binding of Isaac: Repentance* exposes to its own Lua scripts.
 Every native function here is written from observed behaviour and public
 documentation — never copied from Nicalis code.
 
 ## The one rule that is not negotiable
 
-**Do not add any Nicalis-owned content to this repository.**
+**Do not add any Nicalis-owned content to this repository.** This applies to the
+parked clean-room tree and to every public pull request, now and after the
+pivot.
 
 No Lua sources, no sprites, no audio, no video, no game bytecode, no
-`resources/packed/*.a` archive, no extracted copies of any of it, and no
-decompiled Nicalis code pasted into a source file. Not in an issue, not in a
-test fixture, not "just temporarily". The repository ships our engine and
-nothing else; users point it at their own installation at runtime, the same
-way OpenMW points at Morrowind.
+`resources/packed/*.a` archive, no extracted copies of any of it, and **no
+decompiled, lifted, recompiled, or statically translated Nicalis code or IR**.
+Static-recompilation work is private/local and must never be pushed here. Not in
+an issue, not in a test fixture, not "just temporarily". The repository ships our
+clean-room engine and docs and nothing else; users point it at their own
+installation at runtime, the same way OpenMW points at Morrowind.
 
 If you are unsure whether something is derivable or copied: it is copied.
 Stop and ask in an issue before committing it.

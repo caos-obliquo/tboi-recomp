@@ -9,8 +9,24 @@
 
 ---
 
+## PROJECT PIVOT / CURRENT DIRECTION
+
+Decided 2026-12-19. The active direction is now a **private/local, BO2-mac-style static
+recompilation** of the owner's own Steam `isaac-ng.exe` to Android arm64. The
+plan is [docs/static-recomp-plan.md](docs/static-recomp-plan.md).
+
+- **Parked:** the clean-room playable-slice engine in this repository is
+  **parked** as a fallback/reference. Its M0–M4 plan is historical.
+- **Hard boundary:** this public repository remains **GPL-3.0-only clean-room**.
+  No Nicalis-derived code, assets, game data, decompiled/lifted IR, or
+  recompiled output may be added or pushed here. Static-recompilation work and
+  generated artifacts stay private/local.
+
+---
+
 A clean-room reimplementation of *The Binding of Isaac: Repentance*, built to run
-on Linux x86_64 and arm64 Android from one source tree.
+on Linux x86_64 and arm64 Android from one source tree. **This clean-room path is
+now parked as fallback/reference; see the pivot note above.**
 
 **This is an independent project. It is not affiliated with, endorsed by, or
 connected to Nicalis or Edmund McMillen.** "The Binding of Isaac" is a trademark
@@ -23,28 +39,31 @@ aims to be compatible with.
 > `Vector`, `Color`, `RNG` and `BitSet128` classes; the rest still refuse loudly. Read
 > [Progress](#progress) before getting excited.
 >
-> **Current plan:** one real room, playable on Linux, then Android parity —
-> [playable-slice-plan.md](docs/playable-slice-plan.md), tracked in
-> [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). Full 1:1
-> content parity is not the gate.
+> **Parked clean-room plan (historical/reference):** one real room, playable on
+> Linux, then Android parity — [playable-slice-plan.md](docs/playable-slice-plan.md),
+> tracked in [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). The
+> active direction is the private/local static-recompilation plan in
+> [docs/static-recomp-plan.md](docs/static-recomp-plan.md). Full 1:1 content
+> parity is not a gate.
 
 ---
 
 ## Contents
 
+- [PROJECT PIVOT / CURRENT DIRECTION](#project-pivot--current-direction)
 - [Why it exists](#why-it-exists)
 - [Legal boundary](#legal-boundary)
 - [What is being rebuilt, and from what](#what-is-being-rebuilt-and-from-what)
 - [How this compares to other recompilations](#how-this-compares-to-other-recompilations)
 - [The binding surface](#the-binding-surface)
-- [Current plan](#current-plan)
+- [Parked clean-room plan (historical/reference)](#parked-clean-room-plan-historicalreference)
 - [Project map (MAP.md)](MAP.md)
 - [Progress ledger (PROGRESS.md)](PROGRESS.md)
 - [Progress](#progress)
 - [What "located" means, and what it does not](#what-located-means-and-what-it-does-not)
 - [Build](#build)
 - [Layout](#layout)
-- [Open work](#open-work)
+- [Open work (parked clean-room backlog)](#open-work-parked-clean-room-backlog)
 - [Documentation](#documentation)
 - [Credits](#credits)
 
@@ -58,11 +77,12 @@ driver I can fix, update, or tune. The game I have played for the better part of
 two decades is the game I am locked out of.
 
 Mobile is the obvious answer, and it should have been an easy one. Isaac's
-original build is a 32-bit Windows executable bound to DirectX 9 and Win32
-audio — it cannot run on a phone, and it never will. Everything that *can* be
-rebuilt is the part that is genuinely portable: reading the data, hosting the
-Lua VM, and implementing the native functions the game already calls into from
-Lua.
+original build is a 32-bit Windows executable bound to OpenGL, OpenAL and Win32
+audio — it cannot run on a phone as-is. The parked clean-room path rebuilt the
+portable half: reading the data, hosting the Lua VM, and implementing the native
+functions the game calls into from Lua. The active direction is a private/local
+static recompilation of the owned executable, documented in
+[`docs/static-recomp-plan.md`](docs/static-recomp-plan.md).
 
 Edmund has always been forward about where his games go and who they reach.
 Fitting that is the point of this.
@@ -100,11 +120,13 @@ This is the distinction that matters most and that is most often gotten wrong:
 | **Reference binary** | The thing being read | The **Windows PC / Steam build** — `isaac-ng.exe`, a **32-bit x86 PE**. *Not* an iOS or Android build. |
 | **Output target** | What this engine produces | **linux-x86_64** first, then **arm64-android**. |
 
-The reference is a 32-bit Windows PE linked against DirectX 9 and Win32 audio.
-It cannot run on Android and never will. So it is not being ported, statically
-recompiled, or re-linked. What is being reimplemented is the portable half of the
-game: a data reader, a Lua VM, and the native functions the shipped Lua calls
-into.
+The reference is a 32-bit Windows PE linked against OpenGL, OpenAL and Win32
+audio. The parked clean-room path did not port, statically recompile, or re-link
+it; it reimplemented the portable half: a data reader, a Lua VM, and the native
+functions the shipped Lua calls into. The active direction is a **private/local
+static recompilation** of the owned executable to Android arm64 — see
+[`docs/static-recomp-plan.md`](docs/static-recomp-plan.md); no Nicalis-derived
+output enters this public repository.
 
 Why the PC build and not iOS? The iOS build is ARM64 Mach-O and would have been
 *easier* to analyse. It was rejected: the only iOS copy available was a pirated
@@ -115,6 +137,13 @@ correct and the ethical reference.
 ---
 
 ## How this compares to other recompilations
+
+**Note (pivot):** the comparison below was written for the parked clean-room
+path and remains reference material. `repentogxm` (static recompilation of this
+game to Vita) and `the-browsing-of-isaac` (static recompilation of the Windows
+executable to WASM) are static-compilation precedents now directly relevant to
+the active private/local plan in
+[`docs/static-recomp-plan.md`](docs/static-recomp-plan.md).
 
 Five projects are worth reading side by side. Between them they cover every
 approach available to someone in this position. **No Nicalis-derived code is
@@ -204,7 +233,7 @@ Two things in it matter here:
 | | **this project** | [skate3recomp](https://github.com/mchughalex/skate3recomp) | [ReSkate](https://github.com/Dingo-Shenanigans/ReSkate) |
 |---|---|---|---|
 | Target | *Isaac: Repentance* (2021, PC 32-bit) | *Skate 3* (2010, Xbox 360) | *skate.* (2025, EA free-to-play) |
-| Technique | **clean-room reimplementation** | **static recompilation** via ReXGlue | **runtime injection** into the shipping game |
+| Technique | **clean-room reimplementation** (parked) | **static recompilation** via ReXGlue | **runtime injection** into the shipping game |
 | Reads the original by | recovering the interface, writing fresh behaviour | translating the code ahead of time | leaving the code alone |
 | You must own | your own Steam copy | your own Xbox 360 disc dump | your own Steam copy |
 | Scale | 911 bodies mapped, **372 members implemented** | 1.6k stars, playable end to end | 1.2k stars, GPL-3.0 |
@@ -273,18 +302,23 @@ established from the shipped DLL rather than assumed — see
 
 ---
 
-## Current plan
+## Parked clean-room plan (historical/reference)
 
-This is a **clean-room reimplementation**, not a static recompiler: no
-`isaac-ng.exe` machine code is lifted into C/LLVM, no original binary is loaded,
-and nothing is re-linked. The name `tboi-recomp` is historical. The project
-reimplements the Lua-facing interface and the host systems, and reads the user's
-own assets at runtime.
+**Parked clean-room path (historical/reference).** The active direction is the
+private/local static-recompilation plan in
+[`docs/static-recomp-plan.md`](docs/static-recomp-plan.md). Everything in this
+section describes the clean-room path that is now parked as a fallback/reference.
 
-The execution plan is [playable-slice-plan.md](docs/playable-slice-plan.md);
-[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) tracks it:
+The clean-room path was a **clean-room reimplementation**, not a static
+recompiler: no `isaac-ng.exe` machine code was lifted into C/LLVM, no original
+binary was loaded, and nothing was re-linked. The name `tboi-recomp` is
+historical. The clean-room path reimplements the Lua-facing interface and the
+host systems, and reads the user's own assets at runtime.
 
-| Milestone | Scope |
+The parked execution plan is [playable-slice-plan.md](docs/playable-slice-plan.md);
+[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) tracked it:
+
+| Milestone | Scope (parked clean-room plan) |
 |---|---|
 | **M0** | Plan, docs, content-blocklist CI |
 | **M1** | One real room on Linux: real geometry, player body+head, collision/camera, tears, one enemy, one pickup, health, death/restart, one SFX, deterministic smoke |
@@ -292,10 +326,17 @@ The execution plan is [playable-slice-plan.md](docs/playable-slice-plan.md);
 | **M3** | Android parity of the M1/M2 slice: NDK, touch, APK, device run |
 | **M4** | Optional full content/Lua/mod parity — only after M1-M3 are stable |
 
-M1 is a room, not a floor, menu, save system, or mod host. Android stays a CI
-and packaging target until M1 is real. Full 1:1 content parity is not a gate.
+For that parked clean-room plan, M1 is a room, not a floor, menu, save system, or
+mod host. Android stayed a CI and packaging target until M1 was real. Full 1:1
+content parity was not a gate. None of these milestones is the active direction
+now.
 
 ## Progress
+
+The progress table below is the **parked clean-room baseline/reference**; it is
+kept for its measured facts and is not the active queue. Active work is the
+private/local static-recompilation plan in
+[`docs/static-recomp-plan.md`](docs/static-recomp-plan.md).
 
 The shipped engine, its runtime stack and the subsystem inventory are mapped in
 [`MAP.md`](MAP.md); the running ledger of what works, what is blocked and the
@@ -319,7 +360,7 @@ next probe is [`PROGRESS.md`](PROGRESS.md). This table is the human summary.
 | **Room gameplay (M1)** | **deterministic integer-tick room** — `isaec::engine::RoomGame` (`include/isaec/engine/room_game.hpp`, SDL-free) owns the player position, facing, health, the tears, one enemy, one pickup, the counters and `GamePhase{playing,dead}`; `tick(const GameInput&, const RoomGeometry&)` advances exactly one fixed 1/60 s step and returns what happened, so the state machine reads no clock, sleeps never and draws no random number, and a replayed input sequence from `reset()` produces identical state. The constants *are* the rule set: player 32 px at 240 px/s through `room_move`; a tear fires on a 15-tick cooldown at 300 px/s, radius 6 px, life 90 ticks, removed when its centre enters a wall cell (`room_is_wall`) or when it hits the enemy; the enemy is a 32 px box with 3 HP chasing at 120 px/s through `room_move`, takes 1 damage per tear, and stops moving and damaging in its death state at 0 HP; contact deals 1 half-heart and starts a 30-tick invulnerability window; the pickup disappears within 20 px and increments the counter; health is 6 half-hearts and 0 sets `GamePhase::dead`, which `reset()` clears in process with no relaunch. Placement is engine-chosen (D6): player at the interior centre derived from the parsed dimensions, enemy 2 cells right of it, pickup 2 cells below it — `rooms.a` carries no player spawn and no per-cell collision layer. 14 tests assert each rule, the reset, replay determinism and fixed-step equivalence (120 held-input ticks equal two 60-tick runs); `./build/isaec_window walk` feeds it the keyboard/pad and draws what it reports. Not real enemy AI: the enemy walks straight at the player and nothing else — [docs/playable-slice-plan.md](docs/playable-slice-plan.md), [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) |
 | **Controller input (XInput-shaped)** | **done** — engine layer: four pad slots, XInput `wButtons` bit layout, signed up-positive 16-bit thumbsticks, triggers 0–255, `dwPacketNumber` bumping on change, 7849 deadzone; **SDL2 backend** (`isaec::platform::SdlGamepadSource`) — device enumeration + hot-plug rescan + both-motor rumble; **159/159 tests green**; never run against a live game — see [#65](https://github.com/caos-obliquo/tboi-recomp/issues/65) |
 | **Deterministic smoke (M1)** | **merged on `main` a087d43 via PR #215** — `isaec_window smoke <install-root> <evidence-dir> [width] [height] [inject-failure]` drives the walk scene from `isaec::engine::SmokeRun` (`include/isaec/engine/smoke_run.hpp`, SDL-free) instead of from the keyboard: forced dummy video driver, **no audio device** opened, and fixed 60 Hz ticks with no clock, no sleep and no frame budget, so host speed changes how long the run takes and never what it decides (`kSmokeSeed = 0` exists only because there is no RNG to seed). Seven named checks in phase order — `player_moved`, `player_damaged`, `enemy_died`, `tear_fired_and_removed`, `pickup_collected`, `player_died`, `restart_clean` — and a rule that never fires fails **by name** at the 1200-tick cap; a run constructed over a game that is not fresh (`ticks != 0`) is refused with a `game_is_fresh` failure rather than passing on damage it did not cause. Writes `<evidence-dir>/smoke.jsonl` (one header, one line per check, one result) and `<evidence-dir>/smoke.bmp` (the frame read back from the renderer between the last draw and `present()`), and exits 0 only when every check passed **and** both files were written. Measured on the reference install: exit 0, seven `smoke     PASS` lines, `result    smoke passed ticks 410`; an injected `enemy_died` exits 1 and names it. Ten install-free tests (`tests/test_smoke_run.cpp`). Not a pixel or behavioural parity claim: one frame of evidence, no gamepad hardware, no player-facing replay, no GPU-timing assertion — see [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) |
-| **Playable slice (M1)** | **in progress** — collision/camera ([#183](https://github.com/caos-obliquo/tboi-recomp/issues/183)) and the install asset provider ([#193](https://github.com/caos-obliquo/tboi-recomp/issues/193), merged on main fa5bfd0) are implemented, room composition phase A ([#194](https://github.com/caos-obliquo/tboi-recomp/issues/194)) composes the real floor and player art, merged on main 3276278, and phase B adds the deterministic `engine::RoomGame` layer: tears, one enemy, one pickup, six half-hearts of health, death/restart in process and one SFX trigger; plan: [one real room](docs/playable-slice-plan.md), tracked in [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). Still open: the white-box wall ring/door openings/spawn markers. Not a floor, menu, save system, or mod host |
+| **Playable slice (M1)** | **parked clean-room baseline** — collision/camera ([#183](https://github.com/caos-obliquo/tboi-recomp/issues/183)) and the install asset provider ([#193](https://github.com/caos-obliquo/tboi-recomp/issues/193), merged on main fa5bfd0) are implemented, room composition phase A ([#194](https://github.com/caos-obliquo/tboi-recomp/issues/194)) composes the real floor and player art, merged on main 3276278, and phase B adds the deterministic `engine::RoomGame` layer: tears, one enemy, one pickup, six half-hearts of health, death/restart in process and one SFX trigger; plan: [one real room](docs/playable-slice-plan.md), tracked in [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192). Still open: the white-box wall ring/door openings/spawn markers. Not a floor, menu, save system, or mod host |
 | **Closure bodies located** | **911 distinct bodies** of 1064 call sites — accounting complete |
 | **Closure bodies decompiled** | **911 / 911**, 0 failures, classified into 11 shapes |
 | **Property-accessor ABI** | **recovered** — [§14](docs/binding-surface-findings.md) |
@@ -508,15 +549,17 @@ pickup (one clip, both events) at its own 44100 Hz, and a refused audio device i
 a logged no-op rather than a crash.
 Movement is applied one axis at a time: a blocked axis stops at the wall face and
 slides along the other, and the exact clamp means a large step cannot tunnel
-through a wall. Door cells are passable but lead nowhere yet — room transitions
-are M2. The camera follows the player, clamps to the room rectangle and centres
+through a wall. In the parked clean-room baseline, door cells were passable but
+lead nowhere — room transitions were parked M2. The camera follows the player,
+clamps to the room rectangle and centres
 an axis that is smaller than the viewport; the summary prints the final
 `position`, `camera` and a `result` line with ticks, phase, health, enemy state,
 pickups, tears fired, hits and damage taken (see
-[#183](https://github.com/caos-obliquo/tboi-recomp/issues/183)). Still white box:
+[#183](https://github.com/caos-obliquo/tboi-recomp/issues/183)). Still white box
+in the parked baseline:
 the wall ring, the door openings, the spawn markers, and the enemy box, pickup,
 tears and health bar the gameplay layer draws. The deterministic smoke run that
-would make those numbers a CI artifact is implemented as
+makes those numbers an evidence artifact is implemented as
 `isaec_window smoke <install-root> <evidence-dir>` on
 `main` (merged via PR #215, commit a087d43) for
 [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195), and the enemy is
@@ -544,8 +587,9 @@ pacing ≈ 60 Hz (est 59.75 Hz windowed; ~57 Hz under `SDL_VIDEODRIVER=dummy`,
 2026-11-17). It proves the Renderer abstraction end to end — it is
 not the game and draws no Isaac assets. The backend itself now renders textured
 quads with the three engine blend modes and is pixel-tested
-([#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)); asset-backed
-gameplay still needs the ARCH000 runtime path (#1/#2).
+([#5](https://github.com/caos-obliquo/tboi-recomp/issues/5)); in the parked
+clean-room path, general asset-backed gameplay outside the M1 routes still needs
+the ARCH000 runtime path (#1/#2).
 
 Cross-compiling for Android (requires the NDK). The NDK sysroot ships zlib but
 no libpng, so the configure step fetches a pinned libpng and builds it static
@@ -604,7 +648,7 @@ internal path `/data/data/org.caos.isaec/files/isaec-install/resources/packed`
 (the external app-specific directory was not readable in that test).
 
 Verified on device 2026-12-19 (Motorola Signature, Android 17 / SDK 37,
-arm64-v8a, serial 0091035729): the APK from green `main` CI run 50452349069
+arm64-v8a, device serial redacted): the APK from green `main` CI run 50452349069
 (`main` `6bf9f79`, artifact `isaec-android-debug`, 4,368,475 bytes, sha256
 `91d42eaf4f2c9cb0ad27e861d6a2d3bffd57af959fc5f98caebfd59903900604`) was
 freshly installed after uninstalling the old differently-signed debug build (old
@@ -617,9 +661,9 @@ shows only the `MainActivity` app window focused, and logcat grep for
 `PageSizeMismatch|16 KB|16KB|not aligned|IsntCompatible` was empty. The
 screenshot `.swarm/device-backup/retest-219.png` (69,986 bytes) shows the M1
 room rendered (floor, walls/door openings, player, yellow pickup, health pips).
-Touch controls (#65) are still not implemented, the GameSir X5 Lite pad was not
-specifically tested, rotation is unverified, and the M2 shell remains future
-work.
+For this parked clean-room baseline, touch controls (#65) were not implemented,
+the GameSir X5 Lite pad was not specifically tested, rotation was unverified, and
+the M2 shell remained future work.
 
 ```sh
 cmake -S . -B build-android \
@@ -668,20 +712,23 @@ official Nicalis artifact.
 
 ---
 
-## Open work
+## Open work (parked clean-room backlog)
 
 Work is issue-driven; [`AGENTS.md` §1](AGENTS.md) defines the loop. The
-[first playable slice](docs/playable-slice-plan.md) (#192) covers the current
-blockers.
+[first playable slice](docs/playable-slice-plan.md) (#192) covered the parked
+clean-room blockers. The active direction is the private/local
+static-recompilation plan in
+[`docs/static-recomp-plan.md`](docs/static-recomp-plan.md). The table below is
+retained as historical/reference; no row is the active queue.
 
 | # | What | State |
 |---|---|---|
-| [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) | First playable slice (epic) | **in progress** — plan/docs merged; M1 started with #183 |
+| [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) | First playable slice (epic) | **parked clean-room backlog** — plan/docs merged; M1 baseline landed with #183 |
 | [#183](https://github.com/caos-obliquo/tboi-recomp/issues/183) | Per-axis wall collision and clamped camera | **resolved** — landed on `main` via #199; implemented and tested |
 | [#193](https://github.com/caos-obliquo/tboi-recomp/issues/193) | Runtime asset provider | **merged on `main` fa5bfd0** — M1 |
 | [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) | Compose the first playable room | **phase A merged on `main` 3276278; phase B merged on `main` 1234909** — M1 |
 | [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) | Deterministic smoke harness | **merged on `main` a087d43 via PR #215** — M1 |
-| [#196](https://github.com/caos-obliquo/tboi-recomp/issues/196) | Content-blocklist CI | **open** — M0 |
+| [#196](https://github.com/caos-obliquo/tboi-recomp/issues/196) | Content-blocklist CI | **open — parked clean-room backlog** (M0) |
 | [#1](https://github.com/caos-obliquo/tboi-recomp/issues/1) | Locate the runtime archive loader | **blocked** — enumeration ruled out; approach exhausted |
 | [#2](https://github.com/caos-obliquo/tboi-recomp/issues/2) | `ARCH000` payload codec | **partially advanced** — mode 0x02 chunk framing recovered; 1533/4180 entries decode (581 PNGs, all valid); 2647-entry third arm open |
 | [#3](https://github.com/caos-obliquo/tboi-recomp/issues/3) | Recover bodies and signatures | **partially advanced** — 911/911 decompiled, shape census done; 372 Lua members implemented, **0 of 911 closure bodies translated** |
@@ -704,13 +751,14 @@ blockers.
 
 | Document | What it is authoritative for |
 |---|---|
+| [`docs/static-recomp-plan.md`](docs/static-recomp-plan.md) | **active direction** — public-safe private/local static-recompilation plan and boundary |
 | [`docs/binding-surface-findings.md`](docs/binding-surface-findings.md) | **addresses, counts, and the accessor ABI** — the source of truth |
 | [`docs/arch000-format.md`](docs/arch000-format.md) | container format claims only |
-| [`docs/HANDOFF.md`](docs/HANDOFF.md) | what is in flight, what is blocked, what is a dead end |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | parked clean-room technical ledger: what was in flight, blocked, or a dead end |
 | [`docs/rea-toolchain.md`](docs/rea-toolchain.md) | the reverse-engineering toolchain and its traps |
-| [`docs/playable-slice-plan.md`](docs/playable-slice-plan.md) | the current execution plan, M1 acceptance criteria and order — authoritative for what comes next |
-| [`docs/roadmap.md`](docs/roadmap.md) | historical phases, references and what each skips; aligned to the M0–M4 plan |
-| [`docs/handoff.md`](docs/handoff.md) | archived 2026-11-17 snapshot — superseded by [`docs/HANDOFF.md`](docs/HANDOFF.md) and the playable-slice plan |
+| [`docs/playable-slice-plan.md`](docs/playable-slice-plan.md) | **parked/superseded** clean-room historical plan (M1 criteria and order) |
+| [`docs/roadmap.md`](docs/roadmap.md) | **parked** clean-room phase history, references and what each skips |
+| [`docs/handoff.md`](docs/handoff.md) | archived 2026-11-17 snapshot — superseded by [`docs/HANDOFF.md`](docs/HANDOFF.md) |
 | [`docs/reimplementation-references.md`](docs/reimplementation-references.md) | what was borrowed from other recompilations, and what was rejected |
 | [`tools/README.md`](tools/README.md) | what each tool does, and what it does *not* establish |
 | [`AGENTS.md`](AGENTS.md) | working rules |
