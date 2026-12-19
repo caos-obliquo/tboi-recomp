@@ -1,4 +1,12 @@
-# Repentance+ recomp roadmap — priority order, references, what skips path
+# Repentance+ recomp roadmap — parked clean-room history, references, what skips path
+
+> **STATUS (2026-12-19): PARKED / SUPERSEDED for the active direction.** The
+> active direction is a **private/local, BO2-mac-style static recompilation** of
+> the owner's own Steam `isaac-ng.exe` to Android arm64 — see
+> [`static-recomp-plan.md`](static-recomp-plan.md). This document is the parked
+> clean-room roadmap/history and reference material; its M0–M4 milestones are not
+> the active queue. Public repo boundary: no Nicalis-derived code, assets, lifted
+> IR, or recompiled output may enter this repository.
 
 Goal (the maintainer's, verbatim):
 
@@ -17,10 +25,11 @@ Nothing in this document authorizes implementing an `unverified` row.
 
 ---
 
-## Current execution plan (2026-12)
+## Parked clean-room execution plan (2026-12 — historical)
 
-The north star is not a full 1:1 content port. It is a playable clean-room
-slice, Linux first:
+This is the parked clean-room plan and is superseded for active work by
+[`static-recomp-plan.md`](static-recomp-plan.md). It was not a full 1:1 content
+port; it targeted a playable clean-room slice, Linux first:
 
 | Milestone | Scope | Exit criterion |
 |---|---|---|
@@ -36,10 +45,10 @@ The authoritative milestone document is
 are the historical decomposition that led here. If they disagree about what
 comes next, the milestone document wins.
 
-M1 is a room, not a floor, menu, save system, or mod host. Android remains a CI
-and packaging target until M1 is real. The decision gate after M1 is whether
-the room is stable and actually playable, not how many functions are
-implemented.
+For the parked clean-room plan, M1 is a room, not a floor, menu, save system, or
+mod host. Android remained a CI and packaging target until M1 was real. The
+decision gate after M1 was whether the room was stable and actually playable,
+not how many functions were implemented. None of this is the active direction.
 
 ---
 
@@ -162,8 +171,9 @@ Repentance+ port exists publicly**: the closest neighbours are
 since 2026-12-03) and `erofey88/isaac-repentance-plus-native-aarch64`
 (1.9.7.20, but aarch64 *Linux* handhelds, no Android).
 
-### Phase 7 — mod system (future, design phase only)
-When bindings settle: resource-mod overlays using the Android-port guide's
+### Phase 7 — mod system (historical clean-room concept, parked)
+
+When bindings settled: resource-mod overlays using the Android-port guide's
 semantics (JSON description, `patch/` per-record precedence, `options/`
 overlays, overflow-refusal, `check.txt` reporting). We additionally run Lua
 (5.3.6 vendored), which that port never had — PC mod scripts become the
@@ -172,8 +182,9 @@ ultimate upstream. Reference: modding guide recorded as consulted-only in
 
 ### Phase 8 — tracking discipline
 Every phase closes with merged evidence (tests, README Progress rewrite,
-same-turn issue comment). Epic #71 tracks the long-term roadmap; epic #192
-tracks the current Milestone 1 slice.
+same-turn issue comment). Epic #71 tracked the long-term clean-room roadmap;
+epic #192 tracked the parked Milestone 1 slice. The active direction is
+[`static-recomp-plan.md`](static-recomp-plan.md).
 
 ---
 
@@ -190,7 +201,11 @@ tracks the current Milestone 1 slice.
 
 ---
 
-## Current blockers (2026-12-13)
+## Current blockers (2026-12-13; parked clean-room backlog)
+
+These were the parked clean-room blockers and are retained as historical
+reference; active work is tracked by the private/local static-recomp plan, not
+this list.
 
 - #183 (per-axis collision and clamped camera), #193 (runtime asset provider),
   #194 (room composition) and #195 (smoke harness) are the M1 path; #196 is the
@@ -207,12 +222,17 @@ tracks the current Milestone 1 slice.
 
 ---
 
-## What we say no to
+## What we say no to in this public clean-room repository
 
-- **Static recompilation as this project's method** — no lifted machine code, no
-  `isaac-ng.exe` re-link, no hybrid. This is a clean-room reimplementation; see
-  [playable-slice-plan.md](playable-slice-plan.md). `repentogxm` is a different
-  bet, not a shortcut.
+- **Static recompilation or lifted/recompiled Nicalis material inside this
+  public repo** — no lifted machine code, no Nicalis-derived recompiled output,
+  no `isaac-ng.exe` re-link, no hybrid may be committed or pushed here. This
+  public tree remains a clean-room implementation; see
+  [playable-slice-plan.md](playable-slice-plan.md) (parked). The active
+  **private/local** static-recompilation direction is separate and documented in
+  [`static-recomp-plan.md`](static-recomp-plan.md); its lifted/recompiled
+  artifacts stay private and gitignored. `repentogxm` is a different effort and
+  not a shortcut for this public tree.
 - **Full 1:1 content parity as the gate** — full content/Lua/mod parity is M4,
   optional. M1 is one real room.
 - "Compile the lift wasm/C natively" (switch-native-style) — not distributable,

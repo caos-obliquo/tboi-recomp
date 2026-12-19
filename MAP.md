@@ -1,10 +1,25 @@
-# MAP — what the shipped game is, and what this tree is rebuilding
+# MAP — repo map: parked clean-room engine vs reusable public pieces
+
+**Pivot (2026-12-19):** the active direction is a **private/local, BO2-mac-style
+static recompilation** of the owner's own Steam `isaac-ng.exe` to Android arm64;
+see [`docs/static-recomp-plan.md`](docs/static-recomp-plan.md). The clean-room
+engine described here is **parked as fallback/reference**, and its playable
+slice is historical. The public repository remains GPL-3.0-only clean-room: no
+game code, assets, lifted IR, or recompiled output may enter it.
 
 Plain-English map of the binary this project targets, the runtime stack it uses,
 and which parts this tree already has. Every number here was measured; the
 authoritative details live in the linked docs. Addresses are deliberately kept
 in [`docs/binding-surface-findings.md`](docs/binding-surface-findings.md) and the
 format docs, not duplicated here.
+
+## Parked vs reusable
+
+| kind | what it covers | status |
+|---|---|---|
+| **Parked clean-room engine** | binding registry/codegen, `Vector`/`Color`/`RNG`/`BitSet128`/field classes, `ARCH000`/ANM2/room loaders, framebuffer + SDL renderer, audio, XInput-shaped input, `RoomGame`, smoke harness, Android APK routes | fallback/reference; not the active direction |
+| **Reusable public knowledge and tooling** | measured binary/format facts (`docs/arch000-format.md`, `docs/anm2-format.md`, `docs/binding-surface-findings.md`, `docs/rea-toolchain.md`), archive/disassembly/probe tools in `tools/`, reference notes in `docs/reimplementation-references.md` | usable as clean-room reference for the private plan; still contains no Nicalis bits |
+| **Active private/local work** | static-recompilation lifter, runtime shims, lifted/recompiled output, differential oracle | not in this public repository — see [`docs/static-recomp-plan.md`](docs/static-recomp-plan.md) |
 
 ## The binary
 
@@ -93,18 +108,20 @@ so the next step is to recover the real boundaries with `tools/disasm.py`.
 | **Input** | original path unmapped; XInput-shaped controller state exists in the engine | SDL2 gamepad backend and engine input model done; not wired to a game |
 | **Audio** | OpenAL in the original | injected `Audio` interface with null and SDL2 backends landed; original OpenAL calls not hooked (#64) |
 | **Menus / save / rooms** | original structure partly mapped | rooms parsed/drawn from `rooms.a`; menus and save not started |
-| **Platform targets** | Linux x86_64 and Android arm64 | Linux builds/tests/visible slice; Android CI + APK, no on-device run (#66) |
+| **Platform targets** | Linux x86_64 and Android arm64 | parked baseline: Linux builds/tests/visible slice; Android CI + APK, install-root walk route verified on device 2026-12-19 |
 
-## What "playable" still needs
+## What the parked clean-room slice still lacked (historical)
 
-The tree can load real assets, play a real ANM2 document (body and head), and
-present it through an engine-owned framebuffer. It cannot yet run the game: there
-is no update loop that owns rooms, entities, collision, or save state, and Lua
-bindings are not called by a running game. The first playable milestone is one
-real room — player, collision, camera, tears, one enemy, one pickup, health and
-death — not a floor and not a 1:1 reimplementation of all 4,236 functions. See
-[`docs/playable-slice-plan.md`](docs/playable-slice-plan.md) and
-[#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
+When the clean-room path was parked, the tree could load real assets, play a
+real ANM2 document (body and head), and present it through an engine-owned
+framebuffer. It could not run the game: there was no update loop that owned
+rooms, entities, collision, and save state (the M1 `RoomGame` is a white-box
+approximation), and Lua bindings were not called by a running game. The parked
+clean-room first-playable milestone was one real room — player, collision,
+camera, tears, one enemy, one pickup, health and death — not a floor and not a
+1:1 reimplementation of all 4,236 functions. See
+[`docs/playable-slice-plan.md`](docs/playable-slice-plan.md) (parked/superseded)
+and [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
 
 ## Size and difficulty estimate
 
@@ -115,10 +132,10 @@ measurement is a per-subsystem call-graph split (REA `analyze_function` callers
 from the update loop, renderer, input and audio entry points), recorded in
 [`PROGRESS.md`](PROGRESS.md).
 
-Order of magnitude, not a measured schedule: a 1:1 reimplementation is a
-multi-year solo effort; a playable vertical slice is months, not weeks, at the
-project's current one-issue-per-branch pace. This project should be judged by
-the slice, not by a function percentage.
+Order of magnitude, not a measured schedule: a 1:1 clean-room reimplementation
+would be a multi-year solo effort; a playable vertical slice is months, not
+weeks, at the project's one-issue-per-branch pace. This was the parked
+clean-room estimate, not a promise for the active static-recompilation plan.
 
 ## How correctness is checked
 

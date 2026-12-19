@@ -1,5 +1,14 @@
 # Reference reimplementations, and what actually transfers
 
+> **Status note (2026-12-19):** the active direction is the private/local
+> BO2-mac-style static-recompilation plan in
+> [`static-recomp-plan.md`](static-recomp-plan.md); the clean-room engine is
+> parked. The references collected here remain valuable (alongside the
+> BO2-mac / M-HT/SR static-recompilation precedents recorded in the plan),
+> especially for host shims, input, and format findings. **Do not import Half-2
+> / Nicalis-derived code, lifted or decompiled output, `boot.wasm`, or game
+> assets into this public repository.**
+
 Two existing game reimplementations were studied as structural references. Both
 are named here so the comparison is reusable, and so the parts that do **not**
 apply are recorded as deliberately rejected rather than overlooked.
@@ -22,9 +31,12 @@ libraries, and as DXVK translates graphics.
 The Android port keeps that strategy and adds FEX to run the guest x86-64 CPU
 code on ARM.
 
-**This is the opposite of this project.** `tboi-recomp` is a clean-room
-reimplementation in C++: no original code, no original assets. The legal posture
-matches theirs ("no game files are included"), but the engineering approach does
+**This is the opposite of the parked clean-room path.** `tboi-recomp`'s parked
+clean-room tree is a reimplementation in C++: no original code, no original
+assets. The active private/local static-recompilation plan is closer in spirit
+to running translated guest code, but its outputs remain private/gitignored and
+never enter this public repo. The legal posture matches these projects' ("no
+game files are included"), but the parked clean-room engineering approach did
 not. Nothing below depends on adopting their strategy.
 
 ## Structure
@@ -145,12 +157,13 @@ Never enters this tree, in any language, under any licence:
   incidents, ANM2 ABI pitfalls, slice regressions) is worth reading as trap
   documentation. Read, not copied.
 
-## What this project keeps doing
+## What the parked clean-room path keeps doing
 
 Clean-room recovery of the binding surface against the project's own binary,
 Win32/XInput facts as interface evidence, implementation written from scratch.
 The licence change makes Half 1 available; it does not make Half 2 available,
-and no licence this project picks ever will.
+and no licence this project picks ever will. The active private/local static
+plan is summarized in [`static-recomp-plan.md`](static-recomp-plan.md).
 
 ## The Android-port modding guide — consulted only, never copied
 

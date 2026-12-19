@@ -16,9 +16,15 @@ Closes #
 
 ## Clean-room attestation
 
+This public repository is **clean-room only**. The active static-recompilation
+work is private/local ([docs/static-recomp-plan.md](docs/static-recomp-plan.md))
+and must never be pushed here.
+
 - [ ] This change contains **no** Nicalis-owned content: no Lua sources, no
       sprites, audio, video, or game bytecode, no `resources/packed/*.a`
       archive or any extracted game data, no decompiled or copied Nicalis code.
+- [ ] This change contains **no** lifted IR, recompiled output, private
+      static-recompilation artifacts, or game-derived shims from private work.
 
 ## Verification performed
 

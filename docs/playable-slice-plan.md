@@ -1,49 +1,60 @@
 # Playable-slice plan: one real room on Linux, then Android
 
-Status: active. Tracking epic: [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
+> **PARKED / SUPERSEDED for the active direction — historical clean-room plan.**
+> The active direction is a **private/local, BO2-mac-style static recompilation**
+> of the owner's own Steam `isaac-ng.exe` to Android arm64 — see
+> [`static-recomp-plan.md`](static-recomp-plan.md). This clean-room plan and its
+> M1–M4 work are parked as fallback/reference. Public repo boundary: no
+> Nicalis-derived code, assets, lifted IR, or recompiled output may enter it.
 
-This file is the project's execution plan. `docs/roadmap.md` holds the longer
-phase history; this file holds the current milestone, its acceptance criteria,
-and the order of work. If the two disagree about what comes next, this file
-wins.
+Status: **parked/superseded** (was active clean-room plan). Historical tracking
+epic: [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192).
+
+This file was the clean-room execution plan. `docs/roadmap.md` holds the longer
+phase history; this file held the clean-room milestone, its acceptance criteria,
+and the order of work. For the active direction, the authoritative plan is
+[`static-recomp-plan.md`](static-recomp-plan.md).
 
 ## Decision
 
 Full content parity is **not** the success criterion. The next goal is a
 playable clean-room slice:
 
-- **M1 (now):** one real room, playable on Linux x86_64, direct launch.
+- **M1 (the parked milestone):** one real room, playable on Linux x86_64, direct launch.
 - **M2:** floor loop and game shell: room transitions, floor generation, HUD,
   menu, save/load, content spine.
 - **M3:** Android parity of the M1/M2 slice: NDK build, touch, APK, device run.
 - **M4 (optional):** full content, Lua/mod parity, save migration. Only after
   M1-M3 are stable and worth continuing.
 
-Linux is the primary development and verification host. Android remains a CI
-and packaging target until M1 is real; it is not the debugging loop.
+Linux was the primary development and verification host for the parked plan.
+Android remained a CI and packaging target until M1 was real; it was not the
+debugging loop.
 
-The project already has the expensive reverse-engineering work: 911/911 native
-bodies decompiled, 372 Lua members implemented, ANM2/ARCH000/room parsing, a
-renderer, audio, and input. The missing piece is an update loop that owns a
-room, a player, and entities. M1 is that loop, reduced to one room.
+The parked clean-room project already had the expensive reverse-engineering
+work: 911/911 native bodies decompiled, 372 Lua members implemented,
+ANM2/ARCH000/room parsing, a renderer, audio, and input. The missing piece was
+an update loop that owns a room, a player, and entities. M1 was that loop,
+reduced to one room.
 
-## What this is not: static recompilation
+## What this parked plan is not: static recompilation
 
-This project is a **clean-room reimplementation**, not a static recompiler. It
-does not translate or lift `isaac-ng.exe` machine code into C/LLVM, does not load
-the original binary, and does not re-link it. It reads the user's own assets and
-reimplements the interface the shipped Lua calls into, plus the host and engine
-systems that interface needs. The name `tboi-recomp` is historical.
+This parked clean-room plan was a **clean-room reimplementation**, not a static
+recompiler. It did not translate or lift `isaac-ng.exe` machine code into
+C/LLVM, did not load the original binary, and did not re-link it. It reads the
+user's own assets and reimplements the interface the shipped Lua calls into,
+plus the host and engine systems that interface needs. The name `tboi-recomp` is
+historical.
 
-Static recompilation is a different bet: `repentogxm`, the N64 recomp projects,
-and similar work translate machine code ahead of time and run it against shims.
-That can reach high fidelity, but it is a different toolchain, provenance story,
-and maintenance model. Mixing the two would blur the clean-room boundary and make
-verification harder. A lifted function is not an implementation shortcut here.
-If the project ever changes thesis, that is a new plan, not an M1 detail.
+The active direction is separate: a **private/local** static recompilation of
+the owned executable to Android arm64, documented in
+[`static-recomp-plan.md`](static-recomp-plan.md). Its lifted IR/recompiled
+output stays private/gitignored and never enters this public clean-room
+repository. Mixing the two in the public tree would blur the clean-room boundary
+and make verification harder; keep the clean-room tree clean.
 
-This also answers "do we need a full port": no, not as a gate. M1 is a
-reimplemented runtime slice; M4 is optional parity.
+For the parked plan this also answered "do we need a full port": no, not as a
+gate. M1 is a reimplemented runtime slice; M4 is optional parity.
 
 ## M1 definition of done
 
@@ -153,7 +164,7 @@ M3 takes the M1/M2 slice to Android:
   the #217 device test at internal
   `/data/data/org.caos.isaec/files/isaec-install/resources/packed`, external
   app-specific dir not readable in that test; verified on device 2026-12-19 on
-  a Motorola Signature, Android 17 / SDK 37, arm64-v8a, serial 0091035729:
+  a Motorola Signature, Android 17 / SDK 37, arm64-v8a, device serial redacted:
   logcat showed `isaec: install root /data/data/org.caos.isaec/files/isaec-install found; running walk`
   and the screenshot shows the M1 room rendered — see HANDOFF §31);
 - Android 16 KB page compatibility (#219): Android 15+ 16 KB-page devices
