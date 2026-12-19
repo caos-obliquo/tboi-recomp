@@ -4702,6 +4702,854 @@ No game bytes are committed.
 - `tools/README.md`
 
 
+## [0.1.21] - 2026-12-19
+
+### Merged: [#204](https://github.com/caos-obliquo/tboi-recomp/pull/204) — docs(process): record the standing merge authority and auto-merge settings [#203]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-15  **Files:** 1 changed, +23/-2.
+
+<details>
+<summary>Pull request body</summary>
+
+Records the 2026-12-15 repository-setting change in `AGENTS.md` §6:
+
+- the agent merges a pull request whose required contexts are all green, without waiting for the owner; a **failing** required check is still never bypassed;
+- `--auto` is the way to open a PR (`allow_auto_merge` and `delete_branch_on_merge` are on);
+- `strict: false` is deliberate, with its cost and what covers it (`CI` runs on `push: branches: [main]`);
+- 11 required contexts, named, instead of the stale "10".
+
+This PR merges itself through auto-merge, which is the end-to-end proof that the setting works.
+
+Closes #203.
+
+</details>
+
+#### Closes
+
+- [`x`] [#203](https://github.com/caos-obliquo/tboi-recomp/issues/203) Record the standing merge authority and the auto-merge settings in AGENTS.md (closed)
+
+#### Commits
+
+- `de89ace2` docs(process): record the standing merge authority and auto-merge set…
+  …tings [#203](https://github.com/caos-obliquo/tboi-recomp/issues/203)
+  Section 6 still said "owner merges" and "all 10 CI check contexts". Both were
+  stale: the owner granted standing authority to merge green pull requests on
+  2026-12-15, and there have been 11 required contexts since the arm64 and
+  android-apk jobs were added.
+  The rule now also records the two settings that were changed with it, and why
+  `strict: false` is deliberate rather than a weakening. With up-to-date-before-
+  merge on, every merge left every other PR BEHIND and unmergeable until its
+  branch was updated, which re-ran the whole matrix; the wait was structural.
+  CI running on `push: branches: [main]` is what covers the cost.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `AGENTS.md` | 23 | 2 |
+
+#### Documentation
+
+- `AGENTS.md`
+
+
+### Merged: [#207](https://github.com/caos-obliquo/tboi-recomp/pull/207) — docs(process): delete the branch and worktree when a merge lands [#206]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-15  **Files:** 1 changed, +9/-0.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #206.
+
+## Why
+
+Two settings were turned on (allow_auto_merge, delete_branch_on_merge) but the process document never said what the agent owes **after** a merge. The result was measurable: 58 remote heads, 53 local branches, 9 registered worktrees, and `git checkout main` failing with "'main' is already used by worktree" because a leftover worktree held it at `77c6f7f`.
+
+## What this adds
+
+One bullet in AGENTS.md §6: the remote head goes with the merge, and the local branch plus its worktree are removed in the same turn. An unmerged branch that is abandoned gets a note on the issue it was opened for before it is deleted, so a branch record never just disappears.
+
+The cleanup that motivated it is done and reported on #206: remote heads 58 → 1, local branches 53 → 1, worktrees 9 → 1. Each deleted branch was matched either to a merged PR's head ref or to `main` content directly where the branch name differed from its PR (the `release/pr-NNN` bookkeeping branches keep their changelog text on main at later lines).
+
+## Verification
+
+- `git ls-remote --heads origin` → `main` only.
+- `git branch -vv` → `main` only, level with `origin/main` at `dae173c`.
+- `git worktree list` → the primary worktree only.
+- Docs-only change; no CI context added or removed.
+
+</details>
+
+#### Closes
+
+- [`x`] [#206](https://github.com/caos-obliquo/tboi-recomp/issues/206) Merged branches and their worktrees are removed immediately, not left to accumulate (closed)
+
+#### Commits
+
+- `e6773337` docs(process): delete the branch and worktree when a merge lands [#20…
+  …6](https://github.com/caos-obliquo/tboi-recomp/issues/206)
+  Measured before writing the rule: 58 remote heads, 53 local branches, 9 registered worktrees, with main checked out in a leftover worktree so 'git checkout main' refused to run. Two settings had already changed (delete_branch_on_merge, allow_auto_merge) but nothing in AGENTS.md said what the agent owes after a merge, so the pile would have regrown.
+  The new bullet states the duty (remote head goes with the merge, local branch and worktree removed the same turn) and the exception (an unmerged abandoned branch gets a note on its issue before deletion).
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `AGENTS.md` | 9 | 0 |
+
+#### Documentation
+
+- `AGENTS.md`
+
+
+### Merged: [#209](https://github.com/caos-obliquo/tboi-recomp/pull/209) — fix(ci): retry android-apk on Gradle 429 and cache dependencies
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-15  **Files:** 4 changed, +116/-1.
+
+<details>
+<summary>Pull request body</summary>
+
+Fixes #202.
+
+- Wrap the `android-apk` Gradle invocation in `tools/gradle-retry.sh`: up to 4 attempts, exponential backoff, retries only when the log contains HTTP 429 / Too Many Requests; non-rate-limit failures exit immediately.
+- Cache `~/.gradle/caches` and `~/.gradle/wrapper` via `actions/cache@v6`, keyed on the Gradle files.
+- Self-test step in the job forces one 429 then success, plus a negative control that a non-429 failure is not retried.
+- Record the failure mode and retry/no-op decision in `docs/HANDOFF.md` §31.
+- No required context removed or added.
+
+</details>
+
+#### Closes
+
+- [`x`] [#202](https://github.com/caos-obliquo/tboi-recomp/issues/202) android-apk fails on an external Maven/Gradle 429 rate limit, blocking every merge (closed)
+
+#### Commits
+
+- `8258b3f5` fix(ci): retry android-apk on Gradle 429 and cache dependencies [#202…
+  …](https://github.com/caos-obliquo/tboi-recomp/issues/202)
+  Maven Central and the Gradle plugin portal intermittently answer hosted runners with HTTP 429 while resolving error_prone_annotations:2.3.1, which reds a required context and blocks every merge. Wrap the Gradle invocation in tools/gradle-retry.sh with bounded exponential backoff that only retries on 429/Too Many Requests, cache ~/.gradle/caches, and self-test the retry path in the job. Required contexts are unchanged.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 37 | 1 |
+| `docs/HANDOFF.md` | 14 | 0 |
+| `tools/README.md` | 1 | 0 |
+| `tools/gradle-retry.sh` | 64 | 0 |
+
+#### Documentation
+
+- `docs/HANDOFF.md`
+- `tools/README.md`
+
+
+### Merged: [#210](https://github.com/caos-obliquo/tboi-recomp/pull/210) — feat(engine): compose floor and player art in the walk scene [#194]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-16  **Files:** 14 changed, +1057/-58.
+
+<details>
+<summary>Pull request body</summary>
+
+Phase A of #194: the walk route now composes real art.
+
+- Floor: 204x100 texel band at (12,56) of 01_basement, tiled at scale 1.0, 5x6 tiles in a 15x9 room, viewport-culled, last column/row clipped to the room.
+- Player: body then head from the shipped ANM2 at scale 1.0, pivot at the feet.
+- Renderer: negative scale is now a mirror in both backends (zero/non-finite still rejected), so WalkLeft/HeadLeft (XScale=-100) draw instead of vanishing.
+- New SDL-free engine::room_scene module + 11 tests (4 mirror, 7 composition), registered in tests/CMakeLists.txt.
+- Evidence lines from the dummy run: `floor src 204x100 tx 5 ty 6 scale 1.00`, `player scale 1.00 anim WalkDown/HeadDown frames 20/4 fps 30 sim 60`, `textures 3 live`; 76 draws/frame = 30 floor + 40 wall + 4 doors + 2 player.
+- Verification: 289 cases 0 failed (RelWithDebInfo, Debug -Werror, ASan/UBSan), 281 with ISAEC_WITH_AUDIO=OFF, real-install case green, peak VmHWM 661,624 KB < 700,000 KB gate.
+- Docs updated in the same commit: README, PROGRESS, HANDOFF §58, playable-slice-plan. No game bytes, no .github change.
+
+Phase B (tears, enemy, pickup, health, restart, SFX) remains open on #194.
+
+</details>
+
+#### Closes
+
+- [`x`] [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) M1: compose the first playable room (player, tears, enemy, pickup, health) (closed)
+
+#### Commits
+
+- `41105444` feat(engine): compose floor and player art in the walk scene [#194](h…
+  …ttps://github.com/caos-obliquo/tboi-recomp/issues/194)
+  Floor is the 204x100 texel band at (12,56) of 01_basement, tiled at scale 1.0 (5x6 tiles in a 15x9 room) and culled to the view. Player body+head are composed from the shipped ANM2 at scale 1.0, pivoted at the feet. Negative scale now mirrors in both renderers instead of dropping the draw, which is what WalkLeft/HeadLeft (XScale=-100) need.
+  Docs updated in this commit: README progress + counts, PROGRESS rows, HANDOFF §58, playable-slice-plan status. Suite 289 cases, audio-off 281, ASan/UBSan 289, real-install case green, walk peak VmHWM 661,624 KB under the 700,000 KB gate.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `PROGRESS.md` | 10 | 8 |
+| `README.md` | 7 | 6 |
+| `docs/HANDOFF.md` | 99 | 10 |
+| `docs/playable-slice-plan.md` | 10 | 4 |
+| `include/isaec/engine/room_scene.hpp` | 115 | 0 |
+| `src/engine/framebuffer.cpp` | 12 | 5 |
+| `src/engine/room_scene.cpp` | 146 | 0 |
+| `src/platform/sdl_main.cpp` | 163 | 12 |
+| `src/platform/sdl_renderer.cpp` | 29 | 13 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_framebuffer.cpp` | 65 | 0 |
+| `tests/test_room_scene.cpp` | 321 | 0 |
+| `tests/test_sdl_renderer.cpp` | 78 | 0 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#211](https://github.com/caos-obliquo/tboi-recomp/pull/211) — docs(progress): phase A of #194 merged on main 3276278
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-16  **Files:** 3 changed, +6/-7.
+
+<details>
+<summary>Pull request body</summary>
+
+Follow-up to PR #210. Phase A is merged, so the docs must stop describing it as branch-only. Replaces the three remaining `feature/194-playable-room` references with `merged on main 3276278` in README, PROGRESS and docs/playable-slice-plan.md. No code, no CI, no game bytes.
+
+</details>
+
+#### Closes
+
+- [` `] [#210](https://github.com/caos-obliquo/tboi-recomp/pull/210) feat(engine): compose floor and player art in the walk scene [#194] (merged)
+
+#### Commits
+
+- `425d0021` docs(progress): phase A of #194 merged on main 3276278 [#194](https:/…
+  …/github.com/caos-obliquo/tboi-recomp/issues/194)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `PROGRESS.md` | 4 | 5 |
+| `README.md` | 1 | 1 |
+| `docs/playable-slice-plan.md` | 1 | 1 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#212](https://github.com/caos-obliquo/tboi-recomp/pull/212) — feat(engine): tears, enemy, pickup, health and restart in the walk scene [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194)
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-16  **Files:** 10 changed, +1343/-77.
+
+<details>
+<summary>Pull request body</summary>
+
+## Summary
+Phase B of #194: a deterministic, SDL-free `engine::RoomGame` layer on top of the phase-A real room composition, plus the walk-scene runner drawing and audio integration.
+
+- `include/isaec/engine/room_game.hpp`, `src/engine/room_game.cpp` added to `isaec_core`: integer 1/60 s ticks, no clock, sleep, or RNG. Player 32 px at 240 px/s, 6 half-hearts, 30-tick invulnerability; tears 15-tick cooldown at 300 px/s, radius 6, 90-tick life; one 32 px enemy at 3 HP chasing at 120 px/s; one pickup within 20 px; `GamePhase{playing,dead}` and in-process `reset()`.
+- D6 placement is engine-chosen: player at the interior centre derived from parsed dimensions, enemy 2 cells right, pickup 2 cells below.
+- `isaec_window walk` draws the game state as documented white-box quads and plays the parsed `tear block.wav` at its own 44100 Hz on enemy hit and pickup; audio init failure is a logged silent no-op.
+- `tests/test_room_game.cpp`: 14 cases covering spawn, constants, chase, cooldown, tear wall removal, hit damage, enemy death, contact invulnerability, pickup, death/restart, deterministic replay, and 120 ticks == two 60-tick runs.
+- Docs updated in the same commit: README Progress, PROGRESS, HANDOFF §59, playable-slice plan.
+
+## Verification
+- RelWithDebInfo: `ctest` passed, **303 cases, 0 failed**.
+- `ISAEC_WITH_AUDIO=OFF`: `ctest` passed, **295 cases, 0 failed**.
+- ASan+UBSan Debug: `ctest` passed, **303 cases, 0 failed**, no sanitizer report.
+- Real install (`ISAEC_TBOI_INSTALL`): all assertions passed; room 0 15x9/4 doors, backdrop 468x468, player 39 animations, WAV 44100 Hz mono 7196 frames.
+- `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build-rel/isaec_window walk "$INST" 0 300 1280 720`: exit 0, 25200 draws, `textures 3 live`, peak RSS 661,844 KB < 700,000 KB; result `ticks 300 phase dead health 0/6`.
+- Dedicated Xvfb + XTest run exercised WalkRight/Left/Up/Down through the real input path (input evidence only, not RSS).
+
+## Acceptance mapping
+1. M1 command runs a real room, keyboard and pad: `walk` reads arrows/WASD, Space/Z, R and pad buttons through the existing SDL input path.
+2. Enemy killable, pickup collected, contact damages, death restarts: covered by the 14 unit cases and the runner loop.
+3. Unit tests cover tear spawn/removal/damage/pickup/death/restart/fixed step: `tests/test_room_game.cpp`.
+4. README/HANDOFF state exact drawn vs white box: README Room gameplay and Playable slice rows; HANDOFF §59.
+5. No game bytes committed: only source, tests, and docs in this PR.
+
+Closes #194.
+
+</details>
+
+#### Closes
+
+- [`x`] [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) M1: compose the first playable room (player, tears, enemy, pickup, health) (closed)
+
+#### Commits
+
+- `e24379db` feat(engine): tears, enemy, pickup, health and restart in the walk sc…
+  …ene [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `PROGRESS.md` | 25 | 14 |
+| `README.md` | 36 | 19 |
+| `docs/HANDOFF.md` | 161 | 21 |
+| `docs/playable-slice-plan.md` | 24 | 5 |
+| `include/isaec/engine/room_game.hpp` | 178 | 0 |
+| `src/engine/room_game.cpp` | 215 | 0 |
+| `src/platform/sdl_main.cpp` | 161 | 18 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_room_game.cpp` | 541 | 0 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#213](https://github.com/caos-obliquo/tboi-recomp/pull/213) — docs(handoff): record the #194 phase B merge on main
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-16  **Files:** 3 changed, +5/-5.
+
+<details>
+<summary>Pull request body</summary>
+
+Docs-only follow-up to #212: records `1234909` as the phase-B merge and removes the in-flight wording from README, PROGRESS and docs/playable-slice-plan.md. No code or behavior change.
+
+</details>
+
+#### Closes
+
+- [` `] [#212](https://github.com/caos-obliquo/tboi-recomp/pull/212) feat(engine): tears, enemy, pickup, health and restart in the walk scene [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194) (merged)
+
+#### Commits
+
+- `eee5ec1a` docs(handoff): record the #194 phase B merge on main
+  Phase B merged as 1234909; README, PROGRESS and the playable-slice plan no longer describe it as an in-flight change. [#194](https://github.com/caos-obliquo/tboi-recomp/issues/194)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `PROGRESS.md` | 2 | 2 |
+| `README.md` | 1 | 1 |
+| `docs/playable-slice-plan.md` | 2 | 2 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#215](https://github.com/caos-obliquo/tboi-recomp/pull/215) — feat(smoke): deterministic M1 smoke harness [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195)
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-17  **Files:** 10 changed, +1534/-196.
+
+<details>
+<summary>Pull request body</summary>
+
+Closes #195. Adds the deterministic 60 Hz scripted smoke run for the M1 room: seven named checks, smoke.jsonl + smoke.bmp evidence, nonzero exit naming the failed check on injected failure, plus docs corrections. Verified with 10 install-free smoke_run tests (normal + ASan/UBSan, 100% SmokeRun API coverage), 313/305 suite cases, and smoke route normal/inject exit 0/1. Progress reply to epic #192 after merge.
+
+</details>
+
+#### Closes
+
+- [` `] [#192](https://github.com/caos-obliquo/tboi-recomp/issues/192) Epic: first playable slice - one real room on Linux, then Android parity (open)
+- [`x`] [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) M1: deterministic smoke harness and evidence capture (closed)
+
+#### Commits
+
+- `3335ae5e` feat(engine): add a deterministic smoke script over the room state ma…
+  …chine [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195)
+  The script lives in the SDL-free core, next to the rules it checks, so the
+  #195 acceptance facts are checkable with no window, no sound card, no install
+  and no game bytes. `isaec_window smoke` will draw what it reports and write the
+  evidence; the unit tests drive it directly.
+  It has no clock and no RNG. A phase ends on the tick whose observed state
+  satisfies it and the input for a phase is scripted, so replaying the script
+  from `RoomGame::reset()` produces the same check names, the same detail strings
+  and the same tick count every time. `kSmokeSeed` is fixed by construction at 0
+  and unused because there is nothing to seed; `kSmokeTickCap` (1200) turns "a
+  rule never fired" into a named failure instead of a loop that never ends.
+  Phases and the check each one emits, in order: move -> player_moved, damage ->
+  player_damaged, kill_enemy -> enemy_died, wall_tear -> tear_fired_and_removed,
+  pickup -> pickup_collected, die -> player_died, restart -> restart_clean. The
+  tear phase holds the trigger until a tear actually leaves, because kill_enemy
+  ends with a fire cooldown pending and a single fire tick would be a no-op
+  (measured: the first version fired nothing and the check failed).
+- `6ef9b937` fix(engine): refuse a smoke run over a warmed game [#195](https://git…
+  …hub.com/caos-obliquo/tboi-recomp/issues/195)
+  The script assumed it owned the whole attempt but never checked it. The
+  wave-1 verifier measured the consequence: advancing a fresh RoomGame 50 idle
+  ticks before constructing SmokeRun leaves one contact of damage behind, so the
+  `damage` phase was satisfied by damage the script never caused, no phase had to
+  wait for the enemy, and `ok == true` came back in 320 ticks on a slice the run
+  had not driven from the start. A shorter warmup went further and returned a
+  passing `player_damaged` derived entirely from inherited state.
+  The script now enforces its precondition instead of documenting it. The
+  mechanism chosen is refusal: a constructor over a game whose `ticks != 0`
+  records one failed check named `game_is_fresh`, finishes before the first tick,
+  and leaves `result().failed` naming the precondition rather than blaming a phase
+  that never ran. "The first phase check fails" was rejected because it would add
+  an eighth check to the fast path and because a phase-shaped failure would still
+  let a warm run report `player_damaged`.
+  The fast path is unchanged: 7/7 in 365 ticks, and the seven detail strings are
+  byte-identical to the pre-fix run.
+  Two assertions in `tear_fired_and_removed` now match the detail text they print.
+  The detail said `want +1` while the code asserted `> before`; it now requires
+  exactly `before + 1`, which the 15-tick cooldown makes safe. `tears_before_fire_`
+  was written and only printed; it is now asserted to be 0, so the `(want 0)` in
+  the detail is true of both ends of the arrow instead of one.
+- `0f770ef2` test(engine): cover the deterministic smoke script and its failure pa…
+  …th [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195)
+  The smoke script is the control that says the playable slice works, and it had
+  no test of its own. This adds five install-free cases in a new
+  `tests/test_smoke_run.cpp`, registered unconditionally next to
+  `test_room_game.cpp`: no SDL, no sound card, no file I/O, no game bytes.
+  - `smoke_run_passes_every_rule`: the full pass, seven checks in phase order,
+    every one passed, and the final RoomGame asserted to be the clean restart
+    state (playing, full health, live enemy, untaken pickup, no tears, ticks 0,
+    all four counters 0).
+  - `smoke_run_is_replay_deterministic`: two runs from two fresh rooms agree on
+    tick count, check names, pass flags, detail strings and every state field,
+    floats compared with `==` exactly as `test_room_game.cpp` does.
+  - `smoke_run_names_player_moved_for_a_pre_broken_slice`: the deliberately
+    broken slice names `player_moved` and stops on the first phase.
+  - `smoke_run_terminates_on_a_degenerate_room`: a zero-cell room cannot move the
+    player, and the run still ends within `kSmokeTickCap` -- the no-infinite-loop
+    proof.
+  - `smoke_run_refuses_a_warmed_game`: fifty idle ticks (positive control: the
+    warmup inherited damage) and the run reports `game_is_fresh`, with no passing
+    `player_damaged` anywhere in the result. This is the regression the commit
+    before this one exists to prevent.
+  The cases assert observable state and check behaviour, never the script's
+  internal constants, except the published `kSmokeSeed == 0` and
+  `kSmokeTickCap == 1200`, which are `static_assert`s.
+  Measured: 308 cases audio-on (303 + 5), 300 audio-off (295 + 5), 308 under
+  ASan+UBSan, 0 failed in all three; no sanitizer report. Function-level control:
+  making the `move` phase accept any position fails the pre-broken and degenerate
+  cases, and removing the fresh-game refusal fails the warm-game case.
+- `1c21e54b` feat(platform): add the headless smoke route and evidence capture [#1…
+  …95](https://github.com/caos-obliquo/tboi-recomp/issues/195)
+  `isaec_window smoke <install-root> <evidence-dir> [width] [height]
+  [inject-failure]` runs the existing walk scene under the deterministic
+  script from engine/smoke_run.hpp and leaves a machine-readable record.
+  Video driver is forced to `dummy` with SDL_setenv before SdlRenderer is
+  constructed. SDL reads the driver at video init, so a default would only
+  help a caller who already remembered the variable, and the run has to
+  behave identically on a headless CI box and on a desktop with a display.
+  `walk` keeps whatever driver the caller chose.
+  The smoke loop has no clock at all: no steady_clock, no sleep_for, no
+  kFrameTime, no frame budget. It advances one scripted tick, draws it and
+  repeats until the script finishes or its own kSmokeTickCap stops it, so
+  wall-clock and GPU speed change how long the run takes and never what it
+  decides. The interactive loop keeps its pacing unchanged; only the input
+  source, the pacing and the summary differ between the two routes. The
+  per-frame draw and the facing/animation step are now one lambda each used
+  by both, so the draw order and constants cannot drift apart.
+  One JSONL line per event: a header naming seed 0 (unused, the state
+  machine has no RNG), 60 Hz and the parsed room dimensions; one line per
+  check in phase order; one result line with the first failed name and the
+  script's tick count. Detail strings are escaped by a local json_escape so
+  `->`, parentheses and digits stay valid JSON without a JSON library. The
+  screenshot is the frame after the final tick, read back with
+  SdlRenderer::read_pixels between the last draw and present() and written
+  by SDL_CreateRGBSurfaceFrom + SDL_SaveBMP as a BMP (no image library).
+  What the evidence proves: the scripted rules held in one run of this
+  build, the scene still draws, and the log parses. What it does not prove:
+  pixel or behavioural parity with the shipping game, that a person can
+  play it, or that gamepad hardware was exercised. The smoke route opens no
+  audio device and prints none of the interactive report, so nothing in its
+  output claims audio either; the tear clip is still read so a missing
+  sfx.a fails the smoke run the way it fails `walk`.
+  Exit code 0 only when every check passed AND both evidence files were
+  written; any failure of the script, the pixel readback or either write is
+  1, with `smoke: FAIL <name>` on stderr for an injected one. The optional
+  sixth argument forces a named check to fail so the non-zero path is
+  provable on demand rather than asserted.
+  Measured on the reference install: 7/7 PASS, 410 ticks, exit 0,
+  smoke.jsonl 1172 bytes (9 lines parsed), smoke.bmp 3686538 bytes
+  (1280x720, `file`: PC bitmap ... 32 bpp); with `enemy_died` injected,
+  exit 1 and a JSONL result line `"passed":false,"failed":"enemy_died"`.
+- `67fb0645` Merge branch 'wip/195-w2' into feature/195-deterministic-smoke
+- `2fc3071a` docs(progress): record deterministic smoke harness [#195]
+- `0648aeec` docs(progress): mark deterministic smoke harness landed [#195](https:…
+  …//github.com/caos-obliquo/tboi-recomp/issues/195)
+- `53a55cd2` test(engine): add smoke_run adversarial tests and correct #195 status…
+  … docs [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195)
+- `c93b7dcc` docs(progress): correct test counts for the #195 smoke tests [#195](h…
+  …ttps://github.com/caos-obliquo/tboi-recomp/issues/195)
+- `81262829` docs(handoff): correct stale #193-era case counts to 313/305 [#195](h…
+  …ttps://github.com/caos-obliquo/tboi-recomp/issues/195)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `CMakeLists.txt` | 1 | 0 |
+| `PROGRESS.md` | 6 | 5 |
+| `README.md` | 34 | 10 |
+| `docs/HANDOFF.md` | 23 | 9 |
+| `docs/playable-slice-plan.md` | 8 | 6 |
+| `include/isaec/engine/smoke_run.hpp` | 169 | 0 |
+| `src/engine/smoke_run.cpp` | 308 | 0 |
+| `src/platform/sdl_main.cpp` | 492 | 166 |
+| `tests/CMakeLists.txt` | 1 | 0 |
+| `tests/test_smoke_run.cpp` | 492 | 0 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#216](https://github.com/caos-obliquo/tboi-recomp/pull/216) — docs(status): mark #195 smoke harness merged [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195)
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-17  **Files:** 4 changed, +14/-17.
+
+<details>
+<summary>Pull request body</summary>
+
+Follow-up to PR #215. Updates README, PROGRESS, docs/HANDOFF and docs/playable-slice-plan from 'PR pending' to merged on main a087d43. Closes no issue (already closed by #215). Refs #195.
+
+</details>
+
+#### Closes
+
+- [`x`] [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) M1: deterministic smoke harness and evidence capture (closed)
+- [` `] [#215](https://github.com/caos-obliquo/tboi-recomp/pull/215) feat(smoke): deterministic M1 smoke harness [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195) (merged)
+
+#### Commits
+
+- `ec184576` docs(status): mark #195 smoke harness merged on main a087d43
+  PR #215 squash-merged to main as a087d43. Updates README, PROGRESS, HANDOFF and playable-slice plan from PR-pending wording to merged status. [#195](https://github.com/caos-obliquo/tboi-recomp/issues/195)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `PROGRESS.md` | 3 | 4 |
+| `README.md` | 3 | 3 |
+| `docs/HANDOFF.md` | 4 | 6 |
+| `docs/playable-slice-plan.md` | 4 | 4 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#218](https://github.com/caos-obliquo/tboi-recomp/pull/218) — feat(android): run M1 walk room from user-supplied install root [#217](https://github.com/caos-obliquo/tboi-recomp/issues/217)
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-17  **Files:** 5 changed, +223/-26.
+
+<details>
+<summary>Pull request body</summary>
+
+Advances #217 (kept open until owner device evidence). Replaces the hardcoded Android slice dispatch with install-root resolution: checks SDL_AndroidGetExternalStoragePath()/isaec-install then SDL_AndroidGetInternalStoragePath()/isaec-install, requires resources/packed to be a directory, dispatches smoke when <root>/SMOKE exists, otherwise walk <root> 0 0 1280 720, and falls back to slice 1280 720 only when no install is present. Present-but-invalid installs dispatch walk so run_walk exits 1 with the typed asset error instead of silently falling back. Logs exact SDL_Log route strings. No game bytes are embedded in the APK. Docs updated in README/HANDOFF/playable-slice-plan/PROGRESS with adb push/run-as steps and owner device-evidence instructions. Verified: g++/clang++ syntax checks, pre_check_batch pass, independent reviewer APPROVED + test_engineer PASS on the routing logic. Follow-up: first on-device adb logcat + screenshot remains the owner step (#217/#66).
+
+</details>
+
+#### Closes
+
+- [` `] [#66](https://github.com/caos-obliquo/tboi-recomp/issues/66) Epic: Linux x86_64 and Android arm64 as first-class targets (packaging, on-device verification, frame pacing, docs) (open)
+- [`x`] [#217](https://github.com/caos-obliquo/tboi-recomp/issues/217) M3 Android: run the M1 walk room on device from a user-supplied install root (closed)
+
+#### Commits
+
+- `5eae55d9` wip(android): resolve install root in Android entry [#217](https://gi…
+  …thub.com/caos-obliquo/tboi-recomp/issues/217)
+- `389be6dd` fix(android): compile-clean walk argv and document install roots [#21…
+  …7](https://github.com/caos-obliquo/tboi-recomp/issues/217)
+  Make Android route argv strings mutable for SDL/exec boundaries, and document #217 install-root resolution (external then internal isaec-install), SMOKE-first routing, walk dispatch, absent-only slice fallback, corrupt-present behavior, adb push/run-as steps, and pending owner device evidence.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `PROGRESS.md` | 1 | 1 |
+| `README.md` | 31 | 7 |
+| `docs/HANDOFF.md` | 40 | 8 |
+| `docs/playable-slice-plan.md` | 10 | 3 |
+| `src/platform/android_main.cpp` | 141 | 7 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#220](https://github.com/caos-obliquo/tboi-recomp/pull/220) — docs(android): correct install-root routing docs [#217]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-18  **Files:** 3 changed, +16/-12.
+
+<details>
+<summary>Pull request body</summary>
+
+Follow-up docs accuracy fixes for #217 (review findings on the merged PR #218 docs).
+
+- `docs/HANDOFF.md`: selection takes the first **non-absent** candidate (external then internal), so a corrupt-present external install root shadows a valid internal one and dispatches `walk`. Matches `select_install()` in `src/platform/android_main.cpp`.
+- `docs/HANDOFF.md`: smoke evidence dir is `<storage_base>/isaec-evidence` paired with whichever candidate base was selected, including `<internal-files>/isaec-evidence` for an internal install root.
+- `PROGRESS.md`, `docs/playable-slice-plan.md`: stale "PR pending" replaced with merged on `main` 7e702e0 via PR #218.
+
+Refs #217. Device run evidence for #217 remains pending (issue stays open).
+
+</details>
+
+#### Closes
+
+- [`x`] [#217](https://github.com/caos-obliquo/tboi-recomp/issues/217) M3 Android: run the M1 walk room on device from a user-supplied install root (closed)
+- [` `] [#218](https://github.com/caos-obliquo/tboi-recomp/pull/218) feat(android): run M1 walk room from user-supplied install root [#217](https://github.com/caos-obliquo/tboi-recomp/issues/217) (merged)
+
+#### Commits
+
+- `cc167527` docs(android): correct install-root routing docs [#217](https://githu…
+  …b.com/caos-obliquo/tboi-recomp/issues/217)
+  - HANDOFF: selection takes the first non-absent candidate (external then
+    internal), so a corrupt-present external root shadows a valid internal one
+    and dispatches walk (matches select_install() in android_main.cpp).
+  - HANDOFF: smoke evidence dir is <storage_base>/isaec-evidence paired with
+    the selected candidate base, including the internal files dir.
+  - PROGRESS/playable-slice-plan: replace stale 'PR pending' with merged on
+    main 7e702e0 via PR #218.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `PROGRESS.md` | 1 | 1 |
+| `docs/HANDOFF.md` | 13 | 9 |
+| `docs/playable-slice-plan.md` | 2 | 2 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#221](https://github.com/caos-obliquo/tboi-recomp/pull/221) — fix(android): 16 KB page alignment for libmain/libSDL2 [#219]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-19  **Files:** 6 changed, +154/-14.
+
+<details>
+<summary>Pull request body</summary>
+
+Refs #219 (keep open until owner device retest).
+
+## Changes
+- .github/workflows/ci.yml: mandatory readelf LOAD Align >= 0x4000 checks for libmain.so and libSDL2.so in both android-arm64 and android-apk jobs.
+- CMakeLists.txt: add -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 under if(ANDROID) before FetchContent_MakeAvailable(SDL2), so fetched SDL2 and later main targets inherit 16 KB alignment.
+
+## Evidence
+- Pre-fix APK measurement on #219: all LOAD segments of lib/arm64-v8a/libmain.so and libSDL2.so show Align 0x1000 (negative control; Motorola Android 17 PageSizeMismatchDialog).
+- CI on this PR must turn android-arm64 and android-apk green, with readelf reporting LOAD Align 0x4000 for both libs.
+- AGP stays 8.5.2.
+
+## Not done here
+- Owner device retest (task 3.4) and docs update (task 3.3) follow.
+
+</details>
+
+#### Closes
+
+- [`x`] [#219](https://github.com/caos-obliquo/tboi-recomp/issues/219) Android 17: 16 KB page alignment for libmain.so and libSDL2.so (closed)
+
+#### Commits
+
+- `99d8adde` fix(ci): assert 16 KB ELF LOAD alignment for android libs [#219](http…
+  …s://github.com/caos-obliquo/tboi-recomp/issues/219)
+  Add mandatory readelf LOAD-segment alignment check (>= 0x4000) for
+  libmain.so and libSDL2.so in both android-arm64 (after Build) and
+  android-apk (extracted from APK) CI jobs, preserving the existing APK
+  presence checks. Pre-fix artifacts show LOAD Align 0x1000 on Motorola
+  Android 17 (16 KB pages), matching the PageSizeMismatchDialog reported
+  in #219.
+  Owner-applied change: coder agents are hard-blocked from writing under
+  the central protected prefix .github/workflows; committed with explicit
+  user authorization outside the coder-settlement gate.
+- `96d2cbe8` fix(android): align 16 KB ELF pages for libSDL2/libmain [#219](https:…
+  …//github.com/caos-obliquo/tboi-recomp/issues/219)
+  Set -Wl,-z,max-page-size=16384 and -Wl,-z,common-page-size=16384 under if(ANDROID) before FetchContent_MakeAvailable(SDL2) so fetched SDL2 and later main targets inherit 0x4000 LOAD alignment. Pairs with the mandatory CI readelf assertion added in 99d8add.
+- `b1dff9f4` docs(android): record 16 KB page alignment requirement and CI check […
+  …#219](https://github.com/caos-obliquo/tboi-recomp/issues/219)
+  Documents the Android 15+/17 16 KB page-size requirement for libSDL2.so/libmain.so: Mandatory CI readelf LOAD Align >= 0x4000 check in android-arm64 and android-apk, CMake linker flags (-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384) under if(ANDROID) before SDL2 FetchContent, AGP 8.5.2 retained, and the observed pre-fix PageSizeMismatchDialog / Align 0x1000 device evidence. Post-fix device retest remains pending (#219/#217 open).
+- `2e03797d` merge: reconcile origin/main routing docs with 16 KB alignment docs […
+  …#219](https://github.com/caos-obliquo/tboi-recomp/issues/219)
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/workflows/ci.yml` | 59 | 0 |
+| `CMakeLists.txt` | 4 | 0 |
+| `PROGRESS.md` | 1 | 1 |
+| `README.md` | 31 | 3 |
+| `docs/HANDOFF.md` | 38 | 8 |
+| `docs/playable-slice-plan.md` | 21 | 2 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#222](https://github.com/caos-obliquo/tboi-recomp/pull/222) — docs(android): record Motorola Android 17 device retest evidence [#219]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-19  **Files:** 4 changed, +63/-33.
+
+<details>
+<summary>Pull request body</summary>
+
+Records the observed on-device result for #219/#217 on Motorola Signature, Android 17 (SDK 37, arm64-v8a, serial 0091035729):
+
+- Installed green main APK from run 50452349069 (main 6bf9f79, 4,368,475 bytes, sha256 91d42eaf...0604).
+- Launch logcat: `isaec: install root /data/data/org.caos.isaec/files/isaec-install found; running walk`
+- No PageSizeMismatchDialog / 16 KB alignment error in logcat or window state; screenshot shows M1 room rendered.
+- CI readelf proof on PR head: both build/android libs and APK-extracted libs report LOAD segments aligned >= 0x4000.
+- Keeps remaining gaps factual: touch controls (#65) absent, GameSir X5 Lite untested, rotation unverified, M2 shell future.
+
+Refs #219, #217. Docs-only change.
+
+</details>
+
+#### Closes
+
+- [` `] [#65](https://github.com/caos-obliquo/tboi-recomp/issues/65) Input: XInput-shaped controller state (adapt The Browsing of Isaac's gamepad/shims, with attribution) + Android touch later (open)
+- [`x`] [#217](https://github.com/caos-obliquo/tboi-recomp/issues/217) M3 Android: run the M1 walk room on device from a user-supplied install root (closed)
+- [`x`] [#219](https://github.com/caos-obliquo/tboi-recomp/issues/219) Android 17: 16 KB page alignment for libmain.so and libSDL2.so (closed)
+
+#### Commits
+
+- `4ce1945b` docs(android): record Motorola Android 17 device retest evidence [#21…
+  …9](https://github.com/caos-obliquo/tboi-recomp/issues/219)
+  Records observed on-device result on Motorola Signature Android 17 (SDK 37, arm64-v8a): green main APK from run 50452349069 launches M1 walk room from internal install root with no PageSizeMismatchDialog; keeps touch/GameSir/rotation/M2 gaps factual. Refs [#219] and [#217].
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `PROGRESS.md` | 1 | 1 |
+| `README.md` | 17 | 9 |
+| `docs/HANDOFF.md` | 32 | 17 |
+| `docs/playable-slice-plan.md` | 13 | 6 |
+
+#### Documentation
+
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+
+
+### Merged: [#224](https://github.com/caos-obliquo/tboi-recomp/pull/224) — docs: park clean-room slice and document static-recompilation pivot plan [#223]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-19  **Files:** 12 changed, +567/-231.
+
+<details>
+<summary>Pull request body</summary>
+
+Refs #223
+
+Pivots public docs to match the owner's decision: the clean-room playable-slice engine is parked as fallback/reference, and the active private/local direction is BO2-mac-style static recompilation of the owner's owned game binary to native Android arm64.
+
+Changes:
+- adds public-safe docs/static-recomp-plan.md (boundary, owned-binary facts, architecture, Phase 0–3, /usr/bin/zsh kill gate, fresh-chat kickoff)
+- banners README.md, AGENTS.md, CONTRIBUTING.md, MAP.md, PROGRESS.md, HANDOFF.md, docs/HANDOFF.md, docs/roadmap.md, docs/playable-slice-plan.md, docs/reimplementation-references.md, and .github/PULL_REQUEST_TEMPLATE.md
+- preserves existing technical findings and the public clean-room GPL-3.0-only boundary; no Nicalis-derived code/assets/data are added
+
+No static-recompiler output or generated binaries are included; that work remains private/local and gitignored.
+
+</details>
+
+#### Closes
+
+- [`x`] [#223](https://github.com/caos-obliquo/tboi-recomp/issues/223) docs: park clean-room slice and document private static-recompilation pivot plan (closed)
+
+#### Commits
+
+- `a0c95833` docs: park clean-room slice and document static-recompilation pivot p…
+  …lan [#223](https://github.com/caos-obliquo/tboi-recomp/issues/223)
+  Mark the clean-room playable-slice roadmap as parked/reference and document the owner's private/local BO2-mac-style static-recompilation direction (owned isaac-ng.exe x86-32 -> Android arm64), with /usr/bin/zsh Phase 1 go/no-go gate and clean-room boundary.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `.github/PULL_REQUEST_TEMPLATE.md` | 6 | 0 |
+| `AGENTS.md` | 22 | 4 |
+| `CONTRIBUTING.md` | 18 | 7 |
+| `HANDOFF.md` | 36 | 77 |
+| `MAP.md` | 32 | 15 |
+| `PROGRESS.md` | 27 | 10 |
+| `README.md` | 97 | 49 |
+| `docs/HANDOFF.md` | 37 | 18 |
+| `docs/playable-slice-plan.md` | 38 | 27 |
+| `docs/reimplementation-references.md` | 18 | 5 |
+| `docs/roadmap.md` | 39 | 19 |
+| `docs/static-recomp-plan.md` | 197 | 0 |
+
+#### Documentation
+
+- `.github/PULL_REQUEST_TEMPLATE.md`
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `HANDOFF.md`
+- `MAP.md`
+- `PROGRESS.md`
+- `README.md`
+- `docs/HANDOFF.md`
+- `docs/playable-slice-plan.md`
+- `docs/reimplementation-references.md`
+- `docs/roadmap.md`
+- `docs/static-recomp-plan.md`
+
+
+### Merged: [#226](https://github.com/caos-obliquo/tboi-recomp/pull/226) — fix(tools): re-baseline PE probes against current isaac-ng build [#225]
+
+**Author:** @caos-obliquo  **Merged:** 2026-12-19  **Files:** 2 changed, +51/-25.
+
+<details>
+<summary>Pull request body</summary>
+
+Refs #225.
+
+Re-baseline the PE probe tools for the current owned isaac-ng.exe build (Phase 1 / F1.1 inventory tooling):
+
+- `tools/probe_iat.py`: the positive control was hardcoded to a lua_pushstring IAT slot (0xb18414) from an earlier build, so the script exited before printing its import census. It now derives the control from the parsed import table at runtime (prefers lua_pushcclosure in Lua5.3.3r.dll, else lowest-VA imported function with >=1 call site) and fails with a clear message if no import has a call site. Stale address comments removed.
+- `tools/pe_vaddr.py`: the docstring quoted the older overlapping .rdata/.data layout as current. It is reworded as an earlier-build measurement, while keeping the fail-closed ambiguous-VA rule and expression-only address arithmetic.
+
+Verified against the local owner install: `python3 tools/pe_vaddr.py --self-test <exe>` -> SELF_TEST PASSED (0 overlaps); `python3 tools/probe_iat.py <exe>` -> 653 imported functions from 28 DLLs, control OK: lua_pushcclosure slot=0x00b3b460 has 1064 call site(s).
+
+No game bytes, lifted code, or private artifacts are included.
+
+</details>
+
+#### Closes
+
+- [` `] [#225](https://github.com/caos-obliquo/tboi-recomp/issues/225) Epic: private static-recompilation pivot — Phase 1 feasibility gate (open)
+
+#### Commits
+
+- `2015c35b` fix(tools): re-baseline PE probes against current isaac-ng build [#225]
+  probe_iat's positive control was pinned to a hand-disassembled lua_pushstring slot (0xb18414) from an earlier build, so it exited before emitting its import census. Derive the control from the parsed import table at runtime: prefer lua_pushcclosure in Lua5.3.3r.dll, fall back to the lowest-VA imported function that actually has call sites, and fail with a clear message if nothing has a site. pe_vaddr's docstring quoted the stale overlapping .rdata/.data layout as current; reword it as an earlier-build measurement while keeping the fail-closed ambiguous-VA rule.
+
+#### Files changed
+
+| file | + | - |
+|---|---:|---:|
+| `tools/pe_vaddr.py` | 8 | 9 |
+| `tools/probe_iat.py` | 43 | 16 |
+
+
 ## [Unreleased]
 
 ## [v0.1.3] - 2026-10-23
