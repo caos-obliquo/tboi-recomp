@@ -7,6 +7,59 @@ Private versioned mirror (git-excluded from public repo):
 (nested repo at `.swarm/recomp-work/.git`; push with
 `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main`).
 
+## UPDATE — F2 Remill spike (2026-12-19, session cut short by server restarts)
+
+- **Remill v6.0.1 BUILT AND WORKS** (Option A confirmed): pinned commit
+  `0e324aee8c67a63ec759ef379dcfafa0b3cb1448`. LLVM 22 from Arch archive
+  (`llvm22`, `llvm-libs22`, `clang22` 22.1.8) extracted under
+  `.swarm/recomp-work/remill-spike/` (`llvm22-root/usr`, `clang22-root/usr`);
+  deps superbuild `deps-build` + `remill-install`; main build `remill-build2`.
+  Binary: `remill-spike/remill-build2/bin/lift/remill-lift-22`; semantics
+  bitcode: `remill-build2/lib/Arch/X86/Runtime/x86.bc` (target name `x86`,
+  NOT `semantics`). Run needs
+  `LD_LIBRARY_PATH=<spike>/llvm22-root/usr/lib:<spike>/clang22-root/usr/lib`.
+- **Driver**: `python3 .swarm/recomp-work/remill_lift.py <out_dir> <va_hex:size> ...`
+  -> `<out_dir>/0x<va8>.ll/.bc/.log`. Uses public `tools/pe_vaddr.py`, which
+  expects an **RVA**, not a VA: call `pe.read_va(pe.va_to_rva(va), size)`.
+  BUG in public tool: `read_va`/`va_to_offset` silently accept an absolute VA
+  and read shifted garbage (no error). Fixed locally in `remill_lift.py`,
+  `dump_slice.py`, `select_f12.py`; re-ran `select_f12.py` ->
+  `f1.2-candidates.txt` updated (old -> `.old.txt`).
+- **10 selected functions lifted** to `.swarm/recomp-work/lifted/`; **9/10
+  compile for AArch64** (`clang --target=aarch64-linux-gnu -O2 -c`).
+  **0x0040a300 FAILS** AArch64 codegen: backend errors
+  `do not know how to soften fp_extend` / `unsupported library call operation`
+  from `x86_fp80` (x87) lowering on AArch64 (also clang 22 and -O0) —
+  x86-host-only until an f80/softfloat strategy exists.
+- **Slice-length rule**: decompile `size=` = SUM of body-range bytes; the
+  lifted slice must span `min_start .. max_end`, length = max_end - start + 1.
+  Corrected 0x0040c090 -> **157** bytes, 0x0040b890 -> **184** bytes (earlier
+  154/170 truncated instructions and caused spurious `__remill_error`). Other
+  8 slices verified exact. Always `check_boundaries.py` new funcs.
+- **Host harness** `.swarm/recomp-work/remill-harness/`: `harness_435350.c`,
+  `harness_40c090.c`, `harness_40b890.c` + remill runtime stubs
+  (State 3504 bytes, guest 32 MiB flat). Build host obj:
+  `clang --target=x86_64-linux-gnu -O1 -c lifted/0xXXXX.ll -o remill-harness/0xXXXX.host.o`.
+  **PASS**: 0x00435350 13/13, 0x0040c090 9/9, 0x0040b890 10/10 (Semantics:
+  copy/flag-bits; animation-name lookup w/ SSO+mask; animation lookup
+  param_2 -> sub_409ae0 else sub_409c40, not-found -> sub_a2ac20(1,...)).
+- **x86 semantics mapping**: `__remill_missing_block` = control flow leaves
+  the lifted byte slice (dynamic ret/continuation outside) — NOT an instruction
+  gap; `__remill_function_return` = `ret`. Direct calls become external
+  `sub_<addr>` declarations. Intrinsic stubs needed per function are listed in
+  harness files.
+- **Extension slice (interrupted)**: lifted/ now has **25 .ll** = 10 originals
+  + 15 new (0x00409190, 0x0040a0d0, 0x0040bfa0, 0x0040d010, 0x0040d1f0,
+  0x0040d2c0, 0x0040e1d0, 0x0041bc20, 0x0070a590, 0x007798e0, 0x0081b5e0,
+  0x00943210, 0x0096c4c0, 0x009d6060, 0x00a28eb0). **5 not lifted yet**
+  (server restarted 3×): 0x00748580:465, 0x00a84770:248, 0x00a3b180:534,
+  0x006dfcb0:714, 0x007d42c0:834 — lift ONE at a time next session (sizes
+  from candidates may be short for multi-range funcs; boundary-check).
+  **No AArch64 .o yet for the 15 new lifts** (only the 9 originals).
+- **NOT YET DONE** (session closed before): F1.2-LIFT.md and F1.1-INVENTORY.md
+  were NOT updated with the Remill spike results; private repo commit/push NOT
+  done for these files; public #225 comment not posted. Do those first.
+
 ## One-paragraph state (2026-12-19, end of Ghidra-heavy session)
 
 - Public repo untouched this session: 9 dirty docs files in working tree are
