@@ -121,6 +121,10 @@ if(ISAEC_WITH_WINDOW)
       GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
       GIT_TAG release-2.32.10
       GIT_SHALLOW TRUE)
+    # 16 KB page-size alignment for Android 15+ devices: libSDL2.so, libmain.so
+    # and isaec_window all need ELF LOAD segments aligned to 0x4000. Set before
+    # SDL2 is added so the fetched targets inherit the link options.
+    add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
     FetchContent_MakeAvailable(SDL2)
     set(ISAEC_SDL_FOUND ON)
     message(STATUS "isaec: SDL2 via FetchContent (Android shared)")
