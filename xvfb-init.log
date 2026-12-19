@@ -1,0 +1,1 @@
+_amdgpu_device_initialize: amdgpu_query_info(ACCEL_WORKING) failed (-13)

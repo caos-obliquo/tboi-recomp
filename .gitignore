@@ -1,0 +1,10 @@
+# Large local toolchains / runtimes — re-fetchable, not source of record
+tools/
+wineprefix/
+ghidra-proj/
+ghidra-proj.rep/
+
+# Owner-local game binaries/assets (never commit)
+*.exe
+*.dll
+*.iso

@@ -1,0 +1,10 @@
+wine: created the configuration directory '/home/caos/recomp-work/wineprefix'
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+XIO:  fatal IO error 2 (No such file or directory) on X server ":91"
+      after 237 requests (223 known processed) with 0 events remaining.
+X connection to :91 broken (explicit kill or server shutdown).
+XIO:  fatal IO error 2 (No such file or directory) on X server ":91"
+      after 114 requests (113 known processed) with 0 events remaining.
