@@ -12,3 +12,9 @@ ghidra-proj.rep/
 # Python cache
 __pycache__/
 *.pyc
+
+# Remill spike build tree (1.7G, rebuild via remill-build-recipe.md)
+remill-spike/
+
+# Superseded wrong-offset lift output
+lifted-wrongbytes/
