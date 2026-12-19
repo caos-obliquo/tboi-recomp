@@ -603,15 +603,23 @@ Also observed during the #217 device test: the install root was found at the
 internal path `/data/data/org.caos.isaec/files/isaec-install/resources/packed`
 (the external app-specific directory was not readable in that test).
 
-Post-fix verification is still pending the owner's device retest on
-[#219](https://github.com/caos-obliquo/tboi-recomp/issues/219): the expected
-result is a rebuilt APK with LOAD `Align 0x4000` for both libraries, no
-`PageSizeMismatchDialog`, and the M1 walk room rendering. No post-fix on-device
-result is claimed yet; #219 and #217 stay open until that evidence lands.
-No device is attached to the build host, so the install, logcat and screenshot
-are an owner step on
-[#217](https://github.com/caos-obliquo/tboi-recomp/issues/217)/[#66](https://github.com/caos-obliquo/tboi-recomp/issues/66).
-Touch controls (#65) and the M2 shell remain future work.
+Verified on device 2026-12-19 (Motorola Signature, Android 17 / SDK 37,
+arm64-v8a, serial 0091035729): the APK from green `main` CI run 50452349069
+(`main` `6bf9f79`, artifact `isaec-android-debug`, 4,368,475 bytes, sha256
+`91d42eaf4f2c9cb0ad27e861d6a2d3bffd57af959fc5f98caebfd59903900604`) was
+freshly installed after uninstalling the old differently-signed debug build (old
+internal install root backed up first and restored). With the install root at
+the internal path holding `afterbirthp.a`, `graphics.a`, `rooms.a`, `sfx.a`,
+launching `org.caos.isaec/.MainActivity` logged
+`12-19 04:10:30.377 23015 23078 I SDL/APP : isaec: install root /data/data/org.caos.isaec/files/isaec-install found; running walk`.
+No `PageSizeMismatchDialog` or 16 KB alignment error appeared: `dumpsys window`
+shows only the `MainActivity` app window focused, and logcat grep for
+`PageSizeMismatch|16 KB|16KB|not aligned|IsntCompatible` was empty. The
+screenshot `.swarm/device-backup/retest-219.png` (69,986 bytes) shows the M1
+room rendered (floor, walls/door openings, player, yellow pickup, health pips).
+Touch controls (#65) are still not implemented, the GameSir X5 Lite pad was not
+specifically tested, rotation is unverified, and the M2 shell remains future
+work.
 
 ```sh
 cmake -S . -B build-android \

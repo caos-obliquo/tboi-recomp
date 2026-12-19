@@ -152,7 +152,10 @@ M3 takes the M1/M2 slice to Android:
   the typed asset error (merged on `main` 7e702e0 via PR #218; observed during
   the #217 device test at internal
   `/data/data/org.caos.isaec/files/isaec-install/resources/packed`, external
-  app-specific dir not readable in that test; device run pending);
+  app-specific dir not readable in that test; verified on device 2026-12-19 on
+  a Motorola Signature, Android 17 / SDK 37, arm64-v8a, serial 0091035729:
+  logcat showed `isaec: install root /data/data/org.caos.isaec/files/isaec-install found; running walk`
+  and the screenshot shows the M1 room rendered — see HANDOFF §31);
 - Android 16 KB page compatibility (#219): Android 15+ 16 KB-page devices
   reject ELF libraries whose LOAD segments are not aligned to `0x4000`. On a
   Motorola Android 17 device (SDK 37, arm64-v8a, 16 KB pages) the pre-fix APK
@@ -164,14 +167,18 @@ M3 takes the M1/M2 slice to Android:
   before `FetchContent_MakeAvailable(SDL2)` so both libraries inherit 16 KB
   LOAD alignment, and CI makes `readelf -lW` LOAD `Align >= 0x4000` mandatory
   for both libs in `android-arm64` (after Build) and against the libraries
-  extracted from the built APK in `android-apk`; AGP stays 8.5.2. Post-fix
-  device retest is pending owner evidence (#219/#217): expected LOAD
-  `Align 0x4000` for both libs, dialog gone, M1 walk room rendering; no
-  post-fix result is claimed yet;
+  extracted from the built APK in `android-apk`; AGP stays 8.5.2. Verified on
+  device 2026-12-19 (#219/#217): the APK from green `main` CI run 50452349069
+  (4,368,475 bytes, sha256 `91d42eaf…0604`) installed fresh, no
+  `PageSizeMismatchDialog` or 16 KB error appeared (only `MainActivity`
+  focused; logcat grep for `PageSizeMismatch|16 KB|16KB|not aligned|IsntCompatible`
+  empty), and the screenshot shows the M1 room rendered — see HANDOFF §31;
 - touch controls and a pad path (#65);
 - APK/AAR packaging and CI artefact;
 - physical-device run from a user-supplied install root with `adb` log and
-  screenshot (owner step, #217/#66);
+  screenshot — **done on device 2026-12-19** for the M1 walk route (#217/#66),
+  see HANDOFF §31; rotation, pad hardware and frame pacing/heat are still
+  unverified;
 - frame pacing and heat measurements on the device;
 - M2 shell parity after the Linux M2 shell exists.
 
