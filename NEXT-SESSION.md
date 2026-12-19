@@ -2,8 +2,12 @@
 
 Read this file first. Do NOT re-read the whole plan docs unless a question is not
 answered here. Reference: `.swarm/recomp-work/F1.1-INVENTORY.md` (full state).
+Private versioned mirror (git-excluded from public repo):
+`https://github.com/caos-obliquo/tboi-recomp-private` main @ `ae0292c`
+(nested repo at `.swarm/recomp-work/.git`; push with
+`git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main`).
 
-## One-paragraph state (2026-12-19 night)
+## One-paragraph state (2026-12-19 night, end of session)
 
 - Public repo main = `3c24ed0` (PR #226 merged: tools/probe_iat.py +
   tools/pe_vaddr.py re-baselined for current exe). 9 dirty docs files in working
@@ -16,12 +20,26 @@ answered here. Reference: `.swarm/recomp-work/F1.1-INVENTORY.md` (full state).
 - Inventory CSV: `/home/caos/recomp-work/ghidra-functions.csv`
   (21,561 fns; 9,934 with callers; 33,104 indirect calls). Stats:
   `.swarm/recomp-work/inv_stats.py`.
-- OEP static candidate = `0xb10b27` (decoded .bind header; MSVC CRT entry).
-  NOT dynamically validated; `.text` runtime identity still open.
-- Public PR #226 merged; public-safe comment posted on issue #225.
-- Swarm bookkeeping: task 4.1 settlement wedged (CODER_DISPATCH_IN_PROGRESS).
-  Only owner can run `/swarm recover 4.1 --force` (or `/swarm reset-session`).
-  Task 4.1 work already landed via #226; do not block on it.
+- DONE this session: F1.2 candidates (40 rows, `f1.2-candidates.txt`), tiny
+  custom x86-32→LLVM IR lifter proof (`F1.2-LIFT.md`), private skeleton
+  (`skeleton/`, host harness passes 8/8; aarch64 object compiles), public-safe
+  #225 comment posted, private GitHub mirror pushed.
+- Wine dynamic OEP: EntryPoint break confirmed relocated entry stub; loader
+  0x925390 does XOR header decode + export walk; epilogue 0xd27a7c
+  (`mov eax,[ebp-0x380]; jmp 0xd27a7c`) NEVER reached under winedbg (cont hangs
+  => stall/anti-debug or huge loop). Static OEP candidate still `0xb10b27` RVA
+  `0x710b27`; runtime `.text` identity still unproven.
+- NEW: `.swarm/recomp-work/ghidra_scripts/AnalyzeLoader.java` written (decompiles
+  0xd25310, 0xd25390, 0xd27a7c, 0xb10b27; dumps blocks/listing regs + memory
+  blocks) — NOT YET RUN. That is first action next chat.
+- Swarm bookkeeping: owner ran `/swarm recover 4.1 --force` => settlement
+  recovered, but Stage A not marked passed (no green post-settlement pre-check);
+  review working tree and rerun Stage A pre_check_batch if needed. Old worktree
+  `.swarm-worktrees/ses_d729.../4.1` + lane branch still exist; do not delete
+  blindly.
+- Remaining open: (1) runtime `.text` identity vs disk, (2) production lifter
+  choice (Remill build vs Ghidra P-code→LLVM vs extend tiny_lifter),
+  (3) Phase 1 gate, (4) F1.2 actual selection/decompilation work.
 
 ## Exact commands (copy-paste, no rediscovery)
 
@@ -41,20 +59,44 @@ cd /home/caos/recomp-work && JAVA_HOME=/home/caos/src/isaac-engine/.swarm/recomp
 - Tools verify: `python3 tools/pe_vaddr.py --self-test <exe>`;
   `python3 tools/probe_iat.py <exe>`.
 
-## Ordered TODO for next session (do in this order, stop when budget/tokens low)
+## Ordered TODO — NEXT CHAT: Ghidra-heavy plan (do in this order)
 
-1. Wine/OEP dynamic check: run exe enough to confirm entry path / read OEP;
-   or reason from static trace; record result in F1.1-INVENTORY.md. (small)
-2. Pick 20-50 F1.2 candidate functions from ghidra-functions.csv (prefer
-   medium size, high caller count, no indirect-jump tables). Write list to
-   `.swarm/recomp-work/f1.2-candidates.txt`.
-3. Lifter proof: check Remill availability (not installed; budget $0 -> free
-   OSS build or small hand/custom lifter for chosen trivial fns). Compile a
-   test function's LLVM IR to aarch64 with `clang --target=aarch64-linux-gnu -c`.
-   Record results in `.swarm/recomp-work/F1.2-LIFT.md`.
-4. Skeleton: `.swarm/recomp-work/skeleton/` (private) — guest memory array +
-   tiny harness calling one compiled function. Keep public repo untouched.
-5. Update F1.1-INVENTORY.md + one public-safe #225 comment at end of session.
+1. RUN AnalyzeLoader (first action, zero guessing):
+   ```
+   cd /home/caos/recomp-work && GHIDRA_ANALYSIS_OUT=/home/caos/src/isaac-engine/.swarm/recomp-work/ghidra-loader-report.txt \
+     JAVA_HOME=/home/caos/src/isaac-engine/.swarm/recomp-work/tools/jdk/jdk-25.0.5.1+2 \
+     /home/caos/src/isaac-engine/.swarm/recomp-work/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
+     /home/caos/recomp-work ghidra-proj -process isaac-ng.exe -noanalysis \
+     -scriptPath /home/caos/src/isaac-engine/.swarm/recomp-work/ghidra_scripts -postScript AnalyzeLoader.java
+   ```
+   Expected output: `ghidra-loader-report.txt` with memory blocks, listing 0xd25310..0xd27c00,
+   decompiled loader 0xd25390/0xd27a7c, entry stub, OEP 0xb10b27. If script compile fails,
+   check `ghidra-dump.log`/stdout for Java errors and fix AnalyzeLoader.java. Commit report +
+   script to private repo.
+2. From the REAL decompilation, resolve why winedbg stalls in 0x925390:
+   - identify which API calls / loops run before epilogue 0xd272ff (`mov eax,[ebp-0x380]`);
+   - if stall is anti-debug, bypass or test under plain wine (no debugger): e.g. run EXE with
+     a tiny Wine DLL/preload that dumps memory at OEP, or use winedbg only until entry then
+     inspect; do NOT use absolute 0xb10b27 (ASLR).
+   - confirm computed OEP equals runtime base+0x710b27 from real decompiled logic.
+3. Runtime `.text` identity check: dump runtime bytes at base+0x401000 (say 256 B..4 KiB)
+   under Wine (via a script/DLL or wine memory dump) and compare to on-disk file bytes at
+   RVA 0x1000. Record exact match/mismatch in F1.1-INVENTORY.md. Update the public #225
+   comment if a solid result lands.
+4. Production lifter decision (based on #2/#3 evidence):
+   - Option A: build Remill (free OSS; heavy C++/LLVM build, long) — only if budget/time OK.
+   - Option B: Ghidra P-code → LLVM IR pipeline (use Ghidra decompiler output; existing
+     Ghidra already installed; custom script emits LLVM IR).
+   - Option C: extend `tiny_lifter.py` subset lifter (works for tiny fns; too narrow for
+     21k functions).
+   Write decision + rationale in F1.2-LIFT.md; commit to private repo.
+5. F1.2 selection/decompilation: from `f1.2-candidates.txt` (40 rows) run Ghidra decompile
+   (script like AnalyzeLoader targeting candidate list) into private notes; pick initial
+   5-10 real functions and document call graph / why liftable.
+6. Only after #1-#5: decide Phase 1 gate / next public-safe step; NEVER put Nicalis-derived
+   bytes/IR/decompiled bodies in public repo. Keep 9 dirty docs untouched.
+7. If swarm bookkeeping is touched: Stage A pre_check_batch for task 4.1 still needs green
+   proof; old worktree/branch left in place until owner directs cleanup.
 
 ## Hard rules (unchanged)
 
