@@ -1140,11 +1140,13 @@ reading. The stored-block XOR condition in the native wrapper has not been
 identified in the data, so production does not XOR anything and no claim in
 the docs depends on the PRNG.
 
-## 31. Android packaging: an arm64 debug APK exists, on-device run does not
+## 31. Android packaging: an arm64 debug APK runs the M1 walk room on device
 
 State as of 2026-11-19; install-root routing added 2026-12-17 for #217;
-16 KB page alignment recorded 2026-12-19 for #219. This section records what
-is actually built, because "Android works" is still false.
+16 KB page alignment recorded 2026-12-19 for #219; post-fix device retest
+observed 2026-12-19. This section records what is actually built and was
+observed on device; touch controls, pad hardware and the M2 shell are still
+absent.
 
 **What exists.** `android/` is a minimal Gradle project (AGP 8.5.2, Gradle 8.7,
 compileSdk/targetSdk 34, minSdk 24, `abiFilters arm64-v8a`). Its only activity
@@ -1208,11 +1210,25 @@ and `libmain.so`, and the owner's `readelf` on #219 measured LOAD segment
 
 During the #217 device test the install root resolved at the internal path
 `/data/data/org.caos.isaec/files/isaec-install/resources/packed`; the external
-app-specific directory was not readable in that test. **Post-fix device
-verification is pending** the owner retest on #219: expected rebuilt APK shows
-LOAD `Align 0x4000` for both libraries, the dialog is gone and the M1 walk room
-renders. No post-fix on-device result has been observed; #219 stays open until
-that evidence lands (#217 also stays open).
+app-specific directory was not readable in that test.
+
+**Post-fix device verification (2026-12-19).** Verified on a Motorola
+Signature (Android 17 / SDK 37, arm64-v8a, serial 0091035729) with the APK
+from green `main` CI run 50452349069 (`main` `6bf9f79`, artifact
+`isaec-android-debug`, 4,368,475 bytes, sha256
+`91d42eaf4f2c9cb0ad27e861d6a2d3bffd57af959fc5f98caebfd59903900604`), freshly
+installed after uninstalling the old differently-signed debug build (the old
+internal install root was backed up first and restored). With the install root
+at `/data/data/org.caos.isaec/files/isaec-install/resources/packed` holding
+`afterbirthp.a`, `graphics.a`, `rooms.a`, `sfx.a`, launching
+`org.caos.isaec/.MainActivity` logged
+`12-19 04:10:30.377 23015 23078 I SDL/APP : isaec: install root /data/data/org.caos.isaec/files/isaec-install found; running walk`.
+No `PageSizeMismatchDialog` or 16 KB alignment error appeared: `dumpsys window`
+shows only the `MainActivity` app window focused, and logcat grep for
+`PageSizeMismatch|16 KB|16KB|not aligned|IsntCompatible` was empty. The
+screenshot `.swarm/device-backup/retest-219.png` (69,986 bytes) shows the M1
+room rendered (floor, walls/door openings, player, yellow pickup, health
+pips).
 
 **Dependencies.** Both are fetched at configure time, pinned by tag, and built
 from source: SDL2 `release-2.32.10` (Android only) and libpng `v1.6.44`
@@ -1229,15 +1245,14 @@ APK with three dex files; `classes.dex` alone is tiny, the SDL Java classes
 land in a later dex, so a size check on `classes.dex` must not be used as a
 "Java did not compile" signal (that mistake was made once).
 
-**What is not shown.** No device or emulator was attached to the build host
-(`adb devices` is empty). The owner's single device attempt on the pre-fix APK
-stopped at the Android 16 KB `PageSizeMismatchDialog` naming `libSDL2.so` and
-`libmain.so` (see above); the rebuilt APK after PR #221 has not been retested
-on device yet. So the install-root route above has no on-device evidence yet:
-#217 stays open pending the first on-device install/logcat/screenshot and #219
-stays open pending the post-fix retest, both owner steps (alongside #66). There
-is no tap/touch input mapping (#65), no M2 shell, no archive picker and no
-storage permission flow. Sideload and push instructions are in `README.md`.
+**What is not shown.** The pre-fix APK stopped at the Android 16 KB
+`PageSizeMismatchDialog` naming `libSDL2.so` and `libmain.so`; the 2026-12-19
+retest above covers the rebuilt APK, the walk route, the missing dialog and
+the rendered M1 room. Still unverified: touch controls (#65, not implemented),
+the GameSir X5 Lite pad (not specifically tested), rotation, and frame
+pacing/heat on device (#66); there is no M2 shell/gameplay expansion, no
+archive picker and no storage permission flow. Sideload and push instructions
+are in `README.md`.
 
 **CI lesson worth keeping.** The first `android-apk` run failed fetching
 `com.google.errorprone:error_prone_annotations:2.3.1` from Maven; a rerun of
