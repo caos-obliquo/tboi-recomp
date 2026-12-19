@@ -47,7 +47,8 @@ Ghidra and Wine runs are local-only, never CI.
 
 - Use private issues for concrete static-recomp work; prefix findings with
   `finding:` when they record a measurement.
-- One branch per issue; open a PR, merge with `--squash --auto`, and delete the
-  branch after merge.
+- One branch per issue; open a PR and squash-merge it (manual squash on this
+  private repo: GitHub auto-merge/branch protection require GitHub Pro);
+  delete the branch after merge.
 - Public-safe status goes to the public tracker issue #225; raw game-derived
   material stays here.
