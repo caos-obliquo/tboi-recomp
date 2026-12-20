@@ -36,7 +36,6 @@ public class IsaacActivity extends Activity {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        hideSystemBars();
 
         FrameLayout root = new FrameLayout(this);
         surfaceView = new SurfaceView(this);
@@ -46,6 +45,8 @@ public class IsaacActivity extends Activity {
         root.addView(controls, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        // WindowInsetsController needs the DecorView installed by setContentView.
+        hideSystemBars();
 
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override

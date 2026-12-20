@@ -28,7 +28,7 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 | M1 | Build environment (cross toolchain) | `build_all.py --check-only` passes on this host | **done** |
 | M2 | Linux aarch64 baseline build | `dist_aarch64/.../isaac.aarch64` = ELF64 AArch64, ~54.9 MB, SHA256SUMS complete | **done** (61.6 MB PIE, 21m07s; libs copy pending) |
 | M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | **done** (no Gradle: aapt2+d8+apksigner → 53.7 MB APK) |
-| M4 | First boot on phone | menu renders, 1 run, touch input | |
+| M4 | First boot on phone | menu renders, 1 run, touch input | **done (boot)** — cutscene → FILE SELECT, 60 fps (16–17 ms/frame), touch A works, OpenAL up |
 | M5 | Playable QA | save/continue, audio, 30-min soak, controller | |
 | M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | |
 
@@ -102,11 +102,24 @@ driver `android/build_android.py` (`scripts/build-android.sh`).
   `libisaac.so` 52.2 MB (NEEDED: libopenal/EGL/GLESv3/android/log/m/log_c; LOAD align 0x4000),
   `libopenal.so` 1.5 MB, APK `android/build/tboi-recomp-debug.apk` 53.7 MB (verify: 16KB
   aligned libs at data offsets 16384 / 54755328; JNI + host symbols present).
-- **Untested on hardware yet** (no adb device attached): M4 next — `scripts/device-install.sh`
-  installs APK + pushes payload tar + launches; `adb logcat -s IsaacRecomp`.
-- Open risks for first device run: bionic vs glibc diffs at runtime (only compiled so far),
-  FUSE `access()` / external-files perf for the 1.1 GB `guest/` payload, crash handler/backtrace
-  on bionic, EGL swap/pause edge cases, input mapping/login behaviour.
+## M4 — first boot on phone — BOOT WORKS (2026-12-20)
+
+Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial 0091035729).
+- Install path that works: `scripts/device-install.sh` → `adb install -r` + payload extracted
+  with `run-as org.tboi.recomp` into the app's internal `files/game` (external
+  `/sdcard/Android/data/.../files/game` is NOT readable by the app: adb-shell-created files are
+  uid shell and Android FUSE denies the app uid → "game files not found" then exit; the script
+  now tests `run-as test -r` and falls back to `run-as tar xf` from `/data/local/tmp`).
+- First fix: `IsaacActivity.onCreate` called `hideSystemBars()` before `setContentView` →
+  `NullPointerException` from `PhoneWindow.getInsetsController`; moved after `setContentView`.
+- Evidence: logcat `[android] external game: ...`, `game root: ...`; intro cutscene renders
+  (`[odsa] playing cutscene 1 (Intro)`), then FILE SELECT menu (screenshots logs/boot1.png,
+  logs/boot2.png); `[isaac][frame] ... frames presented (16–17 ms since the previous)` = ~60 fps;
+  `[native][al] OpenAL Soft | OpenAL Soft` up; `input tap` on the on-screen A button advances
+  past the cutscene (touch overlay → pad 0x1000 path → `isaac_input` works).
+- Still open for M5: a run in-game (touch both sticks), save→continue across app restart,
+  audio actually audible, 30-min soak/thermals, real BT gamepad, pause/resume, 16 KB device
+  entry (this device booted the 16 KB-aligned libs fine).
 
 ## M4–M6 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 

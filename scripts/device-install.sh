@@ -28,13 +28,19 @@ ls -la "$tarball"
 
 ext=/sdcard/Android/data/$pkg/files/game
 adb shell "mkdir -p $ext"
-if adb push "$tarball" "$ext/game-payload.tar" 2>/dev/null; then
-  echo "extracting into $ext ..."
-  adb shell "cd $ext && tar xf game-payload.tar && rm game-payload.tar"
+adb push "$tarball" "$ext/game-payload.tar" >/dev/null 2>&1 || true
+adb shell "cd $ext && tar xf game-payload.tar && rm game-payload.tar" 2>/dev/null || true
+if adb shell "run-as $pkg test -r $ext/isaac.segs.bin" 2>/dev/null; then
+  echo "payload ok at $ext (external)"
 else
-  echo "external files push failed; falling back to run-as (debuggable app)"
+  # adb shell creates the files as uid shell; Android's FUSE layer can deny the
+  # app uid access to them, so extract into the app's own internal files dir.
+  echo "app cannot read external payload; extracting into internal files/game ..."
   adb push "$tarball" /data/local/tmp/game-payload.tar
-  adb shell "run-as $pkg sh -c 'mkdir -p files/game && cd files/game && tar xf /data/local/tmp/game-payload.tar'"
+  adb shell chmod 644 /data/local/tmp/game-payload.tar
+  adb shell "run-as $pkg sh -c 'mkdir -p files/game && cd files/game && tar xf /data/local/tmp/game-payload.tar'" || true
+  adb shell "rm -f /data/local/tmp/game-payload.tar" || true
+  adb shell "run-as $pkg test -r files/game/isaac.segs.bin" && echo "payload ok (internal)"
 fi
 
 echo "launching $pkg/.IsaacActivity"
