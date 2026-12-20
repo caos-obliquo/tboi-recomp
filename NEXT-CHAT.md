@@ -16,7 +16,9 @@
 > issue #9). Latest-update runbook is written; `scripts/check-latest.sh` is
 > still TODO (issue #10). Open work is tracked in private issues #8
 > (achievements), #9 (real-token Steam sync), #10 (check-latest), #13
-> (browsing-style touch HUD). Release **v0.1.0 is not published yet**.
+> (browsing-style touch HUD). Release **v0.1.0 is published** with the debug
+> APK asset (`tboi-recomp-debug.apk`, sha256
+> `e795047ad283336a2e8b7b3af2f4449ded6ed3bf78f536a4bc9ce0d3dd50ceb8`).
 > See README.md / CHANGELOG.md / PLAN.md for current state.
 
 You are continuing work on a static recompilation of **The Binding of Isaac: Repentance+**
@@ -39,7 +41,8 @@ current today (see below), so goal 2 is mostly verification + a runbook.
 
 Workspace repo: `/home/caos/tboi-recomp` (git; private remote
 `caos-obliquo/tboi-recomp-private`; main at `e4bbaa6` after PR #12, with the
-icon/README work on the current branch; release v0.1.0 not published yet; the
+icon/README work on the current branch; release v0.1.0 published with the debug
+APK asset on 2026-12-20; the
 original handoff commit was `ec1898c`, and the repo was cleaned/updated on
 2026-12-20).
 - `PLAN.md` — current state, milestones, fixes, open items. `README.md` — layout/usage.

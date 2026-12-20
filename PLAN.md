@@ -30,7 +30,7 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 | M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | **done** (no Gradle: aapt2+d8+apksigner → 53.7 MB APK) |
 | M4 | First boot on phone | menu renders, 1 run, touch input | **done (boot)** — cutscene → FILE SELECT, 60 fps (16–17 ms/frame), touch A works, OpenAL up |
 | M5 | Playable QA | save/continue, audio, 30-min soak, controller | **in progress** — PC save/mod import, mods on, touch fixes, Steam Cloud sync code |
-| M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | **in progress** — icon + pretty README done; v0.1.0 debug APK release pending; on-device QR sign-in still open |
+| M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | **in progress** — icon + pretty README done; v0.1.0 debug APK release published; on-device QR sign-in still open |
 
 Fast fallback while M1–M4 run: `tboi.online` (WASM recomp, plays in Android Chrome now) or
 GameNative (Steam route) — both require nothing from this repo.
@@ -160,8 +160,8 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
   from the lift; indirect call from `0x008a60ba` trapped on run start (exit 1).
   Fixed by `android/android_isaac_gaps.c` + `isaac_android_gap_call` host_trap
   hook (inserted by `build_android.py`). A run now starts and runs at ~60 fps.
-  Main-menu credit `RECOMP BY CAOS-OBLIQUO` drawn with the game's Team Meat
-  font on MenuManager screen 3 only.
+  Main-menu and title-screen credit `RECOMP BY CAOS-OBLIQUO` drawn with the
+  game's Team Meat font (MenuManager screens 1 and 3).
 - **Still to check**: real run with sticks, save→continue across restart, audio
   audible, BT gamepad, START button in menus, 30-min soak.
 
@@ -177,14 +177,17 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
   INTERNET permission + no tracked `.swarm/`); issue/PR templates refreshed.
 - Private repo: issue #4 tracks the Android port; tracking issues opened for the
   real-token Steam sync test (#9), `check-latest.sh` (#10), achievements (#8) and
-  the browsing-style touch HUD (#13). Release v0.1.0 carries the debug APK
-  (pending creation). Public repo gets only a public-safe status comment on #225.
+  the browsing-style touch HUD (#13). Release v0.1.0 published with the debug
+  APK asset (`tboi-recomp-debug.apk`, sha256
+  `e795047ad283336a2e8b7b3af2f4449ded6ed3bf78f536a4bc9ce0d3dd50ceb8`). Public
+  repo gets only a public-safe status comment on #225.
 - App/repo icon added: exact Tainted Lost sad sprite and brown-room background
   from the user's screenshot plus the cleaned emo-SpongeBob hair silhouette
   (`scripts/make_icon.py` from `scripts/icon_assets/` → 512px
   `docs/media/icon.png`, embedded-PNG SVG, Android mipmaps 48–192px) wired via
-  manifest and aapt2 resource compile. README rewritten with icon, badges,
-  star-history chart and title/run screenshots.
+  manifest and aapt2 resource compile. Hair resized 45→36 grid cells wide
+  (13→8 cells above the sprite top) so the face stays dominant. README
+  rewritten with icon, badges, star-history chart and title/run screenshots.
 
 ## M4–M6 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 

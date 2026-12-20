@@ -41,8 +41,8 @@
   (16 KB pages) + debug apksigner, now with a custom app/repo icon.
 - **On-device Steam Cloud save sync** (code + offline path verified; real-token
   pull/push pending) and a **latest-version re-lift runbook**.
-- **Main-menu credit** `RECOMP BY CAOS-OBLIQUO` drawn with the game's own Team
-  Meat 16-bold BMFont, hidden outside the main menu paper.
+- **Port credit** `RECOMP BY CAOS-OBLIQUO` drawn with the game's own Team
+  Meat 16-bold BMFont on the title screen and main menu paper.
 
 ## Star history
 
@@ -64,7 +64,7 @@
 | M3 Android arm64 APK build (NDK clang, no Gradle) | **done** — debug APK 53.8 MB |
 | M4 first boot on Motorola Signature (Android 17) | **done** — intro → FILE SELECT at ~60 fps, touch advances, OpenAL Soft up |
 | M5 playable QA | **in progress** — PC save/mod import (22 files; 31 mods), mods enabled, touch/face fixes, run-start gap fixed; audio, BT pad, pause/resume, 30-min soak not verified |
-| M6 packaging / release | **in progress** — icon/README refreshed; v0.1.0 release asset pending |
+| M6 packaging / release | **done** — icon/README refreshed; [v0.1.0 release](https://github.com/caos-obliquo/tboi-recomp-private/releases/tag/v0.1.0) published with the debug APK; on-device QR sign-in still open |
 | Steam Cloud sync (Goal 1) | code + offline path verified; **real-token sync run pending** (issue #9) |
 | "Last update" policy (Goal 2) | 1.9.7.20.J514 is the current PC release; runbook below; `scripts/check-latest.sh` still TODO (issue #10) |
 | Touch HUD redesign (browsing-style) | **open** — issue #13 |
