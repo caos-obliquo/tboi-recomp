@@ -269,11 +269,21 @@ def build_apk() -> int:
     print("d8: ok")
 
     base = OUT / "base.apk"
-    r = run([BUILD_TOOLS / "aapt2", "link", "-o", base,
-             "--manifest", AND / "AndroidManifest.xml",
-             "-I", ANDROID_JAR,
-             "-A", AND / "assets",
-             "--min-sdk-version", "30", "--target-sdk-version", "34"])
+    link_args = [BUILD_TOOLS / "aapt2", "link", "-o", base,
+                 "--manifest", AND / "AndroidManifest.xml",
+                 "-I", ANDROID_JAR,
+                 "-A", AND / "assets",
+                 "--min-sdk-version", "30", "--target-sdk-version", "34"]
+    res_dir = AND / "res"
+    if res_dir.is_dir():
+        res_zip = OUT / "res.zip"
+        rc = run([BUILD_TOOLS / "aapt2", "compile", "--dir", res_dir, "-o", res_zip])
+        if rc.returncode:
+            print(rc.stdout[-2000:])
+            print(rc.stderr[-4000:])
+            return 1
+        link_args += ["-R", res_zip]
+    r = run(link_args)
     if r.returncode:
         print(r.stdout[-2000:])
         print(r.stderr[-4000:])

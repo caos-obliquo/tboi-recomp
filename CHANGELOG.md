@@ -27,8 +27,14 @@ First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.
   `NativeBridge.menuScreen`), drawn in the game's own Team Meat 16-bold BMFont
   (`android/assets/`, `IsaacFont.java`) with a dark drop shadow, like
   the-browsing-of-isaac's "ported by xreamm" credit.
+- App/repo icon: emo-hair pixel-art Isaac generated from a 32x32 grid by
+  `scripts/make_icon.py` (SVG + 512px `docs/media/icon.png` + Android mipmaps
+  48–192px), wired into `AndroidManifest.xml` (`android:icon`/`roundIcon`) and
+  `aapt2` resource compile in `build_android.py`.
+- Pretty project README: centered icon, shields.io badges, star-history chart,
+  title/run screenshots and the current verification matrix.
 - Release asset: `tboi-recomp-debug.apk` (54 MB, sha256
-  `383b307df572d05a351ba3fbb6810cbfb84ce727a2576ca7af35c06d856f750a`).
+  `ae71f4d4b6d6a1e7cf10b7eb875fd4029ccc74c8292a89d3b1e3f00b8612eaaf`).
 
 ### Changed
 - Repository cleaned for the Android-port project: removed the stale Phase 1

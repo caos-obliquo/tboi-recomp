@@ -1,13 +1,21 @@
 # TBOI Repentance+ Android recomp — handoff prompt (copy-paste into a new chat)
 
-> **Status update (2026-12-20, after this handoff was written):** Goal 1 code is
-> implemented — Steam Cloud engine compiled for Android, TLS via Java SSLSocket,
-> pull before launch / push on exit, token push script, `INTERNET` permission;
-> offline path verified. Pending: real-token sync test (QR login timed out once),
-> Goal 2 runbook script `scripts/check-latest.sh`. Repository cleaned of stale
-> Phase 1 material; private repo synced to GitHub with release v0.1.0 and tracking
-> issues; CI/templates updated. See README.md / CHANGELOG.md / PLAN.md for current
-> state.
+> **Status update (2026-12-20, after this handoff was written):**
+> The game now **boots and starts a run** on the phone at ~60 fps. Fixed the
+> 1.9.7.20 missing-function trap (`0x0042e3e0`, run start) with
+> `android/android_isaac_gaps.c` + host_trap dispatch hook. Added the main-menu
+> credit `RECOMP BY CAOS-OBLIQUO` in the game's Team Meat font, and the
+> emo-hair pixel-art app/repo icon (`scripts/make_icon.py`, manifest + aapt2
+> resources). README rewritten with icon, badges, star-history chart and
+> screenshots.
+>
+> Steam Cloud sync code is compiled for Android and the offline path is
+> verified; **real-token pull/push is still pending** (QR login timed out once;
+> issue #9). Latest-update runbook is written; `scripts/check-latest.sh` is
+> still TODO (issue #10). Open work is tracked in private issues #8
+> (achievements), #9 (real-token Steam sync), #10 (check-latest), #13
+> (browsing-style touch HUD). Release **v0.1.0 is not published yet**.
+> See README.md / CHANGELOG.md / PLAN.md for current state.
 
 You are continuing work on a static recompilation of **The Binding of Isaac: Repentance+**
 (PC 1.9.7.20.J514) running natively on an Android phone. This is plain chat work in
@@ -28,8 +36,10 @@ current today (see below), so goal 2 is mostly verification + a runbook.
 ## Where things are (exact paths)
 
 Workspace repo: `/home/caos/tboi-recomp` (git; private remote
-`caos-obliquo/tboi-recomp-private`; latest release v0.1.0; the original handoff
-commit was `ec1898c`, and the repo was cleaned/updated on 2026-12-20).
+`caos-obliquo/tboi-recomp-private`; main at `e4bbaa6` after PR #12, with the
+icon/README work on the current branch; release v0.1.0 not published yet; the
+original handoff commit was `ec1898c`, and the repo was cleaned/updated on
+2026-12-20).
 - `PLAN.md` — current state, milestones, fixes, open items. `README.md` — layout/usage.
 - `NEXT-CHAT.md` — this file.
 - `android/` — the port's own platform layer:
@@ -51,7 +61,8 @@ commit was `ec1898c`, and the repo was cleaned/updated on 2026-12-20).
   upstream the-browsing-of-isaac pinned at `22be498`.
 - Inputs: `inputs/isaac-ng.exe.unpacked.exe` (9,349,632 B, sha256
   `b29ce1c1929fa263e492ed4131416f43253b71428693c59bb52926785fd79ace`).
-- Screenshots/logs: `logs/boot1..12.png`, `logs/pc-sync/`.
+- Screenshots/logs: `logs/boot1..12.png`, `logs/credit-main3.png`,
+  `logs/credit-menu.png`, `logs/pc-sync/`; README copies live in `docs/media/`.
 
 Phone (Motorola Signature, Android 17, arm64-v8a, serial `0091035729`):
 - Package `org.tboi.recomp`, activity `.IsaacActivity`; adb `logcat -s IsaacRecomp`.
@@ -87,14 +98,20 @@ Steam / PC files on this host (Arch Linux, user caos):
 
 ## State right now (what works)
 
-- Build: `bash scripts/build-android.sh` → APK 53.7 MB; install/push/launch:
-  `bash scripts/device-install.sh`; PC saves+mods one-shot:
-  `bash scripts/sync-pc.sh [saves|mods|all]`.
-- On the phone: boots to intro → title → FILE SELECT; ~60 fps (16–17 ms/frame);
-  OpenAL Soft (OpenSL) initialises; touch sticks + on-screen buttons work;
-  mods enabled (`ISAAC_NATIVE_MODS=1`, `ISAAC_NATIVE_MODS_DIR=<root>/mods`) — boot log:
-  `[native] mods: 31 enabled (4 off), 5328 file entries, 77.5 MB`, MODS menu present;
-  PC save import works (`22 saved file(s) restored`, FILE 1 shows the house/progress).
+- Build: `bash scripts/build-android.sh` → APK 53.8 MB (55.4 MB with icon);
+  install/push/launch: `bash scripts/device-install.sh`; PC saves+mods one-shot:
+  `bash scripts/sync-pc.sh [saves|mods|all]`. Regenerate the icon with
+  `python3 scripts/make_icon.py`.
+- On the phone: boots to intro → title → FILE SELECT → **starts a normal run**;
+  ~60 fps (9–17 ms/frame); OpenAL Soft (OpenSL) initialises; touch sticks +
+  on-screen buttons work; mods enabled (`ISAAC_NATIVE_MODS=1`,
+  `ISAAC_NATIVE_MODS_DIR=<root>/mods`) — boot log: `[native] mods: 31 enabled
+  (4 off), 5328 file entries, 77.5 MB`, MODS menu present; PC save import works
+  (`22 saved file(s) restored`, FILE 1 shows the house/progress).
+- Recent fixes: run start no longer exits with `unresolved indirect call` (gap
+  `0x0042e3e0` via `android_isaac_gaps.c` + host_trap hook); main-menu credit
+  `RECOMP BY CAOS-OBLIQUO` in Team Meat font (MenuManager screen 3 only); app
+  icon in all mipmaps; Steam Cloud code compiled in (offline skip verified).
 - Version: **1.9.7.20.J514** (Steam build 26934614, released Nov 25 2026) — the
   latest PC Repentance+ build per the wiki Version_History and Steam; no newer patch
   exists as of 2026-12-20. REPENTOGON on the PC is the one behind (1.9.7.12).
@@ -105,9 +122,14 @@ Steam / PC files on this host (Arch Linux, user caos):
 
 ## Goal 1 — real Steam Cloud sync (details to start from)
 
-- Today the build stubs Steam (`-DISAAC_NO_STEAM=1`; `android/build_android.py`
-  skips `native_steamcm/steamproto/steamsync/steamauth/qr/sha1/zip` and
-  `--no-steam`). Sync is only the manual `scripts/sync-pc.sh` over adb.
+- Implemented in the Android build: `native_steamcm/steamproto/steamsync/
+  steamauth/qr/sha1/zip` are compiled for Android (not skipped), TLS goes through
+  `android_steam_tls.h` → `SteamTls.java`/`android_steam_jni.c`, pull runs before
+  `isaac_native_main` and push after it in `android_jni.c`, `INTERNET` permission
+  is declared, and `scripts/push-steam-token.sh` installs the token. Verified:
+  missing token logs `[steam-sync] pull: no token file ... (sync skipped)` and
+  boot continues. Pending: real-token pull/push test (#9); QR-on-screen and
+  conflict prompt not wired. The manual `scripts/sync-pc.sh` over adb is separate.
 - The upstream host **already implements Steam Cloud** as an unofficial Steam client
   speaking the CM protocol over websockets + QR sign-in:
   `src/erofey88/sources/isaac-switch-native/STEAM-CLOUD.md` (read first),
@@ -156,8 +178,10 @@ Steam / PC files on this host (Arch Linux, user caos):
 ## Do this first
 
 1. Read `PLAN.md`, then `STEAM-CLOUD.md`, then `android/android_jni.c` +
-   `android/build_android.py`.
-2. Implement Goal 1 on the phone; test against the real account token (the user will
-   scan a QR). Do not print the token.
-3. Then make Goal 2 a script/runbook so it is repeatable.
-4. Commit each step in `/home/caos/tboi-recomp`; update `PLAN.md`.
+   `android/build_android.py`; check the open private issues (#8, #9, #10, #13).
+2. Test real Steam Cloud sync with the account token (the user will scan a QR);
+   do not print the token.
+3. Write `scripts/check-latest.sh` and verify the Goal 2 runbook.
+4. Implement the browsing-style touch HUD (issue #13) and achievements tracking
+   (#8), then publish release v0.1.0 with the APK asset.
+5. Commit each step in `/home/caos/tboi-recomp`; update `PLAN.md` / `CHANGELOG.md`.
