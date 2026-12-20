@@ -30,6 +30,13 @@ on-device Steam Cloud save sync.
 | Steam Cloud sync (Goal 1) | code + offline path verified; **real-token sync run pending** |
 | "Last update" policy (Goal 2) | 1.9.7.20.J514 is the current PC release; runbook below; `scripts/check-latest.sh` still TODO |
 
+On the main menu paper (MenuManager screen 3) the build draws the port credit
+`RECOMP BY CAOS-OBLIQUO` at the bottom-left of the picture, mirroring
+the-browsing-of-isaac's "ported by xreamm" credit. It uses the game's own Team
+Meat 16-bold bitmap font (`android/assets/teammeatfont16bold.fnt` + `_0.png`,
+rendered by `IsaacFont.java`), white with a dark drop shadow, and is hidden in
+runs and other screens.
+
 Detailed milestone history and remaining checks are in [PLAN.md](PLAN.md);
 change history is in [CHANGELOG.md](CHANGELOG.md); the session handoff is
 [NEXT-CHAT.md](NEXT-CHAT.md). Older Phase 1 feasibility experiments (Remill

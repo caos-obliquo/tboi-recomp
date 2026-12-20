@@ -22,6 +22,11 @@ First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.
   exit in `android_jni.c`; `INTERNET` permission; `scripts/push-steam-token.sh`.
 - Tracked upstream patch: `patches/0001-native-steamcm-android-tls.patch`.
 - Documentation: README, PLAN, NEXT-CHAT handoff; this changelog.
+- Port credit overlay: `RECOMP BY CAOS-OBLIQUO` bottom-left of the main menu
+  paper only (MenuManager screen 3, polled from guest memory through
+  `NativeBridge.menuScreen`), drawn in the game's own Team Meat 16-bold BMFont
+  (`android/assets/`, `IsaacFont.java`) with a dark drop shadow, like
+  the-browsing-of-isaac's "ported by xreamm" credit.
 - Release asset: `tboi-recomp-debug.apk` (54 MB, sha256
   `383b307df572d05a351ba3fbb6810cbfb84ce727a2576ca7af35c06d856f750a`).
 
@@ -46,6 +51,12 @@ First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.
 - `IsaacActivity.onCreate` no longer calls `hideSystemBars()` before
   `setContentView` (null-pointer crash on Android 17).
 - Unpacked-exe canonical hash: zero offsets 653/693 after Steamless.
+- Run-start crash: 1.9.7.20 function `0x0042e3e0` (`mov eax,[ecx+0x1340]; ret`)
+  is listed in `gu/missing.txt`, so the indirect call from `0x008a60ba` trapped
+  with `unresolved indirect call` and exited when a run started. Added
+  `android/android_isaac_gaps.c` and an idempotent host_trap hook
+  (`isaac_android_gap_call`) inserted by `android/build_android.py` after
+  `isaac_lifted_dispatch`; a run now starts and plays at ~60 fps.
 
 ### Verification
 - `libisaac.so` 52.2 MB, APK 53.7 MB (now 53.8 MB with Steam sync), 16 KB-aligned

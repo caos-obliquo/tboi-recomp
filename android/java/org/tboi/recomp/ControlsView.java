@@ -4,6 +4,9 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -30,10 +33,29 @@ public class ControlsView extends View {
     private final int[] bit = {BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L1, BTN_R1, BTN_START, BTN_SELECT};
     private final float[] bx = new float[NB], by = new float[NB], br = new float[NB];
 
+    private static final String CREDIT_TEXT = "RECOMP BY CAOS-OBLIQUO";
+
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint creditStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint creditFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private IsaacFont creditFont;
 
+    private float creditX, creditY, creditSize, creditScale;
+    private int lastMenuScreen = Integer.MIN_VALUE;
+    private final Handler creditHandler = new Handler(Looper.getMainLooper());
+    private final Runnable creditPoll = new Runnable() {
+        @Override
+        public void run() {
+            int s = NativeBridge.menuScreen();
+            if (s != lastMenuScreen) {
+                lastMenuScreen = s;
+                invalidate();
+            }
+            creditHandler.postDelayed(this, 250);
+        }
+    };
     private float stickR;
     private float lidleX, lidleY, ridleX, ridleY, idleR;
 
@@ -62,6 +84,17 @@ public class ControlsView extends View {
         ring.setStrokeWidth(3f);
         text.setColor(Color.WHITE);
         text.setTextAlign(Paint.Align.CENTER);
+        creditFont = IsaacFont.load(c);
+        Typeface creditFace = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
+        creditStroke.setColor(Color.BLACK);
+        creditStroke.setStyle(Paint.Style.STROKE);
+        creditStroke.setStrokeJoin(Paint.Join.ROUND);
+        creditStroke.setTypeface(creditFace);
+        creditStroke.setTextAlign(Paint.Align.LEFT);
+        creditFill.setColor(Color.WHITE);
+        creditFill.setStyle(Paint.Style.FILL);
+        creditFill.setTypeface(creditFace);
+        creditFill.setTextAlign(Paint.Align.LEFT);
         for (int i = 0; i < MAXP; i++) pId[i] = -1;
     }
 
@@ -83,6 +116,18 @@ public class ControlsView extends View {
         idleR = h * 0.105f;
         lidleX = w * 0.13f; lidleY = h * 0.72f;
         ridleX = w * 0.70f; ridleY = h * 0.80f;
+
+        /* Same size as the browsing-of-isaac credit: 0.72 of the game's
+         * 480x270 menu-font scale. ControlsView is in physical pixels, so
+         * one game pixel is h / 270. */
+        creditScale = (h / 270f) * 0.72f;
+        float fh = creditFont != null ? creditFont.lineHeight() : 16f;
+        creditSize = fh * creditScale;
+        creditStroke.setStrokeWidth(Math.max(2f, creditSize * 0.14f));
+        creditStroke.setTextSize(creditSize);
+        creditFill.setTextSize(creditSize);
+        creditX = w * 0.015f;
+        creditY = h - h * 0.022f - creditSize;
     }
 
     private void setBtn(int i, float x, float y, float r) {
@@ -341,6 +386,32 @@ public class ControlsView extends View {
                 if (pRole[k] == 3 && pBtn[k] == i) pressed = true;
             paintedCircle(c, bx[i], by[i], br[i], pressed, labels[i], r * 0.85f);
         }
+
+        /* Port credit, bottom-left of the picture (like browsing-of-isaac's
+         * "ported by xreamm"): only on the main menu paper (MenuManager
+         * screen 3), dark outline first, then white fill. */
+        if (creditSize > 0f && NativeBridge.menuScreen() == 3) {
+            if (creditFont != null) {
+                float sh = Math.max(1f, creditScale);
+                creditFont.draw(c, CREDIT_TEXT, creditX + sh, creditY + sh, creditScale, 0xFF1A1A1A);
+                creditFont.draw(c, CREDIT_TEXT, creditX, creditY, creditScale, 0xFFFFFFFF);
+            } else {
+                c.drawText(CREDIT_TEXT, creditX, creditY + creditSize * 0.8f, creditStroke);
+                c.drawText(CREDIT_TEXT, creditX, creditY + creditSize * 0.8f, creditFill);
+            }
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        creditHandler.post(creditPoll);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        creditHandler.removeCallbacks(creditPoll);
+        super.onDetachedFromWindow();
     }
 
     private void paintedCircle(Canvas c, float x, float y, float r, boolean pressed,

@@ -156,6 +156,12 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
 - **"Last update" policy (Goal 2)**: current 1.9.7.20.J514 (build 26934614) is the
   latest PC release; runbook in README; `scripts/check-latest.sh` still to write.
 - Upstream Android additions tracked as `patches/0001-native-steamcm-android-tls.patch`.
+- **Run-start gap + credit overlay**: 1.9.7.20 getter `0x0042e3e0` was missing
+  from the lift; indirect call from `0x008a60ba` trapped on run start (exit 1).
+  Fixed by `android/android_isaac_gaps.c` + `isaac_android_gap_call` host_trap
+  hook (inserted by `build_android.py`). A run now starts and runs at ~60 fps.
+  Main-menu credit `RECOMP BY CAOS-OBLIQUO` drawn with the game's Team Meat
+  font on MenuManager screen 3 only.
 - **Still to check**: real run with sticks, save→continue across restart, audio
   audible, BT gamepad, START button in menus, 30-min soak.
 

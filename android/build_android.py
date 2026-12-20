@@ -120,6 +120,32 @@ def main() -> int:
     OBJ.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
 
+    # The lifted tree's gu/missing.txt leaves weak aborting stubs, but indirect
+    # call sites resolve through dispatch_tbl, which has no entry for them. Add
+    # a small hook to the host copy so android_isaac_gaps.c can resolve them.
+    # Idempotent: a fresh M2 build regenerates host_trap.c without the hook.
+    trap_c = BN / "src/scripts/recomp/host/src/host_trap.c"
+    if trap_c.exists():
+        t = trap_c.read_text()
+        if "isaac_android_gap_call" not in t:
+            old = ("    if (isaac_lifted_dispatch(target, s))\n"
+                   "        return;\n"
+                   "    recomp_call_indirect_slow(s, target);")
+            new = ("    if (isaac_lifted_dispatch(target, s))\n"
+                   "        return;\n"
+                   "    if (isaac_android_gap_call(target, s))\n"
+                   "        return;\n"
+                   "    recomp_call_indirect_slow(s, target);")
+            if old not in t:
+                raise SystemExit("host_trap.c hook point not found; cannot patch gap dispatch")
+            t = t.replace(old, new, 1)
+            decl = "int isaac_android_gap_call(uint32_t target, CpuState *restrict cpu);\n"
+            pos = t.find("int isaac_indirect_call(uint32_t target, CpuState *restrict cpu) {")
+            if pos < 0:
+                raise SystemExit("host_trap.c isaac_indirect_call not found; cannot patch gap dispatch")
+            t = t[:pos] + decl + t[pos:]
+            trap_c.write_text(t)
+
     units = []  # (src, flags, prefix)
 
     # upstream host runtime (patched by the M2 prepare step)
@@ -157,7 +183,7 @@ def main() -> int:
 
     # our Android platform layer
     for s in (AND / "native_window_android.c", AND / "android_input.c", AND / "android_jni.c",
-              AND / "android_steam_jni.c"):
+              AND / "android_steam_jni.c", AND / "android_isaac_gaps.c"):
         units.append((s, HOST_FLAGS, "android_"))
 
     if args.only:
@@ -246,6 +272,7 @@ def build_apk() -> int:
     r = run([BUILD_TOOLS / "aapt2", "link", "-o", base,
              "--manifest", AND / "AndroidManifest.xml",
              "-I", ANDROID_JAR,
+             "-A", AND / "assets",
              "--min-sdk-version", "30", "--target-sdk-version", "34"])
     if r.returncode:
         print(r.stdout[-2000:])
