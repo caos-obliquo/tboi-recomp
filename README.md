@@ -242,12 +242,14 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
   have not been fully verified.
 - The x87 80-bit lowering gap (2 upstream functions) remains.
 
-<a href="https://www.star-history.com/#caos-obliquo/tboi-recomp&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" />
-    <img alt="Star history" src="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" width="640" />
-  </picture>
+## Star History
+
+<a href="https://www.star-history.com/?type=date&repos=caos-obliquo%2Ftboi-recomp">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=caos-obliquo/tboi-recomp&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=caos-obliquo/tboi-recomp&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=caos-obliquo/tboi-recomp&type=date&legend=top-left" />
+ </picture>
 </a>
 
 ## Credits
