@@ -36,7 +36,7 @@ jobs:
           fi
 
       - name: Python syntax check
-        run: python3 -m py_compile android/build_android.py scripts/verify-apk.py
+        run: python3 -m py_compile android/build_android.py scripts/verify-apk.py scripts/make_icon.py
 
       - name: Shell syntax check
         run: bash -n scripts/*.sh
@@ -45,12 +45,17 @@ jobs:
         run: |
           for f in README.md PLAN.md CHANGELOG.md LICENSE \
                    android/AndroidManifest.xml android/build_android.py \
+                   android/res/mipmap-xxxhdpi/ic_launcher.png \
+                   docs/media/icon.png docs/media/screenshot-title.png \
+                   scripts/make_icon.py \
                    patches/0001-native-steamcm-android-tls.patch; do
             test -f "$f" || { echo "missing required file: $f"; exit 1; }
           done
 
-      - name: Android manifest declares INTERNET
-        run: grep -q 'android.permission.INTERNET' android/AndroidManifest.xml
+      - name: Android manifest declares INTERNET and launcher icon
+        run: |
+          grep -q 'android.permission.INTERNET' android/AndroidManifest.xml
+          grep -q 'android:icon="@mipmap/ic_launcher"' android/AndroidManifest.xml
 
       - name: No `.swarm` state is tracked
         run: |

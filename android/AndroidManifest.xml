@@ -13,6 +13,8 @@
 
     <application
         android:label="TBOI Repentance+ Recomp"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:debuggable="true"
         android:extractNativeLibs="false"
         android:hardwareAccelerated="true"
