@@ -11,3 +11,30 @@ android/vendor/
 android/debug.keystore
 *.log
 *.tar
+
+# Large local toolchains / runtimes — re-fetchable, not source of record
+tools/
+wineprefix/
+ghidra-proj/
+ghidra-proj.rep/
+
+# Owner-local game binaries/assets (never commit)
+*.exe
+*.dll
+*.iso
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Remill spike build tree (1.7G, rebuild via remill-build-recipe.md)
+remill-spike/
+
+# Superseded wrong-offset lift output
+lifted-wrongbytes/
+
+# Phase 0 stopgap local artifacts (APK, screenshots, logs, metrics)
+phase0/
+
+# opencode-swarm session state (local only)
+.swarm/

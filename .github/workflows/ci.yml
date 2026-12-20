@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sanity:
+    name: sanity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Reject tracked toolchains and game binaries
+        run: |
+          bad="$(git ls-files | grep -E '^(tools/|wineprefix/|ghidra-proj(\.rep)?/)' || true)"
+          if [ -n "$bad" ]; then
+            echo "Unexpected tracked toolchain paths:"
+            echo "$bad"
+            exit 1
+          fi
+          bad="$(git ls-files | grep -Ei '\.(exe|dll|iso)$' || true)"
+          if [ -n "$bad" ]; then
+            echo "Unexpected tracked game binary paths:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: Python syntax check
+        run: python3 -m py_compile dump_sections.py find_tiny.py inv_stats.py select_f12.py tiny_lifter.py
+
+  skeleton:
+    name: skeleton
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Cross-compile lifted IR to aarch64
+        run: |
+          clang --target=aarch64-linux-gnu -c skeleton/isaec_lifted.ll -o /tmp/isaec_lifted.aarch64.o
+          readelf -h /tmp/isaec_lifted.aarch64.o | grep -q 'AArch64'
+
+      - name: Build and run host harness
+        run: |
+          clang -O1 -c skeleton/harness.c -o /tmp/harness.o
+          clang -O1 -c skeleton/isaec_lifted.ll -o /tmp/isaec_lifted.o
+          clang /tmp/harness.o /tmp/isaec_lifted.o -o /tmp/harness
+          /tmp/harness | tee /tmp/harness.out
+          grep -q '^RESULT PASS$' /tmp/harness.out
+
+      - name: Freestanding aarch64 harness compile
+        run: |
+          clang --target=aarch64-linux-gnu -ffreestanding -O1 -c skeleton/harness.c -o /tmp/harness.aarch64.o
+          readelf -h /tmp/harness.aarch64.o | grep -q 'AArch64'

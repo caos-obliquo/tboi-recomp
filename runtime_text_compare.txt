@@ -1,0 +1,11 @@
+image_base=0x400000
+load_base=0x760000
+delta=0x360000
+entry_bp=0x1085310
+compare_rva=0x1000
+bytes=4096
+raw_byte_equal=3707/4096
+reloc_count=390
+reloc_higelow=389
+reloc_adjusted_byte_equal=4096/4096
+mismatches=0

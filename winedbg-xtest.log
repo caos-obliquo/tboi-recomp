@@ -1,0 +1,26 @@
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+WineDbg starting on pid 0120
+OutputDebugString: Shutdown handler: initialize.
+
+0x0000007b940776 ntdll+0x70776: movl -0x58(%ebp), %eax
+Wine-dbg>Many symbols with name 'EntryPoint', choose the one you want (<cr> to abort):
+[1]: 0x00000000ca5310 EntryPoint in isaac-ng
+[2]: 0x0000007b13ba3b EntryPoint in steam_api
+[3]: 0x000000789ff1f7 EntryPoint in eossdk-win32-shipping
+[4]: 0x000000760513b0 EntryPoint in openal32
+[5]: 0x0000007601b6f0 EntryPoint in lua5.3.3r
+[6]: 0x00000075bb1390 EntryPoint in libcurl
+=> Breakpoint 1 at 0x00000000ca5310 EntryPoint in isaac-ng
+Wine-dbg>Stopped on breakpoint 1 at 0x00000000ca5310 EntryPoint in isaac-ng
+Wine-dbg> c0840037
+Wine-dbg>No symbols found for x
+
+Undefined symbol
+Wine-dbg> 000000e8
+Wine-dbg>No symbols found for x
+
+Undefined symbol
+Wine-dbg>0xb5e425ff
+Wine-dbg>X connection to :91 broken (explicit kill or server shutdown).
+X connection to :91 broken (explicit kill or server shutdown).

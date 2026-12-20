@@ -1,0 +1,9 @@
+break EntryPoint
+1
+cont
+x 0x400000
+x/4wx 0x400000
+x $eip
+x/8bx $eip
+print *(unsigned int*)($eip - 0x924310)
+quit

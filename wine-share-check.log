@@ -1,0 +1,57 @@
+WineDbg starting on pid 0134
+OutputDebugString: Shutdown handler: initialize.
+
+0x0000007afa0776 ntdll+0x70776: movl -0x58(%ebp), %eax
+Module  Address                 Debug info      Name (52 modules, 52 for wow64 not listed)
+PE        930000- 1284000       Deferred        isaac-ng
+PE-Wine  1660000- 1666000       Deferred        normaliz
+PE-Wine 74a10000-74a96000       Deferred        concrt140
+PE-Wine 74aa0000-74abc000       Deferred        netutils
+PE-Wine 74ac0000-74b44000       Deferred        netapi32
+PE-Wine 74b50000-74b9e000       Deferred        msv1_0
+PE-Wine 74ba0000-74bd1000       Deferred        kerberos
+PE-Wine 74be0000-74c4e000       Deferred        imm32
+PE-Wine 74c50000-74f7a000       Deferred        dbghelp
+PE-Wine 74f80000-75206000       Deferred        wldap32
+PE      75210000-75650000       Deferred        libcurl
+PE      75650000-75687000       Deferred        lua5.3.3r
+PE-Wine 75690000-756aa000       Deferred        avrt
+PE      756b0000-75a9f000       Deferred        openal32
+PE-Wine 75aa0000-75abe000       Deferred        version
+PE-Wine 75ac0000-75ad8000       Deferred        vcruntime140
+PE-Wine 75ae0000-75dea000       Deferred        msvcp140
+PE-Wine 75df0000-760d5000       Deferred        oleaut32
+PE-Wine 760e0000-7612e000       Deferred        jsproxy
+PE-Wine 76130000-7626f000       Deferred        winhttp
+PE-Wine 76270000-76311000       Deferred        secur32
+PE-Wine 76320000-763ca000       Deferred        wintrust
+PE-Wine 763d0000-763f7000       Deferred        ncrypt
+PE-Wine 76400000-76636000       Deferred        bcrypt
+PE-Wine 76640000-76972000       Deferred        crypt32
+PE-Wine 76980000-769a2000       Deferred        nsi
+PE-Wine 769b0000-76a0b000       Deferred        dnsapi
+PE-Wine 76a10000-76aa1000       Deferred        iphlpapi
+PE-Wine 76ab0000-76b01000       Deferred        coml2
+PE-Wine 76b10000-76b33000       Deferred        cryptbase
+PE-Wine 76b40000-76d90000       Deferred        rpcrt4
+PE-Wine 76d90000-76ef9000       Deferred        combase
+PE-Wine 76f00000-77250000       Deferred        ole32
+PE-Wine 77250000-772bb000       Deferred        msacm32
+PE-Wine 772c0000-77439000       Deferred        winmm
+PE-Wine 77440000-774db000       Deferred        ws2_32
+PE      774e0000-7839c000       Deferred        eossdk-win32-shipping
+PE-Wine 783a0000-78964000       Deferred        opengl32
+PE-Wine 78970000-789c0000       Deferred        shcore
+PE-Wine 789c0000-78ab6000       Deferred        shlwapi
+PE-Wine 78ac0000-78b07000       Deferred        win32u
+PE-Wine 78b10000-79048000       Deferred        user32
+PE-Wine 79050000-7928a000       Deferred        gdi32
+PE-Wine 79290000-79fa5000       Deferred        shell32
+PE-Wine 79fb0000-7a312000       Deferred        ucrtbase
+PE-Wine 7a320000-7a396000       Deferred        sechost
+PE-Wine 7a3a0000-7a67c000       Deferred        msvcrt
+PE-Wine 7a680000-7a789000       Deferred        advapi32
+PE      7a790000-7a7d2000       Deferred        steam_api
+PE-Wine 7a7e0000-7ad87000       Deferred        kernelbase
+PE-Wine 7ad90000-7af0f000       Deferred        kernel32
+PE-Wine 7af30000-7b2a0000       COFF            ntdll

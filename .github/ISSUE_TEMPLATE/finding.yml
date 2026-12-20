@@ -1,0 +1,34 @@
+name: Reverse-engineering finding
+description: A measured observation about the shipped game binary
+title: "finding: "
+labels: ["finding"]
+type: Task
+body:
+  - type: textarea
+    id: observation
+    attributes:
+      label: Observation
+      description: What was measured, with the command or tool that produced it.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Exact output, file/artifact path, and what could not be established.
+    validations:
+      required: true
+  - type: textarea
+    id: public_safe_summary
+    attributes:
+      label: Public-safe summary
+      description: One sentence that can go on the public tracker without game-derived bytes.
+    validations:
+      required: true
+  - type: textarea
+    id: next_probe
+    attributes:
+      label: Next probe
+      description: The concrete next check, or "none".
+    validations:
+      required: false

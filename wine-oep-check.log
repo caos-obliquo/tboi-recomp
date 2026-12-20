@@ -1,0 +1,9 @@
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+WineDbg starting on pid 0120
+OutputDebugString: Shutdown handler: initialize.
+
+0x0000007add0776 ntdll+0x70776: movl -0x58(%ebp), %eax
+Breakpoint 1 at 0x00000000b10b27 isaac-ng+0x950b27
+X connection to :91 broken (explicit kill or server shutdown).
+X connection to :91 broken (explicit kill or server shutdown).
