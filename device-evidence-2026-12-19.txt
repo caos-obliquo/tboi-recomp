@@ -1,0 +1,296 @@
+# Device evidence captured 2026-12-19 via adb (host x86_64; this is real device output)
+List of devices attached
+0091035729             device usb:6-1 product:vantage_g model:motorola_signature device:vantage transport_id:11
+
+aarch64
+Linux localhost 6.12.58-android16-6-g09eda8c8505a-ab15950084-4k #1 SMP PREEMPT Mon Jul 27 12:15:30 UTC 2026 aarch64 Toybox
+motorola signature
+vantage
+17
+37
+arm64-v8a
+=== harness_android ===
+ok   null field -> no delete call
+ok   nonzero field -> one delete call
+ok   delete arg0 == field value
+ok   delete arg1 == 0x20
+ok   guest_base pointer preserved
+ok   0041e9a0 clears +0x14
+ok   0041e9a0 clears +0x18
+ok   neighbor +0x10 untouched
+RESULT PASS
+exit=0
+=== harness_40b890_android ===
+   caseA eax=0x00300101 ret=1 ae0=1 c40=0 a2ac20=0 arg=0x0030013c
+ok   caseA returned via function_return
+ok   caseA called only sub_409ae0
+ok   caseA sub_409ae0 arg = matched entry
+ok   caseA AL = 1 (upper EAX undefined)
+   caseB eax=0x00300001 ret=1 ae0=0 c40=1 a2ac20=0 arg=0x00300000
+ok   caseB called only sub_409c40
+ok   caseB sub_409c40 arg = entry0
+ok   caseB AL = 1 (upper EAX undefined)
+   caseC ret=1 ae0=0 c40=0 a2ac20=1 esp=0x00efffd8
+   caseC stack: +4=0x00000001 +8=0x00b3d674 +12=0x00100050
+ok   caseC sub_a2ac20 called once
+ok   caseC arg1 = 1
+ok   caseC arg2 = fmt 0x00b3d674
+ok   caseC arg3 = param_1
+RESULT PASS (0 failures)
+exit=0
+=== harness_40c090_android ===
+ok   caseA sub_a2ac20 called once
+ok   caseA arg1 = 0x10
+ok   caseA arg2 = string 0x00b3d570
+   caseB EAX=0x00000001 ret=1 miss=0
+ok   caseB Walk & bit1 -> 1
+   caseC EAX=0x00000000 ret=1 miss=0
+ok   caseC Walk & bit1 clear -> 0 low byte
+   caseD EAX=0x00000001 ret=1 miss=0
+ok   caseD Idle & bit0 -> 1
+   caseE EAX=0x00000000 ret=1 miss=0
+ok   caseE unknown name -> 0 low byte
+RESULT PASS (0 failures)
+exit=0
+=== harness_416840_android ===
+ok   case1 returned normally
+ok   case1 no calls
+ok   case1 old node1 +0x10 cleared
+ok   case1 old node2 +0x10 cleared
+ok   case1 old list2 node +0x10 cleared
+ok   case1 list head/tail cleared
+ok   case1 ret 4 popped (ESP=SP0+8)
+ok   case2 returned normally
+ok   case2 417310 called once
+ok   case2 417310 saw pointer at tag content after '<'
+ok   case2 list head = node
+ok   case2 list tail = node
+ok   case2 node+0x10 = this
+ok   case2 node+0x28 = 0
+ok   case2 node+0x2c = 0
+ok   case3 returned normally
+ok   case3 417310 called twice
+ok   case3 head = node1
+ok   case3 tail = node2
+ok   case3 node1+0x2c = node2
+ok   case3 node2+0x28 = node1
+ok   case3 node2+0x10 = this
+ok   case3 node2+0x2c = 0
+ok   case4 returned normally
+ok   case4 no calls
+ok   case5 CxxThrowException called
+ok   case5 4185b0 called once
+ok   case5 4185b0 arg0 = 'expected <' literal
+ok   case5 4185b0 arg1 = bad char ptr
+ok   case5 throw obj = 4185b0 ECX/EAX
+ok   case5 throw typeinfo = 0xbfd8a0
+ok   case5 417310 not called
+RESULT PASS (0 failures), return_pc=0x00000000 missing=0 error=0
+exit=0
+=== harness_4223a0_android ===
+ok   case1 returned normally
+ok   case1 no allocation
+ok   case1 this+0x10 size = 5
+ok   case1 this+0x14 cap = 15
+ok   case1 inline bytes = abcde\0
+ok   case1 returns this in EAX
+ok   case1 stdcall popped 0x18 (ESP=0xf0001c)
+ok   case2 returned normally
+ok   case2 one alloc of cap+1 = 0x20
+ok   case2 size = 20
+ok   case2 cap = 0x1f
+ok   case2 this+0 = heap ptr
+ok   case2 heap bytes + NUL
+ok   case3 returned normally
+ok   case3 size 16 cap 0x1f
+ok   case3 alloc 0x20
+RESULT PASS (0 failures), return_pc=0x00000000 missing=0 error=0
+exit=0
+=== harness_430a60_android ===
+ok   case1 returned
+ok   case1 alloc 4 bytes
+ok   case1 vec begin = alloc ptr
+ok   case1 vec end = p+4
+ok   case1 vec cap = p+4
+ok   case1 value stored
+ok   case1 returns puVar2
+ok   case1 ret 8 popped (ESP=0xf0000c)
+ok   case2 returned
+ok   case2 alloc 12 bytes (cap 3)
+ok   case2 new begin
+ok   case2 elem0 copied
+ok   case2 elem1 copied
+ok   case2 new value at index 2
+ok   case2 end/cap = p+12
+ok   case2 returns index-2 ptr
+ok   case3 returned
+ok   case3 value at index 0
+ok   case3 old0 shifted to 1
+ok   case3 old1 shifted to 2
+ok   case3 returns begin ptr
+ok   case4 returned
+ok   case4 old0 in place
+ok   case4 value at index 1
+ok   case4 old1 shifted to 2
+ok   case5 returned
+ok   case5 growth cap 6 -> alloc 24
+ok   case5 value stored
+ok   case5 end = p+4
+ok   case5 cap = p+24
+RESULT PASS (0 failures), return_pc=0x00000000 missing=0 error=0
+exit=0
+=== harness_435350_android ===
+ok   case1 returned normally
+ok   case1 this[0..3] = 0
+ok   case1 this[4..7] = DAT defaults
+ok   case1 this[8] flags = 0
+ok   case1 this[9] = param_1(0)
+ok   case2 returned normally
+ok   case2 this[0..7] copied from param_1 fields
+ok   case2 this[8] flags = 1|2|4 = 7
+ok   case2 this[9] = param_1
+ok   case3 returned normally
+ok   case3 this[8] flags = 0
+ok   case3 this[9] = param_1
+ok   case4 this[8] flags = 2
+RESULT PASS (0 failures), return_pc=0x00000000 missing=0 error=0
+exit=0
+=== harness_4431a0_android ===
+ok   pos returned normally
+ok   pos called RNG once
+ok   pos byte +0 = 1
+ok   pos +4,+8,+c = 0
+ok   pos +10,+14 = 1.0f
+ok   pos +18 = theta(expected)
+ok   pos +1c = 1.0f
+ok   pos +20 = 0x3ba3d70a
+ok   pos +24 = 0x3f8147ae
+ok   pos +28 = 1.0f
+ok   pos +2c..+38 = 1.0f
+ok   pos +3c..+5c = 0
+ok   pos +60=ca16f8, +64=ca16fc
+ok   pos +68=ca16f8, +6c=ca16fc
+ok   pos +70=ca16f8, +74=ca16fc
+ok   pos +78 = -1000.0f
+ok   pos +7c..+88 = 0
+ok   pos +8c = 30
+ok   pos +90,+94 = 0
+ok   pos byte +98 = 0
+ok   pos +9c = -1.0f
+ok   pos +a0 = 0
+ok   pos byte +a4 = 0
+ok   pos returns this in EAX
+ok   pos plain ret popped 4 (ESP=0xf00004)
+ok   neg returned normally
+ok   neg called RNG once
+ok   neg byte +0 = 1
+ok   neg +4,+8,+c = 0
+ok   neg +10,+14 = 1.0f
+ok   neg +18 = theta(expected)
+ok   neg +1c = 1.0f
+ok   neg +20 = 0x3ba3d70a
+ok   neg +24 = 0x3f8147ae
+ok   neg +28 = 1.0f
+ok   neg +2c..+38 = 1.0f
+ok   neg +3c..+5c = 0
+ok   neg +60=ca16f8, +64=ca16fc
+ok   neg +68=ca16f8, +6c=ca16fc
+ok   neg +70=ca16f8, +74=ca16fc
+ok   neg +78 = -1000.0f
+ok   neg +7c..+88 = 0
+ok   neg +8c = 30
+ok   neg +90,+94 = 0
+ok   neg byte +98 = 0
+ok   neg +9c = -1.0f
+ok   neg +a0 = 0
+ok   neg byte +a4 = 0
+ok   neg returns this in EAX
+ok   neg plain ret popped 4 (ESP=0xf00004)
+ok   zero returned normally
+ok   zero called RNG once
+ok   zero byte +0 = 1
+ok   zero +4,+8,+c = 0
+ok   zero +10,+14 = 1.0f
+ok   zero +18 = theta(expected)
+ok   zero +1c = 1.0f
+ok   zero +20 = 0x3ba3d70a
+ok   zero +24 = 0x3f8147ae
+ok   zero +28 = 1.0f
+ok   zero +2c..+38 = 1.0f
+ok   zero +3c..+5c = 0
+ok   zero +60=ca16f8, +64=ca16fc
+ok   zero +68=ca16f8, +6c=ca16fc
+ok   zero +70=ca16f8, +74=ca16fc
+ok   zero +78 = -1000.0f
+ok   zero +7c..+88 = 0
+ok   zero +8c = 30
+ok   zero +90,+94 = 0
+ok   zero byte +98 = 0
+ok   zero +9c = -1.0f
+ok   zero +a0 = 0
+ok   zero byte +a4 = 0
+ok   zero returns this in EAX
+ok   zero plain ret popped 4 (ESP=0xf00004)
+RESULT PASS (0 failures), return_pc=0x00000000 missing=0 error=0
+exit=0
+=== harness_4d5850_android ===
+ok   case1 returned
+ok   case1 count 0
+ok   case1 no erase loop
+ok   case1 no erase-all
+ok   case1 ret 4 popped (ESP=0xf00008)
+ok   case2 returned
+ok   case2 count 1
+ok   case2 erased A
+ok   case2 freed A size 0x14
+ok   case2 no erase-all
+ok   case3 returned
+ok   case3 count 1
+ok   case3 erased B
+ok   case3 freed B
+ok   case4 returned
+ok   case4 count 1
+ok   case4 erased C
+ok   case5 returned
+ok   case5 count 0
+ok   case5 no erase calls
+ok   case6 returned
+ok   case6 count 3 (all equal keys in range)
+ok   case6 no per-node erase
+ok   case6 erase-all helper called once
+ok   case6 erase-all got root B
+ok   case6 head links reset to head
+ok   case6 tree size reset 0
+RESULT PASS (0 failures), return_pc=0x00000000 missing=0 error=0
+exit=0
+=== harness_6b3500_android ===
+ok   case1 returned normally
+ok   case1 returns 1
+ok   case1 418940(ECX=this, 0x10, 0)
+ok   case1 no other helpers
+ok   case1 ret 4 popped (ESP=SP0+8)
+ok   case2 invalid type returns 0
+ok   case2 no helper calls
+ok   case3 returns 1 (bit 0x20000000 clear)
+ok   case3 6af7f0 not called
+ok   case4 returns 1 (tmp bit clear, type 2)
+ok   case4 6af7f0 called with ECX=param_1
+ok   case5a tmp type 1 returns 0
+ok   case5b tmp type 3 returns 0
+ok   case5c tmp bit set returns 0
+ok   case6 flag>=2 type 1 shortcut returns 1
+ok   case6 6afe00 not called (param_1=0)
+ok   case7 returns 0 early on 6afe00
+ok   case7 6afe00(param_1)
+ok   case7 418940 not called
+ok   case8 418940=1 with type 1 not in {0x322,0x362} returns 0
+ok   case8 both helpers called
+ok   case9a type 0x322 exempt returns 1
+ok   case9b type 0x362 exempt returns 1
+ok   case10a this+0x188=0 returns 0
+ok   case10a 418940 short-circuited
+ok   case10b this+0x188=1 returns 0
+ok   case10c byte+0x3b0 returns 0
+ok   case10d byte+0x173 returns 0
+RESULT PASS (0 failures), return_pc=0x00000000 missing=0 error=0
+exit=0

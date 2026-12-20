@@ -7,6 +7,21 @@ Private versioned mirror (git-excluded from public repo):
 (nested repo at `.swarm/recomp-work/.git`; push with
 `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main`).
 
+## UPDATE 4 — ON-DEVICE EVIDENCE CAPTURED; F1.4 FINAL CONTINUE (2026-12-19)
+
+- **Device run DONE**: Motorola Signature (`vantage`, serial `0091035729`),
+  `uname -m`=aarch64, Android 17 / SDK 37, `arm64-v8a`. All 9 real Android
+  Remill harnesses + `skeleton/harness_android` pushed to
+  `/data/local/tmp/isaec/` and executed: every one printed `RESULT PASS`
+  (`RESULT PASS (0 failures)` for real harnesses), `exit=0`.
+- Raw capture: `device-evidence-2026-12-19.txt` (296 lines).
+- **F1.4-GONOGO.md is FINAL: CONTINUE** (kill criteria: arm64 exec PASS,
+  blocker rate 2/30 below 50%; shim path still unprobed — Phase 2 risk).
+- Private commit on branch `docs/225-f14-android-crossbuild` (PR #2 open);
+  public repo untouched apart from one public-safe #225 comment.
+- Remaining Phase 2 work: x87 fallback (Unicorn-style / f80 pass), indirect-call
+  strategy (33,104 sites), Android shim probes, start F2 against the plan.
+
 ## UPDATE 3 — Android cross-build done; F1.4 draft; device evidence PENDING (2026-12-19)
 
 - **x87 decision closed**: GlobalISel also crashes; no cheap f80 lowering. Known
