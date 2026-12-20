@@ -21,6 +21,10 @@ arm64-v8a, 11.5 GB RAM, screen 1264x2780 @ 480 dpi (override 408), unrooted
 - 1200x540 also measured (after owner tapped Start in the phone UI): avg 59.36 FPS
   (p95 60.32), cpuTemp avg 43.9 max 55 °C, gpuTemp avg 43.1 max 49 °C — slightly cooler,
   same FPS. (`adb shell input tap` cannot advance the guest's title screen; owner taps.)
+- **Fullscreen at native 2780x1264 is NOT recommended** (~30 FPS, GPU-bound): the
+  container's Custom screen size alone rendered a small window; enabling fullscreen
+  inside Isaac's own options gave edge-to-edge 2780x1264 at a median 30.9 FPS.
+  Play at 1280x720 (or 1200x540) in the GameNative container for 60 FPS.
 - No Nicalis bytes were committed; game files were installed by Steam inside the app's
   private storage and only screenshots/logs (kept local, gitignored) were captured.
 
@@ -180,14 +184,50 @@ Comparison 1280x720 vs 1200x540: FPS essentially identical (59.53 vs 59.36 avg,
 peak cpuTemp lower (68 vs 55 °C), total slow-frame share 0.87 % vs 1.08 %. Difference is
 within noise for a ~9 min vs ~8.5 min session; 1200x540 is slightly cooler.
 
-## 8. Input latency
+## 8. Fullscreen (native 2780x1264) test
+
+Goal: see whether the phone can render the game fullscreen for play with an external
+gamepad (owner plans to play with a GameSir X5 Lite).
+
+1. Container Screen Size was set to Custom **2780x1264** (landscape; the device rotates
+   the UI to 2780x1264 when GameNative is opened in landscape / the game window is
+   wide). Launching with that alone did NOT give a fullscreen game: the Wine window
+   rendered small (~966x584 px) in the top-left corner (`screen69.png`).
+2. The owner then enabled **fullscreen inside Isaac's own options menu** while the game
+   was running → the game rendered edge-to-edge on 2780x1264 (`screen70.png`), gamescope
+   selecting mode `2780x1264@60Hz` (`logcat-run6.txt`).
+
+Data: `powercontrol/metrics-1797735985178.jsonl` (387 samples, 195.1 s):
+
+| metric | avg | min | max | p95 |
+|---|---|---|---|---|
+| FPS | **34.49** | 22.34 | 60.35 | 59.8 (p50 30.9, p5 29.4) |
+| frameTimeP95Ms | 39.77 | — | 53.32 | 52.2 |
+| frameTimeMaxMs | 52.16 | — | 467.37 | 68.58 |
+| cpuUsagePercent | 35.1 | — | 74.0 | — |
+| gpuUsagePercent (n=232) | 66.2 | — | 74.0 | — |
+| cpuTempC | 46.1 | 43 | 59 | — |
+| gpuTempC | 44.4 | 42 | 48 | — |
+
+Slow frames 14,099 / 23,318 total (60 %). FPS histogram: first ~25-38 s (intro/menu)
+at ~59 FPS (40 samples ≥ 55), then after gameplay started it sat at **~30-32 FPS**
+(243 samples in 28-32, 52 in 32-40). GPU 66 % avg / 74 % max → GPU-bound at 2780x1264
+(4.1x the pixels of 1280x720). Temps were still modest: after the run battery level 100,
+`dumpsys battery` temperature 340 (34.0 °C), thermal_zone10 45300 (45.3 °C).
+
+Conclusion: 2780x1264 fullscreen ≈ **half the frame rate** of 1280x720 (media 30.9 vs
+59.8, 0.87 % vs 60 % slow frames). Recommended play config: Screen Size 1280x720 (or
+1200x540) in the container, Isaac's in-game fullscreen off, scaled by the device/OS.
+The "fullscreen" path is available for a future version / for the recompiler build.
+
+## 9. Input latency
 
 Not measured quantitatively (no tool available that measures end-to-end touch latency).
 Qualitative: owner reported the run was playable with the on-screen overlay gamepad at
 1280x720; overlay buttons are drawn over the game (touch gamepad). No measurable input
 latency figure recorded.
 
-## 9. Blockers / caveats
+## 10. Blockers / caveats
 
 - Steam DRM: `isaac-ng.exe` has a SteamStub `.bind` section; running without a Steam
   client exits code 53 (reproduced host Wine 11.23 and phone). Custom-game route is a dead
@@ -202,18 +242,19 @@ latency figure recorded.
 - Game files installed via Steam into app-private storage — no Nicalis assets copied into
   the repo or committed; screenshots and logs stay local/private in `.swarm/recomp-work/`.
 
-## 10. Artifacts (all local, under `.swarm/recomp-work/phase0/`)
+## 11. Artifacts (all local, under `.swarm/recomp-work/phase0/`)
 
 - `gamenative-v1.4.2.apk` (575 MB; sha256 verified)
-- `screen1.png` … `screen62.png` (UI states, intro, gameplay, config screens)
-- `logcat-run1.txt`, `logcat-run2.txt`, `logcat-run4.txt`, `logcat-run5.txt`
+- `screen1.png` … `screen70.png` (UI states, intro, gameplay, config screens, fullscreen)
+- `logcat-run1.txt`, `logcat-run2.txt`, `logcat-run4.txt`, `logcat-run5.txt`, `logcat-run6.txt`
 - `powercontrol/metrics-1797732231851.jsonl` (run1), `metrics-1797732487141.jsonl` (run2),
-  `metrics-1797734031042.jsonl` (run4, 1280x720), `metrics-1797734807486.jsonl` (run5, 1200x540)
+  `metrics-1797734031042.jsonl` (run4, 1280x720), `metrics-1797734807486.jsonl` (run5, 1200x540),
+  `metrics-1797735985178.jsonl` (run6, 2780x1264 fullscreen)
 - `analyze_metrics.py`, `host-wine-run.sh`, `host-wine-run*.log`, `wineprefix/`
 - GameNative source snapshots (GeneralTab.kt, Container.java, ContainerData.kt,
   ContainerUtils.kt, MainViewModel.kt, PluviaMain.kt, WinHandler.java, strings.xml)
 
-## 11. Next probes
+## 12. Next probes
 
 1. If desired: test Winlator 11.3 as a fallback; test "Kopper" OpenGL driver (per GameNative
    description it presents through compositor and makes frame limiting reach OpenGL titles —
