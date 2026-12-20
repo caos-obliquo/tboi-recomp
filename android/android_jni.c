@@ -169,22 +169,25 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
         return 97;
     }
 
-    char segs[4096], guest[4096], saves[4096], crash[4096];
+    char segs[4096], guest[4096], saves[4096], crash[4096], mods[4096];
     snprintf(segs, sizeof segs, "%s/isaac.segs.bin", root);
     snprintf(guest, sizeof guest, "%s/guest", root);
     snprintf(saves, sizeof saves, "%s/saves", root);
     snprintf(crash, sizeof crash, "%s/crash.txt", root);
+    snprintf(mods, sizeof mods, "%s/mods", root);
 
     fprintf(stderr, "[android] game root: %s\n", root);
     fprintf(stderr, "[android] binary: %s (%s), payload: %s\n",
             "libisaac.so", "aarch64", segs);
 
     mkdir(saves, 0755);
+    mkdir(mods, 0755);
     setenv("HOME", root, 1);
     setenv("XDG_DATA_HOME", root, 1);
     setenv("ISAAC_SAVE_DIR", saves, 1);
     setenv("ISAAC_NATIVE_WINDOW", "1", 1);
-    setenv("ISAAC_NATIVE_MODS", "0", 1);
+    setenv("ISAAC_NATIVE_MODS", "1", 1);
+    setenv("ISAAC_NATIVE_MODS_DIR", mods, 1);
     setenv("PORTMASTER_FULLSCREEN", "1", 1);
     setenv("ISAAC_LOG_TIME", "1", 1);
     setenv("ISAAC_SKIP_SIZE_CHECK", "1", 1);

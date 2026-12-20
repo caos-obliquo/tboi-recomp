@@ -121,6 +121,31 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
   audio actually audible, 30-min soak/thermals, real BT gamepad, pause/resume, 16 KB device
   entry (this device booted the 16 KB-aligned libs fine).
 
+## M5 — playable fixes + PC save/mod import (in progress, 2026-12-20)
+
+- **Touch stick bug**: `android_input.c` `pick(a,b)` returned the pad value (0) for
+  any negative touch axis (`b > a || b < -a` is true for a<0, b=0) → stick down/left
+  dead on both sticks. Fixed to compare |a| vs |b|. All axes now pass both signs.
+- **Face-button layout**: on-screen diamond was A right / B bottom (Xbox glyph hints
+  and in-run shoot-by-position disagree). Now Xbox standard: A bottom, B right,
+  X left, Y top — bits unchanged (A=0x1000, B=0x2000, X=0x4000, Y=0x8000).
+- **Mods on**: `android_jni.c` now sets `ISAAC_NATIVE_MODS=1` +
+  `ISAAC_NATIVE_MODS_DIR=<root>/mods` (was 0). Log at boot: `[native] mods: 31
+  enabled (4 off), 5328 file entries, 77.5 MB`; Lua mods load; MODS menu visible.
+- **PC saves via `scripts/sync-pc.sh`** (upstream `host/import_pc_saves.py`):
+  Steam `userdata/1032403029/250900/remote/rep+persistentgamedata{1,2}.dat` +
+  `rep+gamestate1.dat` → native names; options.ini (native defaults + PC prefs);
+  mod data (13 mods); `<game>/mods` (91 MB) → phone `files/game/mods` and
+  `.../saves`. Test:
+  boot log `22 saved file(s) restored`; FILE 1 shows the house/progress drawing from
+  the PC profile. Note: `CONTINUE` was greyed out (imported gamestate1 not resumable).
+  Caveat: the PC's newest saves are inside REPENTOGON (09R format, `rgon_steam_*`);
+  we import the vanilla 10R `rep+*` files that match our 1.9.7.20 build.
+- **Version**: recomp is on 1.9.7.20.J514 — the current PC release (Nov 25 2026,
+  latest per wiki; no newer patch). REPENTOGON on PC is the older 1.9.7.12 baseline.
+- **Still to check**: real run with sticks, save→continue across restart, audio
+  audible, BT gamepad, START button in menus, 30-min soak.
+
 ## M4–M6 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 
 From `sources/isaac-switch-native/host/` (~37 host files) + `host/native/`:

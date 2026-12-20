@@ -71,10 +71,10 @@ public class ControlsView extends View {
         float r = h * 0.058f;
         float off = h * 0.105f;
         float cx = w * 0.855f, cy = h * 0.60f;
-        setBtn(0, cx + off, cy, r);      /* A */
-        setBtn(1, cx, cy + off, r);      /* B */
-        setBtn(2, cx - off, cy, r);      /* X */
-        setBtn(3, cx, cy - off, r);      /* Y */
+        setBtn(0, cx, cy + off, r);      /* A (bottom, Xbox position) */
+        setBtn(1, cx + off, cy, r);      /* B (right) */
+        setBtn(2, cx - off, cy, r);      /* X (left) */
+        setBtn(3, cx, cy - off, r);      /* Y (top) */
         setBtn(4, w * 0.65f, h * 0.17f, r * 0.80f);   /* L1 */
         setBtn(5, w * 0.93f, h * 0.17f, r * 0.80f);   /* R1 */
         setBtn(6, w * 0.535f, h * 0.085f, r * 0.72f); /* START */

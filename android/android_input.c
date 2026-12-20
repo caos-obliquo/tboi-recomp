@@ -64,7 +64,10 @@ static int16_t dz(int16_t v) {
 }
 
 static int16_t pick(int16_t a, int16_t b) {
-    return (b > a || b < -a) ? b : a;
+    /* choose the source with the larger |magnitude|; zero loses to both signs */
+    int aa = a < 0 ? -(int)a : a;
+    int bb = b < 0 ? -(int)b : b;
+    return bb > aa ? b : a;
 }
 
 int isaac_native_pad_state(int slot, uint8_t *out) {
