@@ -1,0 +1,9 @@
+.git
+.venv
+.podman
+build
+logs
+inputs
+bin
+src/erofey88/.git
+src/upstream/.git

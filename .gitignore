@@ -1,3 +1,17 @@
+# machine-generated / third-party / game-derived
+inputs/
+build/
+logs/
+.venv/
+.podman/
+src/
+tools/steamless/
+android/build/
+android/vendor/
+android/debug.keystore
+*.log
+*.tar
+
 # Large local toolchains / runtimes — re-fetchable, not source of record
 tools/
 wineprefix/
@@ -21,3 +35,6 @@ lifted-wrongbytes/
 
 # Phase 0 stopgap local artifacts (APK, screenshots, logs, metrics)
 phase0/
+
+# opencode-swarm session state (local only)
+.swarm/

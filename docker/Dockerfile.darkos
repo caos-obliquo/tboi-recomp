@@ -1,0 +1,30 @@
+# Lean aarch64 Linux ("darkos"/PortMaster) build image — upstream docker/Dockerfile
+# without the devkitPro/Switch stage. Used only to run host/build_all.py --profile darkos.
+# Build context: /home/caos/tboi-recomp
+FROM python:3.12-slim-bookworm
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends patch \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/isaac/venv \
+ && /opt/isaac/venv/bin/pip install --no-cache-dir -q \
+      pypcode==4.0.1 capstone==5.0.9 pefile==2024.8.26 pillow==13.0.0 brotli==1.2.1
+
+RUN dpkg --add-architecture arm64 \
+ && echo "deb [arch=arm64] http://deb.debian.org/debian bookworm main" \
+      > /etc/apt/sources.list.d/arm64.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+      libsdl2-dev:arm64 libopenal-dev:arm64 libgles-dev:arm64 libegl-dev:arm64 libglvnd-dev:arm64 \
+      pkg-config file \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY src/upstream /opt/isaac/upstream
+COPY src/erofey88/sources/isaac-switch-native/host /opt/isaac/host
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PATH=/opt/isaac/venv/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+ENTRYPOINT ["python", "/opt/isaac/host/build_all.py"]

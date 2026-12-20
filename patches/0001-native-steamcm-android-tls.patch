@@ -1,0 +1,220 @@
+diff --git a/sources/isaac-switch-native/host/native/native_steamcm.c b/sources/isaac-switch-native/host/native/native_steamcm.c
+index 6eeca35..de0d1fe 100644
+--- a/sources/isaac-switch-native/host/native/native_steamcm.c
++++ b/sources/isaac-switch-native/host/native/native_steamcm.c
+@@ -31,7 +31,7 @@
+ #include "native_zip.h"
+ 
+ int isaac_steamcm_available(void) {
+-#ifdef __SWITCH__
++#if defined(__SWITCH__) || defined(__ANDROID__)
+     return 1;
+ #else
+     return 0;
+@@ -60,7 +60,7 @@ static void say(const char *fmt, ...) {
+     g_log(g_log_user, line);
+ }
+ 
+-#ifdef __SWITCH__
++#if defined(__SWITCH__) || defined(__ANDROID__)
+ 
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -71,7 +71,14 @@ static void say(const char *fmt, ...) {
+ #include <sys/time.h>
+ #include <unistd.h>
+ 
++#ifdef __SWITCH__
+ #include <switch.h>
++#else
++/* Android: TLS/HTTPS comes from Java's SSLSocket through android_steam_jni.c;
++ * sockets and certificates are the platform's (system trust store). */
++#include "android_steam_tls.h"
++#include <sys/random.h>
++#endif
+ 
+ #define WS_RECV_MAX  (64u << 10)
+ #define GUNZIP_MAX   (256u << 10)
+@@ -105,6 +112,8 @@ static void set_err(char *err, size_t cap, const char *fmt, ...) {
+     va_end(ap);
+ }
+ 
++#ifdef __SWITCH__
++
+ /* ---- TLS through libnx's ssl service ------------------------------------- */
+ 
+ /* `fd` is our socket; `ssl_fd` the descriptor the ssl service hands back for
+@@ -248,6 +257,55 @@ static int tls_read(isaac_tls *t, void *buf, size_t cap) {
+     return (int)got;
+ }
+ 
++#else /* __ANDROID__: TLS is Java's SSLSocket (android_steam_jni.c) */
++
++typedef struct {
++    int handle;
++} isaac_tls;
++
++static void tls_init(isaac_tls *t) {
++    t->handle = -1;
++}
++
++static void tls_close(isaac_tls *t) {
++    if (t->handle >= 0) isaac_android_tls_close(t->handle);
++    t->handle = -1;
++}
++
++static int tls_open(isaac_tls *t, const char *host, int port, int timeout_ms, char *err, size_t errcap) {
++    tls_init(t);
++    t->handle = isaac_android_tls_open(host, port, timeout_ms, err, errcap);
++    return t->handle >= 0 ? 0 : -1;
++}
++
++static int tls_write_all(isaac_tls *t, const void *data, size_t len) {
++    return isaac_android_tls_write(t->handle, data, len);
++}
++
++/* >0 bytes read, 0 on a clean close, -1 on error/timeout. */
++static int tls_read(isaac_tls *t, void *buf, size_t cap) {
++    return isaac_android_tls_read(t->handle, buf, cap);
++}
++
++#endif
++
++static void plat_random(void *buf, size_t len) {
++#ifdef __SWITCH__
++    randomGet(buf, len);
++#else
++    uint8_t *p = buf;
++    while (len) {
++        ssize_t n = getrandom(p, len, 0);
++        if (n <= 0) {
++            for (size_t i = 0; i < len; ++i) p[i] = (uint8_t)(rand() & 0xff);
++            return;
++        }
++        p += n;
++        len -= (size_t)n;
++    }
++#endif
++}
++
+ /* ---- WebSocket (RFC 6455, binary frames, client side) --------------------- */
+ 
+ static void b64(const uint8_t *in, size_t len, char *out) {
+@@ -269,7 +327,7 @@ static int ws_open(isaac_tls *t, const char *host, const char *path, int port,
+                    int timeout_ms, char *err, size_t errcap) {
+     if (tls_open(t, host, port, timeout_ms, err, errcap) != 0) return -1;
+     uint8_t key[16];
+-    randomGet(key, sizeof key);
++    plat_random(key, sizeof key);
+     char key_b64[32];
+     b64(key, sizeof key, key_b64);
+     char req[512];
+@@ -314,7 +372,7 @@ static int ws_send(isaac_tls *t, const void *payload, size_t len) {
+     uint8_t hdr[14];
+     size_t hlen = 0;
+     uint8_t mask[4];
+-    randomGet(mask, sizeof mask);
++    plat_random(mask, sizeof mask);
+     hdr[0] = 0x82;                              /* FIN + binary */
+     if (len < 126) {
+         hdr[1] = (uint8_t)(0x80 | len);
+@@ -396,7 +454,7 @@ static int ws_recv(isaac_tls *t, void *buf, size_t cap) {
+                 left -= take;
+             }
+             uint8_t pong[6] = { 0x8a, 0x80, 0, 0, 0, 0 };
+-            randomGet(pong + 2, 4);
++            plat_random(pong + 2, 4);
+             if (tls_write_all(t, pong, sizeof pong) != 0) return -1;
+             continue;
+         }
+@@ -602,9 +660,30 @@ static isaac_steamcm g_cm;
+ static int g_ssl_ready;
+ static int g_token_refused;     /* the last logon: Steam turned the token down */
+ 
++/* The console's TLS stack needs an explicit service init; Android's Java
++ * SSLSocket does not, so these are no-ops there. */
++static int ssl_up(char *err, size_t errcap) {
++#ifdef __SWITCH__
++    if (R_FAILED(sslInitialize(1))) {
++        set_err(err, errcap, "sslInitialize failed");
++        return -1;
++    }
++#else
++    (void)err;
++    (void)errcap;
++#endif
++    return 0;
++}
++
++static void ssl_down(void) {
++#ifdef __SWITCH__
++    sslExit();
++#endif
++}
++
+ static uint64_t rand64(void) {
+     uint64_t v = 0;
+-    randomGet(&v, sizeof v);
++    plat_random(&v, sizeof v);
+     return v & 0x7fffffffffffffffull;
+ }
+ 
+@@ -733,7 +812,7 @@ static int cm_logon(const char *token, char *err, size_t errcap) {
+         return -1;
+     }
+     uint8_t machine[60];
+-    randomGet(machine, sizeof machine);
++    plat_random(machine, sizeof machine);
+     static const char name[] = "Isaac on Switch (NRO)";
+     isaac_pbw_init(&w, g_msg_buf, sizeof g_msg_buf);
+     isaac_pbw_varint(&w, 1, 65580);                    /* protocol_version */
+@@ -1130,7 +1209,7 @@ static void cm_transport_close(void *state) {
+     (void)state;
+     tls_close(&g_cm.tls);
+     if (g_ssl_ready) {
+-        sslExit();
++        ssl_down();
+         g_ssl_ready = 0;
+     }
+     memset(&g_cm, 0, sizeof g_cm);
+@@ -1150,10 +1229,7 @@ int isaac_steamcm_open(uint64_t steamid, const char *token, int timeout_ms,
+     g_cm.timeout_ms = timeout_ms;
+     g_cm.steamid = steamid;
+     if (!g_ssl_ready) {
+-        if (R_FAILED(sslInitialize(1))) {
+-            set_err(err, errcap, "sslInitialize failed");
+-            return -1;
+-        }
++        if (ssl_up(err, errcap) != 0) return -1;
+         g_ssl_ready = 1;
+     }
+     char hosts[8][64];
+@@ -1226,17 +1302,14 @@ int isaac_steamcm_revoke(uint64_t steamid, const char *token, int timeout_ms, ch
+ 
+ int isaac_steamcm_web_open(char *err, size_t errcap) {
+     if (g_ssl_ready) return 0;
+-    if (R_FAILED(sslInitialize(1))) {
+-        set_err(err, errcap, "sslInitialize failed");
+-        return -1;
+-    }
++    if (ssl_up(err, errcap) != 0) return -1;
+     g_ssl_ready = 1;
+     return 0;
+ }
+ 
+ void isaac_steamcm_web_close(void) {
+     if (!g_ssl_ready) return;
+-    sslExit();
++    ssl_down();
+     g_ssl_ready = 0;
+ }
+ 
+@@ -1269,7 +1342,7 @@ int isaac_steamcm_webapi(void *user, const char *iface, const char *method,
+     return 0;
+ }
+ 
+-#else /* !__SWITCH__: the PC build has its own Steam client. */
++#else /* neither Switch nor Android: the PC build has its own Steam client. */
+ 
+ int isaac_steamcm_token_refused(void) {
+     return 0;
