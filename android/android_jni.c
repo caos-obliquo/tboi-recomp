@@ -210,6 +210,23 @@ Java_org_tboi_recomp_NativeBridge_requestQuit(JNIEnv *env, jclass cls) {
     isaac_native_request_quit();
 }
 
+/* MenuManager* global and its screen id (+0x40) for the 1.9.7.20 build
+ * (MenuManager::Init loads the pointer at 0x00c9b9a4 and clears [mgr+0x40]). */
+extern uint8_t *recomp_mem_base;
+#define ANDROID_MENU_MGR_PTR 0x00c9b9a4u
+#define ANDROID_GUEST_LIMIT  0x4c100000u
+JNIEXPORT jint JNICALL
+Java_org_tboi_recomp_NativeBridge_menuScreen(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    if (!recomp_mem_base) return -1;
+    uint32_t mgr = 0;
+    memcpy(&mgr, recomp_mem_base + ANDROID_MENU_MGR_PTR, 4);
+    if (!mgr || mgr > ANDROID_GUEST_LIMIT - 0x44u) return -1;
+    int32_t screen = -1;
+    memcpy(&screen, recomp_mem_base + mgr + 0x40u, 4);
+    return (jint)screen;
+}
+
 JNIEXPORT jint JNICALL
 Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
                                         jstring jinternal, jstring jexternal) {

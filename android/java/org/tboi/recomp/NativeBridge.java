@@ -40,4 +40,10 @@ public final class NativeBridge {
 
     /** Ask the game to quit cleanly (Start+Select). */
     public static native void requestQuit();
+
+    /**
+     * Engine MenuManager screen id (3 = main menu paper, 9 = stats, 10 = options,
+     * 16 = mods, ...), or -1 before the manager exists / when unavailable.
+     */
+    public static native int menuScreen();
 }
