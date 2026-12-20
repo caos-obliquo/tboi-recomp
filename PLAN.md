@@ -27,7 +27,7 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 | M0 | Workspace + inputs + source + Steamless proof | input hashes match; repo cloned | **done** |
 | M1 | Build environment (cross toolchain) | `build_all.py --check-only` passes on this host | **done** |
 | M2 | Linux aarch64 baseline build | `dist_aarch64/.../isaac.aarch64` = ELF64 AArch64, ~54.9 MB, SHA256SUMS complete | **done** (61.6 MB PIE, 21m07s; libs copy pending) |
-| M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | |
+| M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | **done** (no Gradle: aapt2+d8+apksigner → 53.7 MB APK) |
 | M4 | First boot on phone | menu renders, 1 run, touch input | |
 | M5 | Playable QA | save/continue, audio, 30-min soak, controller | |
 | M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | |
@@ -71,7 +71,44 @@ Output: `build/isaac-work/out/sd-card` (1.1 GB):
 
 Not runnable on Android as-is: needs KMSDRM + ALSA + glibc.
 
-## M3–M4 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
+## M3 — Android arm64 build — BUILT (2026-12-20)
+
+Staging dir `android/` (kept out of `src/erofey88` so the upstream clone stays pristine), build
+driver `android/build_android.py` (`scripts/build-android.sh`).
+
+- **Window/GL**: `android/native_window_android.c` — replaces `native_window_sdl.c`:
+  ANativeWindow → EGLSurface + EGL/GLES 3.0 context, 960x540 FBO aspect-blitted to the drawable
+  (same layout as darkos), 1x1 pbuffer keeps the context current while paused/no Surface, window
+  surface re-created on resume (context + FBO survive), swap blocks the game thread while paused
+  (`g_paused`/no window → 0% CPU).
+- **Input**: `android/android_input.c` — two sources (0 = touch, 1 = physical gamepad) combined
+  into the 16-byte XInput packet (`isaac_native_pad_state`); Android keycodes → Win32
+  vk/scancode queue (`isaac_input_key`). Java `ControlsView` draws floating left/right sticks
+  (move / shoot) + A, B, X, Y, L1, R1, START, SEL buttons (Start+Sel quits), routes gamepad
+  axes/keys and keyboard; `IsaacActivity` hosts SurfaceView + ControlsView, fullscreen immersive,
+  dispatchKeyEvent/dispatchGenericMotionEvent.
+- **Audio**: OpenAL Soft 1.24.3 built for Android (`android/vendor/openal-soft-1.24.3`,
+  CMake + NDK toolchain, `ALSOFT_BACKEND_OPENSL=ON`, `ANDROID_STL=c++_static`, stripped to
+  1.5 MB) + the existing `native_audio_al.c`.
+- **JNI**: `android/android_jni.c` — `JNI_OnLoad` pipes stdout/stderr → logcat tag `IsaacRecomp`;
+  `NativeBridge.start` sets env (HOME/XDG_DATA_HOME/ISAAC_SAVE_DIR/ISAAC_NATIVE_WINDOW=1/
+  ISAAC_NATIVE_MODS=0/ISAAC_SKIP_SIZE_CHECK=1/ISAAC_CRASH_LOG), finds game payload in
+  `<externalFilesDir>/game` then `<filesDir>/game` (files: `isaac.segs.bin` + `guest/`), calls
+  `isaac_native_main(4, {isaac, segs, guest, main})` on the Java game thread.
+- **APK** (no Gradle): javac --release 8 + d8 + aapt2 link + zip (STORED libs) +
+  zipalign -P 16 -f 4 (16 KB pages) + apksigner (debug keystore `android/debug.keystore`,
+  ignore in git). minSdk 30, targetSdk 34, debuggable, single activity `org.tboi.recomp.IsaacActivity`.
+- **Build**: 128 units compiled with NDK clang `aarch64-linux-android34` (18m51s first time),
+  `libisaac.so` 52.2 MB (NEEDED: libopenal/EGL/GLESv3/android/log/m/log_c; LOAD align 0x4000),
+  `libopenal.so` 1.5 MB, APK `android/build/tboi-recomp-debug.apk` 53.7 MB (verify: 16KB
+  aligned libs at data offsets 16384 / 54755328; JNI + host symbols present).
+- **Untested on hardware yet** (no adb device attached): M4 next — `scripts/device-install.sh`
+  installs APK + pushes payload tar + launches; `adb logcat -s IsaacRecomp`.
+- Open risks for first device run: bionic vs glibc diffs at runtime (only compiled so far),
+  FUSE `access()` / external-files perf for the 1.1 GB `guest/` payload, crash handler/backtrace
+  on bionic, EGL swap/pause edge cases, input mapping/login behaviour.
+
+## M4–M6 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 
 From `sources/isaac-switch-native/host/` (~37 host files) + `host/native/`:
 - NDK clang + bionic sysroot; ET_EXEC→PIE/loader; 16 KB page alignment (Android 15+).

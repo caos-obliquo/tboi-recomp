@@ -6,4 +6,8 @@ logs/
 .podman/
 src/
 tools/steamless/
+android/build/
+android/vendor/
+android/debug.keystore
 *.log
+*.tar
