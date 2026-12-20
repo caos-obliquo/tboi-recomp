@@ -913,15 +913,15 @@ define ptr @sub_41bc20(ptr noalias %state, i32 %program_counter, ptr noalias %me
   %532 = add i32 %527, %531
   store i32 %532, ptr %EBX, align 4
   %533 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext false, i32 noundef %527, i32 noundef 0, i32 noundef %527) #3
-  br i1 %533, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3, label %534
+  br i1 %533, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit6, label %534
 
 534:                                              ; preds = %524
   %535 = icmp ult i32 %532, %527
   %536 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %535, i32 noundef %527, i32 noundef range(i32 0, 256) %531, i32 noundef %532) #3
   %537 = zext i1 %536 to i8
-  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3
+  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit6
 
-_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3: ; preds = %534, %524
+_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit6: ; preds = %534, %524
   %538 = phi i8 [ 1, %524 ], [ %537, %534 ]
   store i8 %538, ptr %529, align 1
   %539 = trunc i32 %532 to i8
@@ -957,7 +957,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3:
   store ptr %528, ptr %MEMORY, align 4
   br label %564
 
-564:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3
+564:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit6
   %565 = load i32, ptr %NEXT_PC, align 4
   store i32 %565, ptr %PC, align 4
   %566 = add i32 %565, 2
@@ -1035,15 +1035,15 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3:
   %619 = add i32 %614, %618
   store i32 %619, ptr %ECX, align 4
   %620 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext false, i32 noundef %614, i32 noundef 0, i32 noundef %614) #3
-  br i1 %620, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit4, label %621
+  br i1 %620, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit7, label %621
 
 621:                                              ; preds = %611
   %622 = icmp ult i32 %619, %614
   %623 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %622, i32 noundef %614, i32 noundef range(i32 0, 256) %618, i32 noundef %619) #3
   %624 = zext i1 %623 to i8
-  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit4
+  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit7
 
-_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit4: ; preds = %621, %611
+_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit7: ; preds = %621, %611
   %625 = phi i8 [ 1, %611 ], [ %624, %621 ]
   store i8 %625, ptr %616, align 1
   %626 = trunc i32 %619 to i8
@@ -1079,7 +1079,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit4:
   store ptr %615, ptr %MEMORY, align 4
   br label %651
 
-651:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit4
+651:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit7
   %652 = load i32, ptr %NEXT_PC, align 4
   store i32 %652, ptr %PC, align 4
   %653 = add i32 %652, 3
@@ -1212,15 +1212,15 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit4:
   store i32 %742, ptr %EAX, align 4
   %743 = icmp ult i32 %741, %735
   %744 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %743, i32 noundef %735, i32 noundef %736, i32 noundef %741) #3
-  br i1 %744, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit6, label %745
+  br i1 %744, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5, label %745
 
 745:                                              ; preds = %732
   %746 = icmp ult i32 %742, %741
   %747 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %746, i32 noundef %741, i32 noundef range(i32 0, 256) %740, i32 noundef %742) #3
   %748 = zext i1 %747 to i8
-  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit6
+  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5
 
-_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit6: ; preds = %745, %732
+_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5: ; preds = %745, %732
   %749 = phi i8 [ 1, %732 ], [ %748, %745 ]
   store i8 %749, ptr %738, align 1
   %750 = trunc i32 %742 to i8
@@ -1258,7 +1258,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit6: ; 
   store ptr %737, ptr %MEMORY, align 4
   br label %777
 
-777:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit6
+777:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5
   %778 = load i32, ptr %NEXT_PC, align 4
   store i32 %778, ptr %PC, align 4
   %779 = add i32 %778, 2
@@ -1339,15 +1339,15 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit6: ; 
   store i32 %834, ptr %EDX, align 4
   %835 = icmp ult i32 %833, %827
   %836 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %835, i32 noundef %827, i32 noundef %828, i32 noundef %833) #3
-  br i1 %836, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit7, label %837
+  br i1 %836, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit4, label %837
 
 837:                                              ; preds = %824
   %838 = icmp ult i32 %834, %833
   %839 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %838, i32 noundef %833, i32 noundef range(i32 0, 256) %832, i32 noundef %834) #3
   %840 = zext i1 %839 to i8
-  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit7
+  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit4
 
-_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit7: ; preds = %837, %824
+_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit4: ; preds = %837, %824
   %841 = phi i8 [ 1, %824 ], [ %840, %837 ]
   store i8 %841, ptr %830, align 1
   %842 = trunc i32 %834 to i8
@@ -1385,7 +1385,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit7: ; 
   store ptr %829, ptr %MEMORY, align 4
   br label %869
 
-869:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit7
+869:                                              ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit4
   %870 = load i32, ptr %NEXT_PC, align 4
   store i32 %870, ptr %PC, align 4
   %871 = add i32 %870, 5
@@ -4623,7 +4623,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit7: ; 
   %3050 = getelementptr inbounds nuw i8, ptr %state, i32 2472
   %3051 = load i32, ptr %3050, align 8
   %3052 = call ptr @__remill_error(ptr noundef nonnull align 16 dereferenceable(3504) %state, i32 noundef %3051, ptr noundef %3037) #4
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
 
 3053:                                             ; preds = %3034
   %3054 = fcmp ogt float %3038, %3039
@@ -4656,14 +4656,14 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit7: ; 
   store i8 0, ptr %3068, align 1
   %3069 = getelementptr inbounds nuw i8, ptr %state, i32 2069
   store i8 0, ptr %3069, align 1
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
 
-_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1: ; preds = %3066, %3049
+_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit: ; preds = %3066, %3049
   %3070 = phi ptr [ %3052, %3049 ], [ %3037, %3066 ]
   store ptr %3070, ptr %MEMORY, align 4
   br label %3071
 
-3071:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1
+3071:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
   %3072 = load i32, ptr %NEXT_PC, align 4
   store i32 %3072, ptr %PC, align 4
   %3073 = add i32 %3072, 2
@@ -5527,7 +5527,7 @@ _ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1: ; pre
   %3655 = getelementptr inbounds nuw i8, ptr %state, i32 2472
   %3656 = load i32, ptr %3655, align 8
   %3657 = call ptr @__remill_error(ptr noundef nonnull align 16 dereferenceable(3504) %state, i32 noundef %3656, ptr noundef %3642) #4
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1
 
 3658:                                             ; preds = %3639
   %3659 = fcmp ogt float %3643, %3644
@@ -5560,14 +5560,14 @@ _ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1: ; pre
   store i8 0, ptr %3673, align 1
   %3674 = getelementptr inbounds nuw i8, ptr %state, i32 2069
   store i8 0, ptr %3674, align 1
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1
 
-_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit: ; preds = %3671, %3654
+_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1: ; preds = %3671, %3654
   %3675 = phi ptr [ %3657, %3654 ], [ %3642, %3671 ]
   store ptr %3675, ptr %MEMORY, align 4
   br label %3676
 
-3676:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
+3676:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit1
   %3677 = load i32, ptr %NEXT_PC, align 4
   store i32 %3677, ptr %PC, align 4
   %3678 = add i32 %3677, 2
@@ -7133,15 +7133,15 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit: 
   %4728 = add i32 %4723, %4727
   store i32 %4728, ptr %ECX, align 4
   %4729 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext false, i32 noundef %4723, i32 noundef 0, i32 noundef %4723) #3
-  br i1 %4729, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit2, label %4730
+  br i1 %4729, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3, label %4730
 
 4730:                                             ; preds = %4720
   %4731 = icmp ult i32 %4728, %4723
   %4732 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %4731, i32 noundef %4723, i32 noundef range(i32 0, 256) %4727, i32 noundef %4728) #3
   %4733 = zext i1 %4732 to i8
-  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit2
+  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3
 
-_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit2: ; preds = %4730, %4720
+_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3: ; preds = %4730, %4720
   %4734 = phi i8 [ 1, %4720 ], [ %4733, %4730 ]
   store i8 %4734, ptr %4725, align 1
   %4735 = trunc i32 %4728 to i8
@@ -7177,7 +7177,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit2:
   store ptr %4724, ptr %MEMORY, align 4
   br label %4760
 
-4760:                                             ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit2
+4760:                                             ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit3
   %4761 = load i32, ptr %NEXT_PC, align 4
   store i32 %4761, ptr %PC, align 4
   %4762 = add i32 %4761, 3
@@ -7310,15 +7310,15 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EE2InIjEEEP6MemoryS8_R5StateT_T0_T1_.exit2:
   store i32 %4851, ptr %EAX, align 4
   %4852 = icmp ult i32 %4850, %4844
   %4853 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %4852, i32 noundef %4844, i32 noundef %4845, i32 noundef %4850) #3
-  br i1 %4853, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit, label %4854
+  br i1 %4853, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit2, label %4854
 
 4854:                                             ; preds = %4841
   %4855 = icmp ult i32 %4851, %4850
   %4856 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %4855, i32 noundef %4850, i32 noundef range(i32 0, 256) %4849, i32 noundef %4851) #3
   %4857 = zext i1 %4856 to i8
-  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
+  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit2
 
-_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; preds = %4854, %4841
+_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit2: ; preds = %4854, %4841
   %4858 = phi i8 [ 1, %4841 ], [ %4857, %4854 ]
   store i8 %4858, ptr %4847, align 1
   %4859 = trunc i32 %4851 to i8
@@ -7356,7 +7356,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; p
   store ptr %4846, ptr %MEMORY, align 4
   br label %4886
 
-4886:                                             ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
+4886:                                             ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit2
   %4887 = load i32, ptr %NEXT_PC, align 4
   store i32 %4887, ptr %PC, align 4
   %4888 = add i32 %4887, 2
@@ -7422,15 +7422,15 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; p
   store i32 %4934, ptr %EDX, align 4
   %4935 = icmp ult i32 %4933, %4927
   %4936 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %4935, i32 noundef %4927, i32 noundef %4928, i32 noundef %4933) #3
-  br i1 %4936, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5, label %4937
+  br i1 %4936, label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit, label %4937
 
 4937:                                             ; preds = %4924
   %4938 = icmp ult i32 %4934, %4933
   %4939 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %4938, i32 noundef %4933, i32 noundef range(i32 0, 256) %4932, i32 noundef %4934) #3
   %4940 = zext i1 %4939 to i8
-  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5
+  br label %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
 
-_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5: ; preds = %4937, %4924
+_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; preds = %4937, %4924
   %4941 = phi i8 [ 1, %4924 ], [ %4940, %4937 ]
   store i8 %4941, ptr %4930, align 1
   %4942 = trunc i32 %4934 to i8
@@ -7468,7 +7468,7 @@ _ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5: ; 
   store ptr %4929, ptr %MEMORY, align 4
   br label %4969
 
-4969:                                             ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit5
+4969:                                             ; preds = %_ZN12_GLOBAL__N_13ADCI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
   %4970 = load i32, ptr %NEXT_PC, align 4
   store i32 %4970, ptr %PC, align 4
   %4971 = add i32 %4970, 3
@@ -7681,17 +7681,277 @@ _ZN12_GLOBAL__N_13SBBI3RnWIjE2RnIjLb1EE2MnIjEEEP6MemoryS8_R5StateT_T0_T1_.exit: 
 5120:                                             ; preds = %_ZN12_GLOBAL__N_13SBBI3RnWIjE2RnIjLb1EE2MnIjEEEP6MemoryS8_R5StateT_T0_T1_.exit
   %5121 = load i32, ptr %NEXT_PC, align 4
   store i32 %5121, ptr %PC, align 4
-  %5122 = add i32 %5121, 0
+  %5122 = add i32 %5121, 6
   store i32 %5122, ptr %NEXT_PC, align 4
-  %5123 = load ptr, ptr %MEMORY, align 4
-  store i32 32, ptr %state, align 16
-  store ptr %5123, ptr %MEMORY, align 4
-  %5124 = load i32, ptr %NEXT_PC, align 4
-  store i32 %5124, ptr %PC, align 4
-  %5125 = load ptr, ptr %MEMORY, align 4
-  %5126 = load i32, ptr %PC, align 4
-  %5127 = tail call ptr @__remill_error(ptr %state, i32 %5126, ptr %5125)
-  ret ptr %5127
+  %5123 = load i32, ptr %DSBASE, align 4
+  %5124 = add i32 13237504, %5123
+  %5125 = load i32, ptr %DSBASE, align 4
+  %5126 = add i32 13237504, %5125
+  %5127 = load i32, ptr %ECX, align 4
+  %5128 = load ptr, ptr %MEMORY, align 4
+  %5129 = call noundef i32 @__remill_read_memory_32(ptr noundef %5128, i32 noundef %5126) #3
+  %5130 = add i32 %5129, %5127
+  %5131 = call noundef ptr @__remill_write_memory_32(ptr noundef %5128, i32 noundef %5124, i32 noundef %5130) #3
+  %5132 = icmp ult i32 %5130, %5129
+  %5133 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %5132, i32 noundef %5129, i32 noundef %5127, i32 noundef %5130) #3
+  %5134 = zext i1 %5133 to i8
+  %5135 = getelementptr inbounds nuw i8, ptr %state, i32 2065
+  store i8 %5134, ptr %5135, align 1
+  %5136 = trunc i32 %5130 to i8
+  %5137 = call range(i8 0, 9) i8 @llvm.ctpop.i8(i8 %5136)
+  %5138 = and i8 %5137, 1
+  %5139 = xor i8 %5138, 1
+  %5140 = getelementptr inbounds nuw i8, ptr %state, i32 2067
+  store i8 %5139, ptr %5140, align 1
+  %5141 = xor i32 %5130, %5129
+  %5142 = xor i32 %5141, %5127
+  %5143 = trunc i32 %5142 to i8
+  %5144 = lshr i8 %5143, 4
+  %5145 = and i8 %5144, 1
+  %5146 = getelementptr inbounds nuw i8, ptr %state, i32 2069
+  store i8 %5145, ptr %5146, align 1
+  %5147 = icmp eq i32 %5130, 0
+  %5148 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_zero(i1 noundef zeroext %5147, i32 noundef %5129, i32 noundef %5127, i32 noundef %5130) #3
+  %5149 = zext i1 %5148 to i8
+  %5150 = getelementptr inbounds nuw i8, ptr %state, i32 2071
+  store i8 %5149, ptr %5150, align 1
+  %5151 = icmp slt i32 %5130, 0
+  %5152 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_sign(i1 noundef zeroext %5151, i32 noundef %5129, i32 noundef %5127, i32 noundef %5130) #3
+  %5153 = zext i1 %5152 to i8
+  %5154 = getelementptr inbounds nuw i8, ptr %state, i32 2073
+  store i8 %5153, ptr %5154, align 1
+  %5155 = lshr i32 %5141, 31
+  %5156 = xor i32 %5130, %5127
+  %5157 = lshr i32 %5156, 31
+  %5158 = add nuw nsw i32 %5155, %5157
+  %5159 = icmp eq i32 %5158, 2
+  %5160 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_overflow(i1 noundef zeroext %5159, i32 noundef %5129, i32 noundef %5127, i32 noundef %5130) #3
+  %5161 = zext i1 %5160 to i8
+  %5162 = getelementptr inbounds nuw i8, ptr %state, i32 2077
+  store i8 %5161, ptr %5162, align 1
+  store ptr %5131, ptr %MEMORY, align 4
+  br label %5163
+
+5163:                                             ; preds = %5120
+  %5164 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5164, ptr %PC, align 4
+  %5165 = add i32 %5164, 6
+  store i32 %5165, ptr %NEXT_PC, align 4
+  %5166 = load i32, ptr %DSBASE, align 4
+  %5167 = add i32 13237508, %5166
+  %5168 = load i32, ptr %DSBASE, align 4
+  %5169 = add i32 13237508, %5168
+  %5170 = load i32, ptr %EDX, align 4
+  %5171 = load ptr, ptr %MEMORY, align 4
+  %5172 = call noundef i32 @__remill_read_memory_32(ptr noundef %5171, i32 noundef %5169) #3
+  %5173 = getelementptr inbounds nuw i8, ptr %state, i32 2065
+  %5174 = load i8, ptr %5173, align 1
+  %5175 = zext i8 %5174 to i32
+  %5176 = add i32 %5172, %5170
+  %5177 = add i32 %5176, %5175
+  %5178 = call noundef ptr @__remill_write_memory_32(ptr noundef %5171, i32 noundef %5167, i32 noundef %5177) #3
+  %5179 = icmp ult i32 %5176, %5172
+  %5180 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %5179, i32 noundef %5172, i32 noundef %5170, i32 noundef %5176) #3
+  br i1 %5180, label %_ZN12_GLOBAL__N_13ADCI3MnWIjE2MnIjE2RnIjLb1EEEEP6MemoryS8_R5StateT_T0_T1_.exit, label %5181
+
+5181:                                             ; preds = %5163
+  %5182 = icmp ult i32 %5177, %5176
+  %5183 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %5182, i32 noundef %5176, i32 noundef range(i32 0, 256) %5175, i32 noundef %5177) #3
+  %5184 = zext i1 %5183 to i8
+  br label %_ZN12_GLOBAL__N_13ADCI3MnWIjE2MnIjE2RnIjLb1EEEEP6MemoryS8_R5StateT_T0_T1_.exit
+
+_ZN12_GLOBAL__N_13ADCI3MnWIjE2MnIjE2RnIjLb1EEEEP6MemoryS8_R5StateT_T0_T1_.exit: ; preds = %5181, %5163
+  %5185 = phi i8 [ 1, %5163 ], [ %5184, %5181 ]
+  store i8 %5185, ptr %5173, align 1
+  %5186 = trunc i32 %5177 to i8
+  %5187 = call range(i8 0, 9) i8 @llvm.ctpop.i8(i8 %5186)
+  %5188 = and i8 %5187, 1
+  %5189 = xor i8 %5188, 1
+  %5190 = getelementptr inbounds nuw i8, ptr %state, i32 2067
+  store i8 %5189, ptr %5190, align 1
+  %5191 = xor i32 %5177, %5172
+  %5192 = xor i32 %5191, %5170
+  %5193 = trunc i32 %5192 to i8
+  %5194 = lshr i8 %5193, 4
+  %5195 = and i8 %5194, 1
+  %5196 = getelementptr inbounds nuw i8, ptr %state, i32 2069
+  store i8 %5195, ptr %5196, align 1
+  %5197 = icmp eq i32 %5177, 0
+  %5198 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_zero(i1 noundef zeroext %5197, i32 noundef %5172, i32 noundef %5170, i32 noundef %5177) #3
+  %5199 = zext i1 %5198 to i8
+  %5200 = getelementptr inbounds nuw i8, ptr %state, i32 2071
+  store i8 %5199, ptr %5200, align 1
+  %5201 = icmp slt i32 %5177, 0
+  %5202 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_sign(i1 noundef zeroext %5201, i32 noundef %5172, i32 noundef %5170, i32 noundef %5177) #3
+  %5203 = zext i1 %5202 to i8
+  %5204 = getelementptr inbounds nuw i8, ptr %state, i32 2073
+  store i8 %5203, ptr %5204, align 1
+  %5205 = lshr i32 %5191, 31
+  %5206 = xor i32 %5177, %5170
+  %5207 = lshr i32 %5206, 31
+  %5208 = add nuw nsw i32 %5205, %5207
+  %5209 = icmp eq i32 %5208, 2
+  %5210 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_overflow(i1 noundef zeroext %5209, i32 noundef %5172, i32 noundef %5170, i32 noundef %5177) #3
+  %5211 = zext i1 %5210 to i8
+  %5212 = getelementptr inbounds nuw i8, ptr %state, i32 2077
+  store i8 %5211, ptr %5212, align 1
+  store ptr %5178, ptr %MEMORY, align 4
+  br label %5213
+
+5213:                                             ; preds = %_ZN12_GLOBAL__N_13ADCI3MnWIjE2MnIjE2RnIjLb1EEEEP6MemoryS8_R5StateT_T0_T1_.exit
+  %5214 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5214, ptr %PC, align 4
+  %5215 = add i32 %5214, 3
+  store i32 %5215, ptr %NEXT_PC, align 4
+  %5216 = load i32, ptr %EBP, align 4
+  %5217 = load i32, ptr %SSBASE, align 4
+  %5218 = sub i32 %5216, 12
+  %5219 = add i32 %5218, %5217
+  %5220 = load ptr, ptr %MEMORY, align 4
+  %5221 = call noundef i32 @__remill_read_memory_32(ptr noundef %5220, i32 noundef %5219) #3
+  store i32 %5221, ptr %ECX, align 4
+  store ptr %5220, ptr %MEMORY, align 4
+  br label %5222
+
+5222:                                             ; preds = %5213
+  %5223 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5223, ptr %PC, align 4
+  %5224 = add i32 %5223, 7
+  store i32 %5224, ptr %NEXT_PC, align 4
+  %5225 = load i32, ptr %FSBASE, align 4
+  %5226 = add i32 0, %5225
+  %5227 = load i32, ptr %ECX, align 4
+  %5228 = load ptr, ptr %MEMORY, align 4
+  %5229 = call noundef ptr @__remill_write_memory_32(ptr noundef %5228, i32 noundef %5226, i32 noundef %5227) #3
+  store ptr %5229, ptr %MEMORY, align 4
+  br label %5230
+
+5230:                                             ; preds = %5222
+  %5231 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5231, ptr %PC, align 4
+  %5232 = add i32 %5231, 1
+  store i32 %5232, ptr %NEXT_PC, align 4
+  %5233 = load ptr, ptr %MEMORY, align 4
+  %5234 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %5235 = load i32, ptr %5234, align 8
+  %5236 = add i32 %5235, 4
+  store i32 %5236, ptr %5234, align 8
+  %5237 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %5238 = load i32, ptr %5237, align 8
+  %5239 = add i32 %5238, %5235
+  %5240 = call noundef i32 @__remill_read_memory_32(ptr noundef %5233, i32 noundef %5239) #3
+  store i32 %5240, ptr %ECX, align 4
+  store ptr %5233, ptr %MEMORY, align 4
+  br label %5241
+
+5241:                                             ; preds = %5230
+  %5242 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5242, ptr %PC, align 4
+  %5243 = add i32 %5242, 1
+  store i32 %5243, ptr %NEXT_PC, align 4
+  %5244 = load ptr, ptr %MEMORY, align 4
+  %5245 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %5246 = load i32, ptr %5245, align 8
+  %5247 = add i32 %5246, 4
+  store i32 %5247, ptr %5245, align 8
+  %5248 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %5249 = load i32, ptr %5248, align 8
+  %5250 = add i32 %5249, %5246
+  %5251 = call noundef i32 @__remill_read_memory_32(ptr noundef %5244, i32 noundef %5250) #3
+  store i32 %5251, ptr %EDI, align 4
+  store ptr %5244, ptr %MEMORY, align 4
+  br label %5252
+
+5252:                                             ; preds = %5241
+  %5253 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5253, ptr %PC, align 4
+  %5254 = add i32 %5253, 1
+  store i32 %5254, ptr %NEXT_PC, align 4
+  %5255 = load ptr, ptr %MEMORY, align 4
+  %5256 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %5257 = load i32, ptr %5256, align 8
+  %5258 = add i32 %5257, 4
+  store i32 %5258, ptr %5256, align 8
+  %5259 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %5260 = load i32, ptr %5259, align 8
+  %5261 = add i32 %5260, %5257
+  %5262 = call noundef i32 @__remill_read_memory_32(ptr noundef %5255, i32 noundef %5261) #3
+  store i32 %5262, ptr %ESI, align 4
+  store ptr %5255, ptr %MEMORY, align 4
+  br label %5263
+
+5263:                                             ; preds = %5252
+  %5264 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5264, ptr %PC, align 4
+  %5265 = add i32 %5264, 1
+  store i32 %5265, ptr %NEXT_PC, align 4
+  %5266 = load ptr, ptr %MEMORY, align 4
+  %5267 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %5268 = load i32, ptr %5267, align 8
+  %5269 = add i32 %5268, 4
+  store i32 %5269, ptr %5267, align 8
+  %5270 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %5271 = load i32, ptr %5270, align 8
+  %5272 = add i32 %5271, %5268
+  %5273 = call noundef i32 @__remill_read_memory_32(ptr noundef %5266, i32 noundef %5272) #3
+  store i32 %5273, ptr %EBX, align 4
+  store ptr %5266, ptr %MEMORY, align 4
+  br label %5274
+
+5274:                                             ; preds = %5263
+  %5275 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5275, ptr %PC, align 4
+  %5276 = add i32 %5275, 2
+  store i32 %5276, ptr %NEXT_PC, align 4
+  %5277 = load i32, ptr %EBP, align 4
+  %5278 = load ptr, ptr %MEMORY, align 4
+  store i32 %5277, ptr %ESP, align 4
+  store ptr %5278, ptr %MEMORY, align 4
+  br label %5279
+
+5279:                                             ; preds = %5274
+  %5280 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5280, ptr %PC, align 4
+  %5281 = add i32 %5280, 1
+  store i32 %5281, ptr %NEXT_PC, align 4
+  %5282 = load ptr, ptr %MEMORY, align 4
+  %5283 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %5284 = load i32, ptr %5283, align 8
+  %5285 = add i32 %5284, 4
+  store i32 %5285, ptr %5283, align 8
+  %5286 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %5287 = load i32, ptr %5286, align 8
+  %5288 = add i32 %5287, %5284
+  %5289 = call noundef i32 @__remill_read_memory_32(ptr noundef %5282, i32 noundef %5288) #3
+  store i32 %5289, ptr %EBP, align 4
+  store ptr %5282, ptr %MEMORY, align 4
+  br label %5290
+
+5290:                                             ; preds = %5279
+  %5291 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5291, ptr %PC, align 4
+  %5292 = add i32 %5291, 3
+  store i32 %5292, ptr %NEXT_PC, align 4
+  %5293 = load ptr, ptr %MEMORY, align 4
+  %5294 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %5295 = load i32, ptr %5294, align 8
+  %5296 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %5297 = load i32, ptr %5296, align 8
+  %5298 = add i32 %5297, %5295
+  %5299 = call noundef i32 @__remill_read_memory_32(ptr noundef %5293, i32 noundef %5298) #3
+  %5300 = getelementptr inbounds nuw i8, ptr %state, i32 2472
+  store i32 %5299, ptr %5300, align 8
+  store i32 %5299, ptr %NEXT_PC, align 4
+  %5301 = load i32, ptr %5294, align 8
+  %5302 = add i32 16, %5301
+  store i32 %5302, ptr %5294, align 8
+  store ptr %5293, ptr %MEMORY, align 4
+  %5303 = load i32, ptr %NEXT_PC, align 4
+  store i32 %5303, ptr %PC, align 4
+  %5304 = load ptr, ptr %MEMORY, align 4
+  %5305 = load i32, ptr %PC, align 4
+  %5306 = tail call ptr @__remill_function_return(ptr %state, i32 %5305, ptr %5304)
+  ret ptr %5306
 }
 
 ; Function Attrs: noduplicate noinline nounwind optnone
@@ -7754,6 +8014,9 @@ declare dso_local ptr @__remill_error(ptr noundef nonnull align 16 dereferenceab
 declare ptr @sub_418a50(ptr noalias, i32, ptr noalias)
 
 declare ptr @sub_b114cf(ptr noalias, i32, ptr noalias)
+
+; Function Attrs: noduplicate noinline nounwind optnone
+declare dso_local ptr @__remill_function_return(ptr noundef nonnull align 1, i32 noundef, ptr noundef) #0
 
 attributes #0 = { noduplicate noinline nounwind optnone "frame-pointer"="all" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "tune-cpu"="generic" }
 attributes #1 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }

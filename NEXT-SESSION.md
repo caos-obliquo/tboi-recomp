@@ -7,7 +7,31 @@ Private versioned mirror (git-excluded from public repo):
 (nested repo at `.swarm/recomp-work/.git`; push with
 `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main`).
 
-## NEXT CHAT PLAN — finish F2 Remill spike (ordered, small steps)
+## UPDATE 2 — F2 Remill spike COMPLETE (2026-12-19 late session)
+
+- **10/10 selected funcs host-validated PASS** (`remill-harness/`): 0x435350
+  13/13, 0x40c090 9/9, 0x40b890 10/10, 0x4223a0 16/16, 0x430a60 30/30,
+  0x4d5850 26/26, 0x4431a0 75/75, 0x40a300 37/37, 0x416840 32/32, 0x6b3500
+  28/28. Shared `harness_remill.h`; `ws_table.h` (whitespace table VA 0xb3e660).
+- **30 functions lifted** (10 selected + 20 extension; last 5: 0x748580:465,
+  0xa84770:248, 0xa3b180:539, 0x6dfcb0:714, 0x7d42c0:834). Slice-length audit
+  (`check_slice_len.py`, `body-ranges.txt` via `DumpBodyRanges.java`): all 30
+  match span max_end-start+1; 6 extension lifts re-lifted at span: 0x40a0d0
+  229, 0x40bfa0 240, 0x41bc20 955, 0x70a590 243, 0x943210 661, 0x96c4c0 351.
+- **28/30 compile to AArch64**; 0x40a300 and 0x40a0d0 remain x86_fp80 lowering
+  failures at -O0/-O1/-O2. Decision: keep IR + host validation; do not block
+  F2; later options: IR pass for x87 f80 -> double/integer, or hand-port from
+  decompile.
+- **Memory blowup root cause**: remill-lift-22 OOM'd at ~9.3-10.6 GB on slices
+  containing a direct self-call (0x7d42c0, 0x748580). Fix:
+  `lift_selfcall_patch.py` (patch self-call rel32 -> 0x41414141, rename
+  sub_41414141 -> sub_<va>). Always lift with `lift_one_cap.sh <va:size>`
+  (ulimit -v 6 GiB, timeout 300); `check_selfcalls.py` pre-checks.
+- Remaining: private commit+push (repo-local identity, never -c user.name),
+  public-safe #225 comment, ask user re: pe_vaddr RVA issue, Phase 1 gate
+  decision; user will run history rewrite ("rewrite commits") for attribution.
+
+## NEXT CHAT PLAN — finish F2 Remill spike (ordered, small steps; SUPERSEDED by UPDATE 2)
 
 0. Read this file + `remill-build-recipe.md` only. Ignore stale swarm reminders
    (clean-room parked); do NOT run swarm workflow. Never touch 9 dirty public docs.

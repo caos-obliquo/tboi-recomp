@@ -478,7 +478,7 @@ define ptr @sub_943210(ptr noalias %state, i32 %program_counter, ptr noalias %me
   store ptr %266, ptr %MEMORY, align 4
   br label %2892
 
-267:                                              ; preds = %2987, %233
+267:                                              ; preds = %3176, %2987, %233
   %268 = load i32, ptr %NEXT_PC, align 4
   store i32 %268, ptr %PC, align 4
   %269 = add i32 %268, 3
@@ -2291,7 +2291,7 @@ define ptr @sub_943210(ptr noalias %state, i32 %program_counter, ptr noalias %me
 
 1495:                                             ; preds = %1487
   store i32 %1490, ptr %EAX, align 4
-  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
+  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1
 
 1496:                                             ; preds = %1487
   %1497 = icmp slt i32 %1490, 0
@@ -2331,13 +2331,13 @@ define ptr @sub_943210(ptr noalias %state, i32 %program_counter, ptr noalias %me
   %1521 = getelementptr inbounds nuw i8, ptr %state, i32 2077
   %1522 = zext i1 %1505 to i8
   store i8 %1522, ptr %1521, align 1
-  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
+  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1
 
-_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; preds = %1503, %1495
+_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1: ; preds = %1503, %1495
   store ptr %1493, ptr %MEMORY, align 4
   br label %1523
 
-1523:                                             ; preds = %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
+1523:                                             ; preds = %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1
   %1524 = load i32, ptr %NEXT_PC, align 4
   store i32 %1524, ptr %PC, align 4
   %1525 = add i32 %1524, 6
@@ -2544,7 +2544,7 @@ _ZN12_GLOBAL__N_13SHLI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; p
 
 1644:                                             ; preds = %1636
   store i32 %1639, ptr %EAX, align 4
-  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1
+  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
 
 1645:                                             ; preds = %1636
   %1646 = icmp slt i32 %1639, 0
@@ -2584,13 +2584,13 @@ _ZN12_GLOBAL__N_13SHLI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; p
   %1670 = getelementptr inbounds nuw i8, ptr %state, i32 2077
   %1671 = zext i1 %1654 to i8
   store i8 %1671, ptr %1670, align 1
-  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1
+  br label %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
 
-_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1: ; preds = %1652, %1644
+_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; preds = %1652, %1644
   store ptr %1642, ptr %MEMORY, align 4
   br label %1672
 
-1672:                                             ; preds = %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit1
+1672:                                             ; preds = %_ZN12_GLOBAL__N_13SHRI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit
   %1673 = load i32, ptr %NEXT_PC, align 4
   store i32 %1673, ptr %PC, align 4
   %1674 = add i32 %1673, 2
@@ -3624,7 +3624,7 @@ _ZN12_GLOBAL__N_19DIVedxeaxI2RnIjLb1EEEEP6MemoryS4_R5StateT_2InIjE.exit: ; preds
   %2356 = getelementptr inbounds nuw i8, ptr %state, i32 2472
   %2357 = load i32, ptr %2356, align 8
   %2358 = call ptr @__remill_error(ptr noundef nonnull align 16 dereferenceable(3504) %state, i32 noundef %2357, ptr noundef %2343) #4
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
 
 2359:                                             ; preds = %2340
   %2360 = fcmp ogt float %2344, %2345
@@ -3657,14 +3657,14 @@ _ZN12_GLOBAL__N_19DIVedxeaxI2RnIjLb1EEEEP6MemoryS4_R5StateT_2InIjE.exit: ; preds
   store i8 0, ptr %2374, align 1
   %2375 = getelementptr inbounds nuw i8, ptr %state, i32 2069
   store i8 0, ptr %2375, align 1
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
 
-_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2: ; preds = %2372, %2355
+_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit: ; preds = %2372, %2355
   %2376 = phi ptr [ %2358, %2355 ], [ %2343, %2372 ]
   store ptr %2376, ptr %MEMORY, align 4
   br label %2377
 
-2377:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2
+2377:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
   %2378 = load i32, ptr %NEXT_PC, align 4
   store i32 %2378, ptr %PC, align 4
   %2379 = add i32 %2378, 2
@@ -3906,7 +3906,7 @@ _ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2: ; pre
   %2530 = getelementptr inbounds nuw i8, ptr %state, i32 2472
   %2531 = load i32, ptr %2530, align 8
   %2532 = call ptr @__remill_error(ptr noundef nonnull align 16 dereferenceable(3504) %state, i32 noundef %2531, ptr noundef %2517) #4
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2
 
 2533:                                             ; preds = %2514
   %2534 = fcmp ogt float %2518, %2519
@@ -3939,14 +3939,14 @@ _ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2: ; pre
   store i8 0, ptr %2548, align 1
   %2549 = getelementptr inbounds nuw i8, ptr %state, i32 2069
   store i8 0, ptr %2549, align 1
-  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
+  br label %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2
 
-_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit: ; preds = %2546, %2529
+_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2: ; preds = %2546, %2529
   %2550 = phi ptr [ %2532, %2529 ], [ %2517, %2546 ]
   store ptr %2550, ptr %MEMORY, align 4
   br label %2551
 
-2551:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit
+2551:                                             ; preds = %_ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit2
   %2552 = load i32, ptr %NEXT_PC, align 4
   store i32 %2552, ptr %PC, align 4
   %2553 = add i32 %2552, 5
@@ -4687,17 +4687,229 @@ _ZN12_GLOBAL__N_16COMISSI2VnI8vec128_tES3_EEP6MemoryS5_R5StateT_T0_.exit: ; pred
 3028:                                             ; preds = %3017
   %3029 = load i32, ptr %NEXT_PC, align 4
   store i32 %3029, ptr %PC, align 4
-  %3030 = add i32 %3029, 0
+  %3030 = add i32 %3029, 8
   store i32 %3030, ptr %NEXT_PC, align 4
-  %3031 = load ptr, ptr %MEMORY, align 4
-  store i32 32, ptr %state, align 16
-  store ptr %3031, ptr %MEMORY, align 4
-  %3032 = load i32, ptr %NEXT_PC, align 4
-  store i32 %3032, ptr %PC, align 4
+  %3031 = load i32, ptr %DSBASE, align 4
+  %3032 = add i32 13131620, %3031
   %3033 = load ptr, ptr %MEMORY, align 4
-  %3034 = load i32, ptr %PC, align 4
-  %3035 = tail call ptr @__remill_error(ptr %state, i32 %3034, ptr %3033)
-  ret ptr %3035
+  %3034 = load i64, ptr %XMM0, align 1
+  %3035 = call noundef ptr @__remill_write_memory_64(ptr noundef %3033, i32 noundef %3032, i64 noundef %3034) #3
+  store ptr %3035, ptr %MEMORY, align 4
+  br label %3036
+
+3036:                                             ; preds = %3028
+  %3037 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3037, ptr %PC, align 4
+  %3038 = add i32 %3037, 5
+  store i32 %3038, ptr %NEXT_PC, align 4
+  %3039 = load i32, ptr %DSBASE, align 4
+  %3040 = add i32 13131628, %3039
+  %3041 = load i32, ptr %EAX, align 4
+  %3042 = load ptr, ptr %MEMORY, align 4
+  %3043 = call noundef ptr @__remill_write_memory_32(ptr noundef %3042, i32 noundef %3040, i32 noundef %3041) #3
+  store ptr %3043, ptr %MEMORY, align 4
+  br label %3044
+
+3044:                                             ; preds = %3036
+  %3045 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3045, ptr %PC, align 4
+  %3046 = add i32 %3045, 5
+  store i32 %3046, ptr %NEXT_PC, align 4
+  %3047 = load i32, ptr %NEXT_PC, align 4
+  %3048 = add i32 %3047, 1888249
+  %3049 = load i32, ptr %NEXT_PC, align 4
+  %3050 = load ptr, ptr %MEMORY, align 4
+  %3051 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %3052 = load i32, ptr %3051, align 8
+  %3053 = add i32 %3052, -4
+  %3054 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %3055 = load i32, ptr %3054, align 8
+  %3056 = add i32 %3053, %3055
+  %3057 = call noundef ptr @__remill_write_memory_32(ptr noundef %3050, i32 noundef %3056, i32 noundef %3049) #3
+  store i32 %3053, ptr %3051, align 8
+  %3058 = getelementptr inbounds nuw i8, ptr %state, i32 2472
+  store i32 %3048, ptr %3058, align 8
+  store i32 %3048, ptr %NEXT_PC, align 4
+  store i32 %3049, ptr %RETURN_PC, align 4
+  store ptr %3057, ptr %MEMORY, align 4
+  %3059 = load ptr, ptr %MEMORY, align 4
+  %3060 = load i32, ptr %PC, align 4
+  %3061 = call ptr @sub_b10482(ptr %state, i32 %3060, ptr %3059)
+  %3062 = load i32, ptr %RETURN_PC, align 4
+  store i32 %3062, ptr %NEXT_PC, align 4
+  br label %3063
+
+3063:                                             ; preds = %3044
+  %3064 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3064, ptr %PC, align 4
+  %3065 = add i32 %3064, 3
+  store i32 %3065, ptr %NEXT_PC, align 4
+  %3066 = load i32, ptr %ESP, align 4
+  %3067 = load ptr, ptr %MEMORY, align 4
+  %3068 = add i32 4, %3066
+  store i32 %3068, ptr %ESP, align 4
+  %3069 = icmp ult i32 %3068, %3066
+  %3070 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %3069, i32 noundef %3066, i32 noundef 4, i32 noundef %3068) #3
+  %3071 = zext i1 %3070 to i8
+  %3072 = getelementptr inbounds nuw i8, ptr %state, i32 2065
+  store i8 %3071, ptr %3072, align 1
+  %3073 = trunc i32 %3068 to i8
+  %3074 = call range(i8 0, 9) i8 @llvm.ctpop.i8(i8 %3073)
+  %3075 = and i8 %3074, 1
+  %3076 = xor i8 %3075, 1
+  %3077 = getelementptr inbounds nuw i8, ptr %state, i32 2067
+  store i8 %3076, ptr %3077, align 1
+  %3078 = xor i32 %3068, %3066
+  %3079 = xor i32 %3078, 4
+  %3080 = trunc i32 %3079 to i8
+  %3081 = lshr i8 %3080, 4
+  %3082 = and i8 %3081, 1
+  %3083 = getelementptr inbounds nuw i8, ptr %state, i32 2069
+  store i8 %3082, ptr %3083, align 1
+  %3084 = icmp eq i32 %3068, 0
+  %3085 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_zero(i1 noundef zeroext %3084, i32 noundef %3066, i32 noundef 4, i32 noundef %3068) #3
+  %3086 = zext i1 %3085 to i8
+  %3087 = getelementptr inbounds nuw i8, ptr %state, i32 2071
+  store i8 %3086, ptr %3087, align 1
+  %3088 = icmp slt i32 %3068, 0
+  %3089 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_sign(i1 noundef zeroext %3088, i32 noundef %3066, i32 noundef 4, i32 noundef %3068) #3
+  %3090 = zext i1 %3089 to i8
+  %3091 = getelementptr inbounds nuw i8, ptr %state, i32 2073
+  store i8 %3090, ptr %3091, align 1
+  %3092 = lshr i32 %3078, 31
+  %3093 = xor i32 %3068, 4
+  %3094 = lshr i32 %3093, 31
+  %3095 = add nuw nsw i32 %3092, %3094
+  %3096 = icmp eq i32 %3095, 2
+  %3097 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_overflow(i1 noundef zeroext %3096, i32 noundef %3066, i32 noundef 4, i32 noundef %3068) #3
+  %3098 = zext i1 %3097 to i8
+  %3099 = getelementptr inbounds nuw i8, ptr %state, i32 2077
+  store i8 %3098, ptr %3099, align 1
+  store ptr %3067, ptr %MEMORY, align 4
+  br label %3100
+
+3100:                                             ; preds = %3063
+  %3101 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3101, ptr %PC, align 4
+  %3102 = add i32 %3101, 7
+  store i32 %3102, ptr %NEXT_PC, align 4
+  %3103 = load i32, ptr %EBP, align 4
+  %3104 = load i32, ptr %SSBASE, align 4
+  %3105 = sub i32 %3103, 4
+  %3106 = add i32 %3105, %3104
+  %3107 = load ptr, ptr %MEMORY, align 4
+  %3108 = call noundef ptr @__remill_write_memory_32(ptr noundef %3107, i32 noundef %3106, i32 noundef -1) #3
+  store ptr %3108, ptr %MEMORY, align 4
+  br label %3109
+
+3109:                                             ; preds = %3100
+  %3110 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3110, ptr %PC, align 4
+  %3111 = add i32 %3110, 5
+  store i32 %3111, ptr %NEXT_PC, align 4
+  %3112 = load ptr, ptr %MEMORY, align 4
+  %3113 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %3114 = load i32, ptr %3113, align 8
+  %3115 = add i32 %3114, -4
+  %3116 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %3117 = load i32, ptr %3116, align 8
+  %3118 = add i32 %3115, %3117
+  %3119 = call noundef ptr @__remill_write_memory_32(ptr noundef %3112, i32 noundef %3118, i32 noundef 13345088) #3
+  store i32 %3115, ptr %3113, align 8
+  store ptr %3119, ptr %MEMORY, align 4
+  br label %3120
+
+3120:                                             ; preds = %3109
+  %3121 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3121, ptr %PC, align 4
+  %3122 = add i32 %3121, 5
+  store i32 %3122, ptr %NEXT_PC, align 4
+  %3123 = load i32, ptr %NEXT_PC, align 4
+  %3124 = add i32 %3123, 1887369
+  %3125 = load i32, ptr %NEXT_PC, align 4
+  %3126 = load ptr, ptr %MEMORY, align 4
+  %3127 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %3128 = load i32, ptr %3127, align 8
+  %3129 = add i32 %3128, -4
+  %3130 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %3131 = load i32, ptr %3130, align 8
+  %3132 = add i32 %3129, %3131
+  %3133 = call noundef ptr @__remill_write_memory_32(ptr noundef %3126, i32 noundef %3132, i32 noundef %3125) #3
+  store i32 %3129, ptr %3127, align 8
+  %3134 = getelementptr inbounds nuw i8, ptr %state, i32 2472
+  store i32 %3124, ptr %3134, align 8
+  store i32 %3124, ptr %NEXT_PC, align 4
+  store i32 %3125, ptr %RETURN_PC, align 4
+  store ptr %3133, ptr %MEMORY, align 4
+  %3135 = load ptr, ptr %MEMORY, align 4
+  %3136 = load i32, ptr %PC, align 4
+  %3137 = call ptr @sub_b10126(ptr %state, i32 %3136, ptr %3135)
+  %3138 = load i32, ptr %RETURN_PC, align 4
+  store i32 %3138, ptr %NEXT_PC, align 4
+  br label %3139
+
+3139:                                             ; preds = %3120
+  %3140 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3140, ptr %PC, align 4
+  %3141 = add i32 %3140, 3
+  store i32 %3141, ptr %NEXT_PC, align 4
+  %3142 = load i32, ptr %ESP, align 4
+  %3143 = load ptr, ptr %MEMORY, align 4
+  %3144 = add i32 4, %3142
+  store i32 %3144, ptr %ESP, align 4
+  %3145 = icmp ult i32 %3144, %3142
+  %3146 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %3145, i32 noundef %3142, i32 noundef 4, i32 noundef %3144) #3
+  %3147 = zext i1 %3146 to i8
+  %3148 = getelementptr inbounds nuw i8, ptr %state, i32 2065
+  store i8 %3147, ptr %3148, align 1
+  %3149 = trunc i32 %3144 to i8
+  %3150 = call range(i8 0, 9) i8 @llvm.ctpop.i8(i8 %3149)
+  %3151 = and i8 %3150, 1
+  %3152 = xor i8 %3151, 1
+  %3153 = getelementptr inbounds nuw i8, ptr %state, i32 2067
+  store i8 %3152, ptr %3153, align 1
+  %3154 = xor i32 %3144, %3142
+  %3155 = xor i32 %3154, 4
+  %3156 = trunc i32 %3155 to i8
+  %3157 = lshr i8 %3156, 4
+  %3158 = and i8 %3157, 1
+  %3159 = getelementptr inbounds nuw i8, ptr %state, i32 2069
+  store i8 %3158, ptr %3159, align 1
+  %3160 = icmp eq i32 %3144, 0
+  %3161 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_zero(i1 noundef zeroext %3160, i32 noundef %3142, i32 noundef 4, i32 noundef %3144) #3
+  %3162 = zext i1 %3161 to i8
+  %3163 = getelementptr inbounds nuw i8, ptr %state, i32 2071
+  store i8 %3162, ptr %3163, align 1
+  %3164 = icmp slt i32 %3144, 0
+  %3165 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_sign(i1 noundef zeroext %3164, i32 noundef %3142, i32 noundef 4, i32 noundef %3144) #3
+  %3166 = zext i1 %3165 to i8
+  %3167 = getelementptr inbounds nuw i8, ptr %state, i32 2073
+  store i8 %3166, ptr %3167, align 1
+  %3168 = lshr i32 %3154, 31
+  %3169 = xor i32 %3144, 4
+  %3170 = lshr i32 %3169, 31
+  %3171 = add nuw nsw i32 %3168, %3170
+  %3172 = icmp eq i32 %3171, 2
+  %3173 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_overflow(i1 noundef zeroext %3172, i32 noundef %3142, i32 noundef 4, i32 noundef %3144) #3
+  %3174 = zext i1 %3173 to i8
+  %3175 = getelementptr inbounds nuw i8, ptr %state, i32 2077
+  store i8 %3174, ptr %3175, align 1
+  store ptr %3143, ptr %MEMORY, align 4
+  br label %3176
+
+3176:                                             ; preds = %3139
+  %3177 = load i32, ptr %NEXT_PC, align 4
+  store i32 %3177, ptr %PC, align 4
+  %3178 = add i32 %3177, 5
+  store i32 %3178, ptr %NEXT_PC, align 4
+  %3179 = load i32, ptr %NEXT_PC, align 4
+  %3180 = sub i32 %3179, 596
+  %3181 = load ptr, ptr %MEMORY, align 4
+  %3182 = getelementptr inbounds nuw i8, ptr %state, i32 2472
+  store i32 %3180, ptr %3182, align 8
+  store i32 %3180, ptr %NEXT_PC, align 4
+  store ptr %3181, ptr %MEMORY, align 4
+  br label %267
 }
 
 ; Function Attrs: noduplicate noinline nounwind optnone
@@ -4786,6 +4998,13 @@ declare ptr @sub_b10170(ptr noalias, i32, ptr noalias)
 
 ; Function Attrs: noduplicate noinline nounwind optnone
 declare dso_local i64 @__remill_read_memory_64(ptr noundef, i32 noundef) #0
+
+; Function Attrs: noduplicate noinline nounwind optnone
+declare dso_local ptr @__remill_write_memory_64(ptr noundef, i32 noundef, i64 noundef) #0
+
+declare ptr @sub_b10482(ptr noalias, i32, ptr noalias)
+
+declare ptr @sub_b10126(ptr noalias, i32, ptr noalias)
 
 attributes #0 = { noduplicate noinline nounwind optnone "frame-pointer"="all" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "tune-cpu"="generic" }
 attributes #1 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }

@@ -2653,17 +2653,122 @@ _ZN12_GLOBAL__N_13SBBI3RnWIjE2RnIjLb1EES4_EEP6MemoryS6_R5StateT_T0_T1_.exit: ; p
 1775:                                             ; preds = %1764
   %1776 = load i32, ptr %NEXT_PC, align 4
   store i32 %1776, ptr %PC, align 4
-  %1777 = add i32 %1776, 0
+  %1777 = add i32 %1776, 3
   store i32 %1777, ptr %NEXT_PC, align 4
-  %1778 = load ptr, ptr %MEMORY, align 4
-  store i32 32, ptr %state, align 16
-  store ptr %1778, ptr %MEMORY, align 4
-  %1779 = load i32, ptr %NEXT_PC, align 4
-  store i32 %1779, ptr %PC, align 4
-  %1780 = load ptr, ptr %MEMORY, align 4
-  %1781 = load i32, ptr %PC, align 4
-  %1782 = tail call ptr @__remill_error(ptr %state, i32 %1781, ptr %1780)
-  ret ptr %1782
+  %1778 = load i32, ptr %ECX, align 4
+  %1779 = load i32, ptr %EAX, align 4
+  %1780 = load i32, ptr %DSBASE, align 4
+  %1781 = add i32 %1779, 8
+  %1782 = add i32 %1781, %1780
+  %1783 = load ptr, ptr %MEMORY, align 4
+  %1784 = call noundef i32 @__remill_read_memory_32(ptr noundef %1783, i32 noundef %1782) #3
+  %1785 = add i32 %1784, %1778
+  store i32 %1785, ptr %ECX, align 4
+  %1786 = icmp ult i32 %1785, %1778
+  %1787 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_carry(i1 noundef zeroext %1786, i32 noundef %1778, i32 noundef %1784, i32 noundef %1785) #3
+  %1788 = zext i1 %1787 to i8
+  %1789 = getelementptr inbounds nuw i8, ptr %state, i32 2065
+  store i8 %1788, ptr %1789, align 1
+  %1790 = trunc i32 %1785 to i8
+  %1791 = call range(i8 0, 9) i8 @llvm.ctpop.i8(i8 %1790)
+  %1792 = and i8 %1791, 1
+  %1793 = xor i8 %1792, 1
+  %1794 = getelementptr inbounds nuw i8, ptr %state, i32 2067
+  store i8 %1793, ptr %1794, align 1
+  %1795 = xor i32 %1785, %1778
+  %1796 = xor i32 %1795, %1784
+  %1797 = trunc i32 %1796 to i8
+  %1798 = lshr i8 %1797, 4
+  %1799 = and i8 %1798, 1
+  %1800 = getelementptr inbounds nuw i8, ptr %state, i32 2069
+  store i8 %1799, ptr %1800, align 1
+  %1801 = icmp eq i32 %1785, 0
+  %1802 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_zero(i1 noundef zeroext %1801, i32 noundef %1778, i32 noundef %1784, i32 noundef %1785) #3
+  %1803 = zext i1 %1802 to i8
+  %1804 = getelementptr inbounds nuw i8, ptr %state, i32 2071
+  store i8 %1803, ptr %1804, align 1
+  %1805 = icmp slt i32 %1785, 0
+  %1806 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_sign(i1 noundef zeroext %1805, i32 noundef %1778, i32 noundef %1784, i32 noundef %1785) #3
+  %1807 = zext i1 %1806 to i8
+  %1808 = getelementptr inbounds nuw i8, ptr %state, i32 2073
+  store i8 %1807, ptr %1808, align 1
+  %1809 = lshr i32 %1795, 31
+  %1810 = xor i32 %1785, %1784
+  %1811 = lshr i32 %1810, 31
+  %1812 = add nuw nsw i32 %1809, %1811
+  %1813 = icmp eq i32 %1812, 2
+  %1814 = call noundef zeroext i1 (i1, ...) @__remill_flag_computation_overflow(i1 noundef zeroext %1813, i32 noundef %1778, i32 noundef %1784, i32 noundef %1785) #3
+  %1815 = zext i1 %1814 to i8
+  %1816 = getelementptr inbounds nuw i8, ptr %state, i32 2077
+  store i8 %1815, ptr %1816, align 1
+  store ptr %1783, ptr %MEMORY, align 4
+  br label %1817
+
+1817:                                             ; preds = %1775
+  %1818 = load i32, ptr %NEXT_PC, align 4
+  store i32 %1818, ptr %PC, align 4
+  %1819 = add i32 %1818, 2
+  store i32 %1819, ptr %NEXT_PC, align 4
+  %1820 = load i32, ptr %ECX, align 4
+  %1821 = load ptr, ptr %MEMORY, align 4
+  store i32 %1820, ptr %EAX, align 4
+  store ptr %1821, ptr %MEMORY, align 4
+  br label %1822
+
+1822:                                             ; preds = %1817
+  %1823 = load i32, ptr %NEXT_PC, align 4
+  store i32 %1823, ptr %PC, align 4
+  %1824 = add i32 %1823, 2
+  store i32 %1824, ptr %NEXT_PC, align 4
+  %1825 = load i32, ptr %EBP, align 4
+  %1826 = load ptr, ptr %MEMORY, align 4
+  store i32 %1825, ptr %ESP, align 4
+  store ptr %1826, ptr %MEMORY, align 4
+  br label %1827
+
+1827:                                             ; preds = %1822
+  %1828 = load i32, ptr %NEXT_PC, align 4
+  store i32 %1828, ptr %PC, align 4
+  %1829 = add i32 %1828, 1
+  store i32 %1829, ptr %NEXT_PC, align 4
+  %1830 = load ptr, ptr %MEMORY, align 4
+  %1831 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %1832 = load i32, ptr %1831, align 8
+  %1833 = add i32 %1832, 4
+  store i32 %1833, ptr %1831, align 8
+  %1834 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %1835 = load i32, ptr %1834, align 8
+  %1836 = add i32 %1835, %1832
+  %1837 = call noundef i32 @__remill_read_memory_32(ptr noundef %1830, i32 noundef %1836) #3
+  store i32 %1837, ptr %EBP, align 4
+  store ptr %1830, ptr %MEMORY, align 4
+  br label %1838
+
+1838:                                             ; preds = %1827
+  %1839 = load i32, ptr %NEXT_PC, align 4
+  store i32 %1839, ptr %PC, align 4
+  %1840 = add i32 %1839, 3
+  store i32 %1840, ptr %NEXT_PC, align 4
+  %1841 = load ptr, ptr %MEMORY, align 4
+  %1842 = getelementptr inbounds nuw i8, ptr %state, i32 2312
+  %1843 = load i32, ptr %1842, align 8
+  %1844 = getelementptr inbounds nuw i8, ptr %state, i32 2120
+  %1845 = load i32, ptr %1844, align 8
+  %1846 = add i32 %1845, %1843
+  %1847 = call noundef i32 @__remill_read_memory_32(ptr noundef %1841, i32 noundef %1846) #3
+  %1848 = getelementptr inbounds nuw i8, ptr %state, i32 2472
+  store i32 %1847, ptr %1848, align 8
+  store i32 %1847, ptr %NEXT_PC, align 4
+  %1849 = load i32, ptr %1842, align 8
+  %1850 = add i32 8, %1849
+  store i32 %1850, ptr %1842, align 8
+  store ptr %1841, ptr %MEMORY, align 4
+  %1851 = load i32, ptr %NEXT_PC, align 4
+  store i32 %1851, ptr %PC, align 4
+  %1852 = load ptr, ptr %MEMORY, align 4
+  %1853 = load i32, ptr %PC, align 4
+  %1854 = tail call ptr @__remill_function_return(ptr %state, i32 %1853, ptr %1852)
+  ret ptr %1854
 }
 
 ; Function Attrs: noduplicate noinline nounwind optnone
@@ -2707,9 +2812,6 @@ declare dso_local zeroext i8 @__remill_read_memory_8(ptr noundef, i32 noundef) #
 declare dso_local ptr @__remill_function_return(ptr noundef nonnull align 1, i32 noundef, ptr noundef) #0
 
 declare dso_local zeroext i1 @__remill_compare_slt(i1 noundef zeroext) #2
-
-; Function Attrs: noduplicate noinline nounwind optnone
-declare dso_local ptr @__remill_error(ptr noundef nonnull align 16 dereferenceable(3504), i32 noundef, ptr noundef) #0
 
 attributes #0 = { noduplicate noinline nounwind optnone "frame-pointer"="all" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "tune-cpu"="generic" }
 attributes #1 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
