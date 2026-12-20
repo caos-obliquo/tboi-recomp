@@ -1,0 +1,9 @@
+# machine-generated / third-party / game-derived
+inputs/
+build/
+logs/
+.venv/
+.podman/
+src/
+tools/steamless/
+*.log
