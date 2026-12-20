@@ -37,7 +37,7 @@ First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.
 - Pretty project README: centered icon, shields.io badges, star-history chart,
   title/run screenshots and the current verification matrix.
 - Release asset: `tboi-recomp-debug.apk` (54 MB, sha256
-  `68e893792b1bc9a13de509ee56dc36b1842746e437f093deacebe90796f2c8ae`).
+  `e795047ad283336a2e8b7b3af2f4449ded6ed3bf78f536a4bc9ce0d3dd50ceb8`).
 
 ### Changed
 - Repository cleaned for the Android-port project: removed the stale Phase 1
@@ -51,6 +51,9 @@ First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.
 - Updated issue/PR templates for the Android port.
 - Rewrote README for the current project state, release, Steam Cloud sync,
   latest-update runbook and verification matrix.
+- Resized the emo hair on the app icon (`scripts/make_icon.py`, 45→36 grid
+  cells wide, 13→8 cells above the sprite top) so the Tainted Lost face stays
+  dominant while the hair still frames the head.
 
 ### Fixed
 - Touch sticks: negative axes were dead (`pick()` compared signed values).

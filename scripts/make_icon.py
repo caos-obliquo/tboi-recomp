@@ -82,9 +82,10 @@ def build() -> Image.Image:
     cimg = char.resize((round(cw), round(ch)), Image.Resampling.NEAREST)
     im.alpha_composite(cimg, (round(cpos[0]), round(cpos[1])))
 
-    # Emo hair: width 45 grid cells, top 13 cells above the sprite top.
-    hair_w_cells = 45
-    hair_top_cells = 13
+    # Emo hair: width 36 grid cells, top 8 cells above the sprite top.
+    # Tuned down from 45/13 so the hair frames the face without dominating it.
+    hair_w_cells = 36
+    hair_top_cells = 8
     hw = hair_w_cells * cell
     hh = hw * hair.height / hair.width
     himg = hair.resize((round(hw), round(hh)), Image.Resampling.LANCZOS)

@@ -71,7 +71,7 @@
 
 Current debug APK (after icon/gap/credit changes):
 `android/build/tboi-recomp-debug.apk` — 53.8 MB, sha256
-`68e893792b1bc9a13de509ee56dc36b1842746e437f093deacebe90796f2c8ae`.
+`e795047ad283336a2e8b7b3af2f4449ded6ed3bf78f536a4bc9ce0d3dd50ceb8`.
 
 Detailed milestone history and remaining checks are in [PLAN.md](PLAN.md);
 change history is in [CHANGELOG.md](CHANGELOG.md); the session handoff is
