@@ -38,7 +38,7 @@ Public community release of the Android arm64 port.
   phone serial, Steam userdata id, private repo links, and hardcoded
   `/home/caos` defaults now use `$HOME`/`Path.home()`/script-relative paths.
 - README now documents the actual on-screen controls, including STR+SEL quit,
-  and links the browsing-style touch HUD roadmap in issue #13.
+  and links the browsing-style touch HUD roadmap in issue #17.
 - APK rebuild: 56,448,072 bytes, sha256
   `a4a6e6dcba7f271fe550f0bc67ed8cb922e0278f54c5670dbe9c3868d160f2a9`.
 
