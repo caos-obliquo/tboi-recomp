@@ -179,10 +179,12 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
   real-token Steam sync test (#9), `check-latest.sh` (#10), achievements (#8) and
   the browsing-style touch HUD (#13). Release v0.1.0 carries the debug APK
   (pending creation). Public repo gets only a public-safe status comment on #225.
-- App/repo icon added: 64x64 Tainted Lost "existential dread" grunge pixel art
-  (`scripts/make_icon.py` → SVG, 512px `docs/media/icon.png`, Android mipmaps
-  48–192px) wired via manifest and aapt2 resource compile. README rewritten
-  with icon, badges, star-history chart and title/run screenshots.
+- App/repo icon added: exact Tainted Lost sad sprite and brown-room background
+  from the user's screenshot plus the cleaned emo-SpongeBob hair silhouette
+  (`scripts/make_icon.py` from `scripts/icon_assets/` → 512px
+  `docs/media/icon.png`, embedded-PNG SVG, Android mipmaps 48–192px) wired via
+  manifest and aapt2 resource compile. README rewritten with icon, badges,
+  star-history chart and title/run screenshots.
 
 ## M4–M6 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 
