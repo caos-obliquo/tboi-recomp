@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/icon.png" width="160" alt="Emo-hair Isaac icon" />
+<img src="docs/media/icon.png" width="160" alt="TBOI Recomp Tainted Lost grunge icon" />
 
 # TBOI Recomp — Repentance+ on Android
 
@@ -71,7 +71,7 @@
 
 Current debug APK (after icon/gap/credit changes):
 `android/build/tboi-recomp-debug.apk` — 53.8 MB, sha256
-`ae71f4d4b6d6a1e7cf10b7eb875fd4029ccc74c8292a89d3b1e3f00b8612eaaf`.
+`d927f12b9913afd64210136be264da9f34124318dbbb3739a932a20ddf7566a7`.
 
 Detailed milestone history and remaining checks are in [PLAN.md](PLAN.md);
 change history is in [CHANGELOG.md](CHANGELOG.md); the session handoff is
@@ -105,7 +105,7 @@ scripts/device-install.sh                        adb install + payload push + la
 scripts/sync-pc.sh                               manual PC saves + mods import over adb
 scripts/push-steam-token.sh                      install steam-token.txt on the phone
 scripts/verify-apk.py                            APK inspection (alignment, ELF, JNI symbols)
-scripts/make_icon.py                             regenerate app/repo icon from the 32x32 grid
+scripts/make_icon.py                             regenerate app/repo icon (64x64 Tainted Lost grunge)
 docker/Dockerfile.darkos                         alternative darkos image for a normal Docker host
 .github/workflows/ci.yml                         repo sanity + syntax CI
 ```

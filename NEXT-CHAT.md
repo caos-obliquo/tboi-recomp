@@ -5,8 +5,9 @@
 > 1.9.7.20 missing-function trap (`0x0042e3e0`, run start) with
 > `android/android_isaac_gaps.c` + host_trap dispatch hook. Added the main-menu
 > credit `RECOMP BY CAOS-OBLIQUO` in the game's Team Meat font, and the
-> emo-hair pixel-art app/repo icon (`scripts/make_icon.py`, manifest + aapt2
-> resources). README rewritten with icon, badges, star-history chart and
+> 64x64 Tainted Lost "existential dread" grunge app/repo icon
+> (`scripts/make_icon.py`, manifest + aapt2 resources; dripping red TBOI +
+> white RECOMP). README rewritten with icon, badges, star-history chart and
 > screenshots.
 >
 > Steam Cloud sync code is compiled for Android and the offline path is
