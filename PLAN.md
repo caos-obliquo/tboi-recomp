@@ -105,7 +105,7 @@ driver `android/build_android.py` (`scripts/build-android.sh`).
   aligned libs at data offsets 16384 / 54755328; JNI + host symbols present).
 ## M4 — first boot on phone — BOOT WORKS (2026-12-20)
 
-Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial 0091035729).
+Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial `<phone-serial>`).
 - Install path that works: `scripts/device-install.sh` → `adb install -r` + payload extracted
   with `run-as org.tboi.recomp` into the app's internal `files/game` (external
   `/sdcard/Android/data/.../files/game` is NOT readable by the app: adb-shell-created files are
@@ -134,7 +134,7 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
   `ISAAC_NATIVE_MODS_DIR=<root>/mods` (was 0). Log at boot: `[native] mods: 31
   enabled (4 off), 5328 file entries, 77.5 MB`; Lua mods load; MODS menu visible.
 - **PC saves via `scripts/sync-pc.sh`** (upstream `host/import_pc_saves.py`):
-  Steam `userdata/1032403029/250900/remote/rep+persistentgamedata{1,2}.dat` +
+  Steam `userdata/<steam-userdata-id>/250900/remote/rep+persistentgamedata{1,2}.dat` +
   `rep+gamestate1.dat` → native names; options.ini (native defaults + PC prefs);
   mod data (13 mods); `<game>/mods` (91 MB) → phone `files/game/mods` and
   `.../saves`. Test:

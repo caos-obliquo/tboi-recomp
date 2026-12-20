@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.0] — 2026-12-20
+
+Public community release of the Android arm64 port.
+
+### Added
+- On-screen **R** (reset/restart run) and **CTL** (`Ctrl` — drop trinket/card,
+  Tainted swap mechanics) buttons in `ControlsView.java`; they send Android
+  key events `KEYCODE_R` / `KEYCODE_CTRL_LEFT` through `NativeBridge.keyEvent`
+  to the native key queue, and release their key on touch-up/cancel.
+- Public README overhaul: banner, release/stars/forks/last-commit badges,
+  animated gameplay preview (`.webp`), refreshed device screenshots, touch
+  control table, controller/saves/Steam Cloud/install/build/update sections,
+  star history, credits and legal disclaimer.
+- `scripts/make_readme_media.py` — regenerates `docs/media/banner.webp` and
+  `docs/media/gameplay.webp` from the device screenshots.
+- `NOTICE.md` — unofficial-fan-project and copyright/attribution notice.
+- Repository is now public at `caos-obliquo/tboi-recomp` (the old clean-room
+  repository is preserved as `caos-obliquo/tboi-recomp-cleanroom`).
+
+### Changed
+- Sanitized private/local data from tracked docs and scripts: personal paths,
+  phone serial, Steam userdata id, private repo links, and hardcoded
+  `/home/caos` defaults now use `$HOME`/`Path.home()`/script-relative paths.
+- README now documents the actual on-screen controls, including STR+SEL quit,
+  and links the browsing-style touch HUD roadmap in issue #13.
+- APK rebuild: 56,448,072 bytes, sha256
+  `a4a6e6dcba7f271fe550f0bc67ed8cb922e0278f54c5670dbe9c3868d160f2a9`.
+
 ## [0.1.0] — 2026-12-20
 
 First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.

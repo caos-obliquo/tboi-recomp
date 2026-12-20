@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Static sanity check of the built APK / native libs (no writes)."""
+import os
 import subprocess
 import sys
 import zipfile
@@ -8,8 +9,8 @@ from pathlib import Path
 AND = Path(__file__).resolve().parent.parent / "android"
 OUT = AND / "build"
 APK = OUT / "tboi-recomp-debug.apk"
-NDK = Path("/home/caos/Android/ndk/29.0.14206865")
-BT = Path("/home/caos/Android/build-tools/37.0.0")
+NDK = Path(os.environ.get("ANDROID_NDK", str(Path.home() / "Android/ndk/29.0.14206865")))
+BT = Path(os.environ.get("ANDROID_BUILD_TOOLS", str(Path.home() / "Android/build-tools/37.0.0")))
 READELF = NDK / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 AAPT2 = BT / "aapt2"
 
