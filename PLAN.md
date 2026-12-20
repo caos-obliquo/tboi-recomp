@@ -25,8 +25,8 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 | # | Milestone | Exit test | Status |
 |---|---|---|---|
 | M0 | Workspace + inputs + source + Steamless proof | input hashes match; repo cloned | **done** |
-| M1 | Build environment (cross toolchain) | `build_all.py --check-only` passes on this host | next |
-| M2 | Linux aarch64 baseline build | `dist_aarch64/.../isaac.aarch64` = ELF64 AArch64, ~54.9 MB, SHA256SUMS complete | |
+| M1 | Build environment (cross toolchain) | `build_all.py --check-only` passes on this host | **done** |
+| M2 | Linux aarch64 baseline build | `dist_aarch64/.../isaac.aarch64` = ELF64 AArch64, ~54.9 MB, SHA256SUMS complete | running |
 | M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | |
 | M4 | First boot on phone | menu renders, 1 run, touch input | |
 | M5 | Playable QA | save/continue, audio, 30-min soak, controller | |
@@ -35,30 +35,24 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 Fast fallback while M1–M4 run: `tboi.online` (WASM recomp, plays in Android Chrome now) or
 GameNative (Steam route) — both require nothing from this repo.
 
-## M1 — build environment (the current blocker)
+## M1 — build environment — DONE (2026-12-20)
 
-`build_darkos.sh` expects Docker (not installed). `podman 6.2.1` is installed but its graph driver
-fails on this filesystem (`overlay` unsupported over ext4) and only `vfs` is available without
-`fuse-overlayfs`; disk is at 95% (19 GB free) so a vfs-expanded devkitA64 image (~7.35 GB) is risky.
+Container route used, with two workarounds for this host:
+- `podman build` fails here (`mount overlay over build context: no such device`); rootless **podman
+  run** works with an isolated root + `--storage-driver=vfs`.
+- So the image was built without buildah: `podman run python:3.12-slim-bookworm`, apt-install
+  `patch`, venv + pinned pip deps, then the arm64 multiarch packages (`gcc-aarch64-linux-gnu`,
+  `libc6-dev-arm64-cross`, `libsdl2-dev:arm64`, `libopenal-dev:arm64`, `libgles-dev:arm64`,
+  `libegl-dev:arm64`, `libglvnd-dev:arm64`, `pkg-config`, `file`), then `podman cp` upstream
+  (`src/upstream` @ 22be498) and `host/` in, then `podman commit` → `localhost/isaac-darkos-lite`
+  (916 MB, in `.podman/`).
+- Alternative `docker/Dockerfile.darkos` kept for a normal docker host.
 
-Route A — container (preferred if storage cooperates)
-1. Try isolated rootless podman: `podman --root ./.podman/storage --runroot ./.podman/run --storage-driver=vfs …`
-   (or install `fuse-overlayfs` / docker — needs sudo, ask first).
-2. Build image: `docker build --build-arg WITH_DARKOS=1 -t isaac-darkos -f docker/Dockerfile .`
-   (shim: put a `docker -> podman` wrapper on PATH; scripts only call `docker build/run/image`/`cat`).
-3. Run `GAME=… EXE=…/inputs/isaac-ng.exe.unpacked.exe tools/build_darkos.sh`.
+Check: `scripts/build-darkos.sh --check-only` → `Game v1.9.7.20; executable, game folder, disk and
+memory are fine.` (must run as container root — rootless podman maps it to the host user; `-u`
+breaks `/work` writes).
 
-Route B — host-native (no container)
-1. `uv venv --python 3.12 .venv`; install `pypcode==4.0.1 capstone==5.0.9 pefile pillow brotli`.
-2. Fetch pinned upstream (`xreamm1/the-browsing-of-isaac` @ `22be498c…`), Lua 5.3.3 tarball.
-3. Download Zig 0.17.1 **linux-x86_64**, use `zig cc -target aarch64-linux-gnu` (replaces `zigcc.exe`).
-4. Fetch Debian bookworm arm64 sysroot libs (SDL2, OpenAL, GLESv2, EGL, KHR header) like the
-   Dockerfile's `--add-architecture arm64` apt step, into a local sysroot.
-5. Run `host/build_all.py --profile darkos` with env pointing at the above (patched wrapper around
-   `build_port.py`, which is Windows-only today).
-
-Expected cost: image download + build ≈ few GB, full build ≈ 13 min on 16 GB (stage times in
-BUILDING.md: tables 2:56, lift 5:34, compile 4:01, plus tools download ~350 MB).
+The earlier Route B notes (host-native zig/uv) are now unused.
 
 ## M3–M4 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 
