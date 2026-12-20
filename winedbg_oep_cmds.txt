@@ -1,9 +1,0 @@
-break * 0xb10b27
-cont
-info regs
-x /16bx 0xb10b27
-x /16bx 0x401000
-x /16bx 0x411000
-info share
-kill
-quit

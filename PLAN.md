@@ -30,7 +30,7 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 | M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | **done** (no Gradle: aapt2+d8+apksigner → 53.7 MB APK) |
 | M4 | First boot on phone | menu renders, 1 run, touch input | **done (boot)** — cutscene → FILE SELECT, 60 fps (16–17 ms/frame), touch A works, OpenAL up |
 | M5 | Playable QA | save/continue, audio, 30-min soak, controller | **in progress** — PC save/mod import, mods on, touch fixes, Steam Cloud sync code |
-| M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | **in progress** — debug APK + release v0.1.0 |
+| M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | **in progress** — v0.1.0 debug APK release published; on-device QR sign-in still open |
 
 Fast fallback while M1–M4 run: `tboi.online` (WASM recomp, plays in Android Chrome now) or
 GameNative (Steam route) — both require nothing from this repo.
@@ -92,7 +92,8 @@ driver `android/build_android.py` (`scripts/build-android.sh`).
   1.5 MB) + the existing `native_audio_al.c`.
 - **JNI**: `android/android_jni.c` — `JNI_OnLoad` pipes stdout/stderr → logcat tag `IsaacRecomp`;
   `NativeBridge.start` sets env (HOME/XDG_DATA_HOME/ISAAC_SAVE_DIR/ISAAC_NATIVE_WINDOW=1/
-  ISAAC_NATIVE_MODS=0/ISAAC_SKIP_SIZE_CHECK=1/ISAAC_CRASH_LOG), finds game payload in
+  `ISAAC_NATIVE_MODS=0` initially, flipped to 1 + `ISAAC_NATIVE_MODS_DIR` in M5;
+  ISAAC_SKIP_SIZE_CHECK=1/ISAAC_CRASH_LOG), finds game payload in
   `<externalFilesDir>/game` then `<filesDir>/game` (files: `isaac.segs.bin` + `guest/`), calls
   `isaac_native_main(4, {isaac, segs, guest, main})` on the Java game thread.
 - **APK** (no Gradle): javac --release 8 + d8 + aapt2 link + zip (STORED libs) +
@@ -157,6 +158,20 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
 - Upstream Android additions tracked as `patches/0001-native-steamcm-android-tls.patch`.
 - **Still to check**: real run with sticks, save→continue across restart, audio
   audible, BT gamepad, START button in menus, 30-min soak.
+
+## Repository cleanup + release — v0.1.0 (2026-12-20)
+
+- Removed the stale Phase 1 feasibility workspace from `main`: `F1.*`, `GOALS.md`,
+  `NEXT-SESSION.md`, `phase0-stopgap.md`, `remill-build-recipe.md`, probe/Wine/Ghidra
+  scripts and logs, `ghidra_scripts/`, `lifted/`, `remill-harness/`, `skeleton/`.
+  Everything removed stays reachable in git history and PRs #1–#3.
+- Kept active set: `android/`, `scripts/`, `patches/`, `docker/Dockerfile.darkos`,
+  `.github/`, README/PLAN/CHANGELOG/NEXT-CHAT, LICENSE, `.gitignore`, `.dockerignore`.
+- CI updated for the current project (sanity + Python/shell syntax + required files +
+  INTERNET permission + no tracked `.swarm/`); issue/PR templates refreshed.
+- Private repo: issue #4 tracks the Android port; tracking issues opened for the
+  real-token Steam sync test, `check-latest.sh`, and remaining M5 QA. Release v0.1.0
+  carries the debug APK. Public repo gets only a public-safe status comment on #225.
 
 ## M4–M6 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 

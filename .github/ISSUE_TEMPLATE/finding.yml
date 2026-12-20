@@ -1,5 +1,5 @@
-name: Reverse-engineering finding
-description: A measured observation about the shipped game binary
+name: Finding
+description: A measured observation about the game binary, Android port or Steam Cloud
 title: "finding: "
 labels: ["finding"]
 type: Task
@@ -8,14 +8,14 @@ body:
     id: observation
     attributes:
       label: Observation
-      description: What was measured, with the command or tool that produced it.
+      description: What was measured, with the command, device or tool that produced it.
     validations:
       required: true
   - type: textarea
     id: evidence
     attributes:
       label: Evidence
-      description: Exact output, file/artifact path, and what could not be established.
+      description: Exact output, file/artifact path, logcat excerpt, and what could not be established.
     validations:
       required: true
   - type: textarea

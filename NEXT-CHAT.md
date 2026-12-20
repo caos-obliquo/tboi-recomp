@@ -3,9 +3,11 @@
 > **Status update (2026-12-20, after this handoff was written):** Goal 1 code is
 > implemented — Steam Cloud engine compiled for Android, TLS via Java SSLSocket,
 > pull before launch / push on exit, token push script, `INTERNET` permission;
-> offline path verified. Pending: real-token sync test (QR login session started),
-> Goal 2 runbook script `scripts/check-latest.sh`. See README.md / CHANGELOG.md /
-> PLAN.md for the current state.
+> offline path verified. Pending: real-token sync test (QR login timed out once),
+> Goal 2 runbook script `scripts/check-latest.sh`. Repository cleaned of stale
+> Phase 1 material; private repo synced to GitHub with release v0.1.0 and tracking
+> issues; CI/templates updated. See README.md / CHANGELOG.md / PLAN.md for current
+> state.
 
 You are continuing work on a static recompilation of **The Binding of Isaac: Repentance+**
 (PC 1.9.7.20.J514) running natively on an Android phone. This is plain chat work in
@@ -25,7 +27,9 @@ current today (see below), so goal 2 is mostly verification + a runbook.
 
 ## Where things are (exact paths)
 
-Workspace repo: `/home/caos/tboi-recomp` (git; latest commit `ec1898c`).
+Workspace repo: `/home/caos/tboi-recomp` (git; private remote
+`caos-obliquo/tboi-recomp-private`; latest release v0.1.0; the original handoff
+commit was `ec1898c`, and the repo was cleaned/updated on 2026-12-20).
 - `PLAN.md` — current state, milestones, fixes, open items. `README.md` — layout/usage.
 - `NEXT-CHAT.md` — this file.
 - `android/` — the port's own platform layer:
