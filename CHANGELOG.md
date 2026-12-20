@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `HISTORY.md` — project history from the first lift through the public release.
+- `SECURITY.md` — private vulnerability reporting and sensitive-data policy.
+- Full credits for all base projects and reference work: the-browsing-of-isaac,
+  erofey88/isaac-repentance-plus-native-aarch64, tboi-recomp-cleanroom and
+  REPENTOGON.
+
+### Changed
+- README cleaned up for the public repository: removed the duplicated
+  "Star history" heading, linked the project history and refreshed credits.
+- PR/issue templates and PLAN wording updated for the public-repository state.
+
 ## [0.2.0] — 2026-12-20
 
 Public community release of the Android arm64 port.

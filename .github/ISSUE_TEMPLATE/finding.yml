@@ -19,10 +19,10 @@ body:
     validations:
       required: true
   - type: textarea
-    id: public_safe_summary
+    id: public_summary
     attributes:
-      label: Public-safe summary
-      description: One sentence that can go on the public tracker without game-derived bytes.
+      label: Public summary
+      description: One-sentence summary suitable for the public tracker, with no personal data or game-derived bytes.
     validations:
       required: true
   - type: textarea

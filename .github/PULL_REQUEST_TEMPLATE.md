@@ -13,12 +13,13 @@ Closes #
 - [ ] CI or repo workflow
 - [ ] Documentation
 
-## Private-repo boundary
+## Repository boundaries
 
 - [ ] No game binaries (`*.exe`, `*.dll`, `*.iso`), toolchains (`tools/`),
       Wine prefix, or Ghidra project files were committed.
-- [ ] No Nicalis-derived content was copied into the public clean-room repo.
-- [ ] Anything game-derived stays private in this repository or local disk.
+- [ ] No game data, Steam tokens, account identifiers, personal paths, device
+      serial numbers or save files were committed.
+- [ ] `.swarm/`, local build output and debug keystores remain untracked.
 
 ## Verification performed
 

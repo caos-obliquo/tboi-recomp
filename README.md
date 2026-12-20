@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-GPL--3.0-d7c9a7?style=for-the-badge&labelColor=1d1512)](LICENSE)
 
 [Download APK](https://github.com/caos-obliquo/tboi-recomp/releases/latest) ·
-[Changelog](CHANGELOG.md) · [Plan](PLAN.md) · [Issues](https://github.com/caos-obliquo/tboi-recomp/issues)
+[History](HISTORY.md) · [Changelog](CHANGELOG.md) · [Plan](PLAN.md) · [Issues](https://github.com/caos-obliquo/tboi-recomp/issues)
 
 </div>
 
@@ -72,9 +72,7 @@ also playable with the touchscreen alone:
 > **Touch HUD roadmap:** a browsing-style layout — floating sticks, direct
 > menu taps/swipes, a bottom-center item bar (active item, pocket item, bombs)
 > and tappable HUD regions — is tracked in
-> [issue #13](https://github.com/caos-obliquo/tboi-recomp/issues/13), with a
-> dedicated interactive-buttons issue in
-> [#17](https://github.com/caos-obliquo/tboi-recomp/issues/17).
+> [issue #17](https://github.com/caos-obliquo/tboi-recomp/issues/17).
 > The current build uses the compact on-screen circle controls shown above,
 > including the dedicated **R** and **CTL** buttons.
 
@@ -234,7 +232,7 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 
 - Browsing-style touch HUD redesign (floating sticks, item bar with
   active/pocket/bombs, tappable HUD, more interactive controls) is tracked in
-  issue #13.
+  issue #17.
 - Steam Cloud sync has not yet been exercised with a real account token on the
   phone (#10).
 - `CONTINUE` can be greyed with an imported PC gamestate; `scripts/check-latest.sh`
@@ -243,8 +241,6 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 - Audible audio, Bluetooth gamepad, pause/resume and 30-minute soak/thermals
   have not been fully verified.
 - The x87 80-bit lowering gap (2 upstream functions) remains.
-
-## Star history
 
 <a href="https://www.star-history.com/#caos-obliquo/tboi-recomp&Date">
   <picture>
@@ -256,11 +252,20 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 
 ## Credits
 
-- **Recompilation / lift and Android host groundwork:**
-  [`chiikabu/the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac)
-  (GPL-3.0) and
-  [`erofey88/isaac-repentance-plus-native-aarch64`](https://github.com/erofey88/isaac-repentance-plus-native-aarch64)
-  v1.2.
+This port stands on the work of several projects and communities:
+
+- **[`chiikabu/the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac)**
+  (GPL-3.0) — static recompilation to WebAssembly, the touch-control layout that
+  inspired the HUD roadmap, and the port-credit presentation.
+- **[`erofey88/isaac-repentance-plus-native-aarch64`](https://github.com/erofey88/isaac-repentance-plus-native-aarch64)**
+  v1.2 — native aarch64 lift and the Switch/Steam Cloud host groundwork used as
+  the base for this Android port.
+- **[`caos-obliquo/tboi-recomp-cleanroom`](https://github.com/caos-obliquo/tboi-recomp-cleanroom)**
+  (GPL-3.0) — the earlier clean-room C++17 Android engine and platform research
+  that informed the Android build, input and lifecycle work.
+- **[`TeamREPENTOGON/REPENTOGON`](https://github.com/TeamREPENTOGON/REPENTOGON)**
+  (GPL-2.0) — function signatures, game API documentation and reference notes
+  used throughout the lift, input and mod work.
 - **Android port, packaging, icon and docs:** caos-obliquo.
 - **The Binding of Isaac: Repentance+:** © Nicalis, Inc. / Edmund McMillen.
   This is an unofficial fan project, not affiliated with or endorsed by Nicalis,

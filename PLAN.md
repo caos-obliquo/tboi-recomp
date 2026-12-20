@@ -175,12 +175,12 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
   `.github/`, README/PLAN/CHANGELOG/NEXT-CHAT, LICENSE, `.gitignore`, `.dockerignore`.
 - CI updated for the current project (sanity + Python/shell syntax + required files +
   INTERNET permission + no tracked `.swarm/`); issue/PR templates refreshed.
-- Private repo: issue #4 tracks the Android port; tracking issues opened for the
-  real-token Steam sync test (#9), `check-latest.sh` (#10), achievements (#8) and
-  the browsing-style touch HUD (#13). Release v0.1.0 published with the debug
-  APK asset (`tboi-recomp-debug.apk`, sha256
-  `e795047ad283336a2e8b7b3af2f4449ded6ed3bf78f536a4bc9ce0d3dd50ceb8`). Public
-  repo gets only a public-safe status comment on #225.
+- Repository is now public at `caos-obliquo/tboi-recomp` (the earlier clean-room
+  repository is preserved as `caos-obliquo/tboi-recomp-cleanroom`). Tracking
+  issues cover the real-token Steam sync test (#10), `check-latest.sh` (#9),
+  achievements (#8) and the browsing-style touch HUD (#17). Release v0.1.0
+  published with the debug APK asset (`tboi-recomp-debug.apk`, sha256
+  `e795047ad283336a2e8b7b3af2f4449ded6ed3bf78f536a4bc9ce0d3dd50ceb8`).
 - App/repo icon added: exact Tainted Lost sad sprite and brown-room background
   from the user's screenshot plus the cleaned emo-SpongeBob hair silhouette
   (`scripts/make_icon.py` from `scripts/icon_assets/` → 512px
