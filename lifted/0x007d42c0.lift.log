@@ -1,4 +1,0 @@
-0x007d42c0 size=834 rc=-6 ll=0 bc=0
-terminate called after throwing an instance of 'std::bad_alloc'
-  what():  std::bad_alloc
-

@@ -1,8 +1,0 @@
-break EntryPoint
-1
-cont
-break *($eip + 0x276c)
-cont
-info regs
-disas $eip,$eip+0x20
-quit

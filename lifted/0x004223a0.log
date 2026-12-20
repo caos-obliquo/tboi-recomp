@@ -1,5 +1,0 @@
-$ /home/caos/src/isaac-engine/.swarm/recomp-work/remill-spike/remill-build2/bin/lift/remill-lift-22 --os windows --arch x86 --address 0x4223a0 --entry_address 0x4223a0 --bytes 558bec518b451403451c5356578bf98945fcbe0f0000008bdfc70700000000c7471000000000c74714000000003bc6762d8bf083ce0f81feffffff7f7607beffffff7feb0ab8160000003bf00f42f08d4e01e889bdfeff8bd88b45fc891f8977148b751456ff751089471053e8bef06e0083c40c8d0433ff751cff751850e8acf06e008b45fc83c40cc60403008bc75f5e5b8be55dc21800 --ir_out ...
---- stdout ---
-
---- stderr ---
-

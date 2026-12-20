@@ -22,6 +22,21 @@ First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.
   exit in `android_jni.c`; `INTERNET` permission; `scripts/push-steam-token.sh`.
 - Tracked upstream patch: `patches/0001-native-steamcm-android-tls.patch`.
 - Documentation: README, PLAN, NEXT-CHAT handoff; this changelog.
+- Release asset: `tboi-recomp-debug.apk` (54 MB, sha256
+  `383b307df572d05a351ba3fbb6810cbfb84ce727a2576ca7af35c06d856f750a`).
+
+### Changed
+- Repository cleaned for the Android-port project: removed the stale Phase 1
+  feasibility workspace (Remill harness, Ghidra scripts, probe scripts/logs,
+  `F1.*`/`GOALS`/`NEXT-SESSION` docs and `lifted/` artifacts). That material
+  remains in git history and merged PRs #1–#3 only.
+- CI refreshed: sanity checks reject tracked binaries/toolchains, compile the
+  active Python files, `bash -n` all scripts, require project files, check the
+  `INTERNET` permission, and reject tracked `.swarm/` state. Removed the old
+  skeleton cross-compile job.
+- Updated issue/PR templates for the Android port.
+- Rewrote README for the current project state, release, Steam Cloud sync,
+  latest-update runbook and verification matrix.
 
 ### Fixed
 - Touch sticks: negative axes were dead (`pick()` compared signed values).

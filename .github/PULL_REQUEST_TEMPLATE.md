@@ -6,9 +6,10 @@ Closes #
 
 ## Type of change
 
-- [ ] Finding / inventory update
-- [ ] Tooling or script
-- [ ] Lifter or skeleton proof
+- [ ] Android platform layer (JNI / input / window / audio)
+- [ ] Steam Cloud sync (transport, auth, sync engine, token flow)
+- [ ] Build or device script
+- [ ] Latest-version definition / re-lift runbook
 - [ ] CI or repo workflow
 - [ ] Documentation
 
@@ -24,12 +25,13 @@ Closes #
 <!-- Commands actually run, and observed results. -->
 
 ```sh
-# e.g. python3 -m py_compile ...
-# e.g. clang compile + skeleton/harness_host -> RESULT PASS
+# e.g. bash scripts/build-android.sh
+# e.g. bash scripts/verify-apk.py
+# e.g. adb logcat -s IsaacRecomp | grep '\[steam-sync\]'
 ```
 
-- [ ] Checks pass
-- [ ] Relevant logs/reports updated
+- [ ] Checks pass (CI: sanity, python/shell syntax, required files)
+- [ ] Relevant logs/reports updated (README / PLAN / CHANGELOG as needed)
 
 ## Notes
 

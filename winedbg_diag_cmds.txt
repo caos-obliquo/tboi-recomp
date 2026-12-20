@@ -1,9 +1,0 @@
-break EntryPoint
-1
-cont
-break *($eip + 0x20d5)
-break *($eip + 0x1fef)
-cont
-info regs
-x /16bx $eip
-quit

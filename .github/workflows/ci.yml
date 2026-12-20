@@ -36,33 +36,24 @@ jobs:
           fi
 
       - name: Python syntax check
-        run: python3 -m py_compile dump_sections.py find_tiny.py inv_stats.py select_f12.py tiny_lifter.py
+        run: python3 -m py_compile android/build_android.py scripts/verify-apk.py
 
-  skeleton:
-    name: skeleton
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
+      - name: Shell syntax check
+        run: bash -n scripts/*.sh
 
-      - name: Install clang
+      - name: Required project files exist
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang
+          for f in README.md PLAN.md CHANGELOG.md LICENSE \
+                   android/AndroidManifest.xml android/build_android.py \
+                   patches/0001-native-steamcm-android-tls.patch; do
+            test -f "$f" || { echo "missing required file: $f"; exit 1; }
+          done
 
-      - name: Cross-compile lifted IR to aarch64
-        run: |
-          clang --target=aarch64-linux-gnu -c skeleton/isaec_lifted.ll -o /tmp/isaec_lifted.aarch64.o
-          readelf -h /tmp/isaec_lifted.aarch64.o | grep -q 'AArch64'
+      - name: Android manifest declares INTERNET
+        run: grep -q 'android.permission.INTERNET' android/AndroidManifest.xml
 
-      - name: Build and run host harness
+      - name: No `.swarm` state is tracked
         run: |
-          clang -O1 -c skeleton/harness.c -o /tmp/harness.o
-          clang -O1 -c skeleton/isaec_lifted.ll -o /tmp/isaec_lifted.o
-          clang /tmp/harness.o /tmp/isaec_lifted.o -o /tmp/harness
-          /tmp/harness | tee /tmp/harness.out
-          grep -q '^RESULT PASS$' /tmp/harness.out
-
-      - name: Freestanding aarch64 harness compile
-        run: |
-          clang --target=aarch64-linux-gnu -ffreestanding -O1 -c skeleton/harness.c -o /tmp/harness.aarch64.o
-          readelf -h /tmp/harness.aarch64.o | grep -q 'AArch64'
+          if git ls-files | grep -q '^\.swarm/'; then
+            echo "Unexpected tracked .swarm state"; exit 1
+          fi

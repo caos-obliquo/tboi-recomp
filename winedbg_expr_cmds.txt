@@ -1,8 +1,0 @@
-break EntryPoint
-1
-cont
-print $fs
-x/4wx $fs
-x/8bx $eip
-print *(unsigned int*)($eip)
-quit
