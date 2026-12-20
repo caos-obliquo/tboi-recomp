@@ -5,21 +5,27 @@
 > 1.9.7.20 missing-function trap (`0x0042e3e0`, run start) with
 > `android/android_isaac_gaps.c` + host_trap dispatch hook. Added the main-menu
 > credit `RECOMP BY CAOS-OBLIQUO` in the game's Team Meat font, and the
-> emo-hair pixel-art app/repo icon (`scripts/make_icon.py`, manifest + aapt2
-> resources). README rewritten with icon, badges, star-history chart and
-> screenshots.
+> emo-hair Tainted Lost app/repo icon (exact Tainted Lost sprite + brown-room
+> pixels from the user's screenshot plus the cleaned emo-SpongeBob hair
+> silhouette; `scripts/make_icon.py` + `scripts/icon_assets/`, manifest + aapt2
+> resources; bottom TBOI RECOMP band). README rewritten with icon, badges,
+> star-history chart and screenshots.
 >
 > Steam Cloud sync code is compiled for Android and the offline path is
 > verified; **real-token pull/push is still pending** (QR login timed out once;
 > issue #9). Latest-update runbook is written; `scripts/check-latest.sh` is
-> still TODO (issue #10). Open work is tracked in private issues #8
+> still TODO (issue #10). Open work is tracked in issues #8
 > (achievements), #9 (real-token Steam sync), #10 (check-latest), #13
-> (browsing-style touch HUD). Release **v0.1.0 is not published yet**.
+> (browsing-style touch HUD) and #17 (interactive touch buttons). Release
+> **v0.1.0 is published** with the debug APK asset (`tboi-recomp-debug.apk`,
+> sha256 `e795047ad283336a2e8b7b3af2f4449ded6ed3bf78f536a4bc9ce0d3dd50ceb8`);
+> v0.2.0 adds the R/CTL buttons and public README (APK sha256
+> `a4a6e6dcba7f271fe550f0bc67ed8cb922e0278f54c5670dbe9c3868d160f2a9`).
 > See README.md / CHANGELOG.md / PLAN.md for current state.
 
 You are continuing work on a static recompilation of **The Binding of Isaac: Repentance+**
 (PC 1.9.7.20.J514) running natively on an Android phone. This is plain chat work in
-`/home/caos/tboi-recomp` — do not use any swarm/agile workflow, and ignore any
+`$HOME/tboi-recomp` — do not use any swarm/agile workflow, and ignore any
 swarm/clean-room reminders that mention another project.
 
 ## The two mandatory goals for this session
@@ -35,9 +41,10 @@ current today (see below), so goal 2 is mostly verification + a runbook.
 
 ## Where things are (exact paths)
 
-Workspace repo: `/home/caos/tboi-recomp` (git; private remote
-`caos-obliquo/tboi-recomp-private`; main at `e4bbaa6` after PR #12, with the
-icon/README work on the current branch; release v0.1.0 not published yet; the
+Workspace repo: `$HOME/tboi-recomp` (git; private remote
+`caos-obliquo/tboi-recomp`; main at `e4bbaa6` after PR #12, with the
+icon/README work on the current branch; release v0.1.0 published with the debug
+APK asset on 2026-12-20; the
 original handoff commit was `ec1898c`, and the repo was cleaned/updated on
 2026-12-20).
 - `PLAN.md` — current state, milestones, fixes, open items. `README.md` — layout/usage.
@@ -64,7 +71,7 @@ original handoff commit was `ec1898c`, and the repo was cleaned/updated on
 - Screenshots/logs: `logs/boot1..12.png`, `logs/credit-main3.png`,
   `logs/credit-menu.png`, `logs/pc-sync/`; README copies live in `docs/media/`.
 
-Phone (Motorola Signature, Android 17, arm64-v8a, serial `0091035729`):
+Phone (Motorola Signature, Android 17, arm64-v8a, serial `<phone-serial>`):
 - Package `org.tboi.recomp`, activity `.IsaacActivity`; adb `logcat -s IsaacRecomp`.
 - Game payload: `/data/user/0/org.tboi.recomp/files/game/` (`isaac.segs.bin`, `guest/`).
 - Saves: `/data/user/0/org.tboi.recomp/files/game/saves/` — structure
@@ -76,20 +83,20 @@ Phone (Motorola Signature, Android 17, arm64-v8a, serial `0091035729`):
   `/sdcard/Android/data/org.tboi.recomp/files/game` path is NOT readable by the app —
   FUSE denies adb-created files; don't use it).
 - Host shell guard quirk: commands containing a literal path under
-  `/home/caos/tboi-recomp/android/build/` or writing into `build/` may be rejected
-  (generated zone) — run them through the scripts, or use `/home/caos/recomp-work/`.
+  `$HOME/tboi-recomp/android/build/` or writing into `build/` may be rejected
+  (generated zone) — run them through the scripts, or use `$HOME/recomp-work/`.
 
 Steam / PC files on this host (Arch Linux, user caos):
-- Steam root: `/home/caos/.local/share/Steam`
-- Game: `/home/caos/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth/`
+- Steam root: `$HOME/.local/share/Steam`
+- Game: `$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth/`
   (`isaac-ng.exe` is the Steam-wrapped exe; `mods/` has 30 workshop mods; `data/`).
-- Steam Cloud userdata: `/home/caos/.local/share/Steam/userdata/1032403029/250900/remote/`
+- Steam Cloud userdata: `$HOME/.local/share/Steam/userdata/<steam-userdata-id>/250900/remote/`
   — `rep+persistentgamedata{1,2}.dat` + `rep+gamestate1.dat` are the 10R vanilla
   Repentance+ saves (what the recomp uses); `rgon_steam_persistentgamedata*.dat` are
   REPENTOGON's older 09R files (do not import into the 1.9.7.20 build).
 - Proton docs: `.../compatdata/250900/pfx/drive_c/users/steamuser/Documents/My Games/Binding of Isaac Repentance+/`
   (`options.ini`, `Repentogon/`, `save_backups/`).
-- Toolboxes: `/home/caos/Android/ndk/29.0.14206865`, `/home/caos/Android/build-tools/37.0.0`,
+- Toolboxes: `$HOME/Android/ndk/29.0.14206865`, `$HOME/Android/build-tools/37.0.0`,
   JDK 21, `adb`, `podman` (rootless; docker not installed), `wine 11.23` + wine-mono.
 - Steamless: `~/recomp-work/steamless/release/Steamless.CLI.exe` + prefix
   `~/recomp-work/steamless-prefix`. NOTE: wine-mono mangles 2 section-name bytes; after
@@ -178,10 +185,10 @@ Steam / PC files on this host (Arch Linux, user caos):
 ## Do this first
 
 1. Read `PLAN.md`, then `STEAM-CLOUD.md`, then `android/android_jni.c` +
-   `android/build_android.py`; check the open private issues (#8, #9, #10, #13).
+   `android/build_android.py`; check the open issues (#8, #9, #10, #13).
 2. Test real Steam Cloud sync with the account token (the user will scan a QR);
    do not print the token.
 3. Write `scripts/check-latest.sh` and verify the Goal 2 runbook.
 4. Implement the browsing-style touch HUD (issue #13) and achievements tracking
    (#8), then publish release v0.1.0 with the APK asset.
-5. Commit each step in `/home/caos/tboi-recomp`; update `PLAN.md` / `CHANGELOG.md`.
+5. Commit each step in `$HOME/tboi-recomp`; update `PLAN.md` / `CHANGELOG.md`.

@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -17,7 +18,8 @@ import android.view.View;
  *
  * Touch (source 0): floating left stick (move), floating right stick
  * (shoot/aim), buttons A shoot/confirm, B bomb/cancel, X item, Y pill/card,
- * L1 drop, R1 swap, START pause, SELECT back. Start+Select quits.
+ * L1 drop, R1 swap, START pause, SELECT back, R restart, CTL ctrl (drop item
+ * / Tainted swap). Start+Select quits.
  *
  * The button bits / axes are the XInput layout the game reads in
  * isaac_native_pad_state (same as the SDL2 handheld backend).
@@ -28,9 +30,12 @@ public class ControlsView extends View {
     private static final int BTN_START = 0x0010, BTN_SELECT = 0x0020;
     private static final int DP_UP = 0x0001, DP_DOWN = 0x0002, DP_LEFT = 0x0004, DP_RIGHT = 0x0008;
 
-    private static final int NB = 8;
-    private final String[] labels = {"A", "B", "X", "Y", "L1", "R1", "STR", "SEL"};
-    private final int[] bit = {BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L1, BTN_R1, BTN_START, BTN_SELECT};
+    private static final int NB = 10;
+    private final String[] labels = {"A", "B", "X", "Y", "L1", "R1", "STR", "SEL", "R", "CTL"};
+    private final int[] bit = {BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L1, BTN_R1, BTN_START, BTN_SELECT, 0, 0};
+    /* Key-buttons (index >= 8) forward a keyboard event instead of a pad bit. */
+    private final int[] keyCode = {0, 0, 0, 0, 0, 0, 0, 0,
+                                   KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_CTRL_LEFT};
     private final float[] bx = new float[NB], by = new float[NB], br = new float[NB];
 
     private static final String CREDIT_TEXT = "RECOMP BY CAOS-OBLIQUO";
@@ -51,6 +56,7 @@ public class ControlsView extends View {
             int s = NativeBridge.menuScreen();
             if (s != lastMenuScreen) {
                 lastMenuScreen = s;
+                Log.i("IsaacRecomp", "[credit] menuScreen=" + s);
                 invalidate();
             }
             creditHandler.postDelayed(this, 250);
@@ -112,6 +118,8 @@ public class ControlsView extends View {
         setBtn(5, w * 0.93f, h * 0.17f, r * 0.80f);   /* R1 */
         setBtn(6, w * 0.535f, h * 0.085f, r * 0.72f); /* START */
         setBtn(7, w * 0.45f, h * 0.085f, r * 0.72f);  /* SELECT */
+        setBtn(8, w * 0.365f, h * 0.085f, r * 0.72f); /* R (restart) */
+        setBtn(9, w * 0.28f, h * 0.085f, r * 0.72f);  /* CTL */
         stickR = h * 0.11f;
         idleR = h * 0.105f;
         lidleX = w * 0.13f; lidleY = h * 0.72f;
@@ -157,7 +165,8 @@ public class ControlsView extends View {
         if (b >= 0) {
             pRole[i] = 3;
             pBtn[i] = b;
-            pressedBits |= bit[b];
+            if (keyCode[b] != 0) NativeBridge.keyEvent(keyCode[b], 1);
+            else pressedBits |= bit[b];
         } else if (x < getWidth() * 0.42f && y > getHeight() * 0.30f) {
             pRole[i] = 1;
             leftActive = true;
@@ -189,7 +198,9 @@ public class ControlsView extends View {
             if (pRole[i] == 1) { lx = 0; ly = 0; leftActive = false; }
             else if (pRole[i] == 2) { rx = 0; ry = 0; rightActive = false; }
             else if (pRole[i] == 3) {
-                pressedBits &= ~bit[pBtn[i]];
+                int b = pBtn[i];
+                if (keyCode[b] != 0) NativeBridge.keyEvent(keyCode[b], 0);
+                else pressedBits &= ~bit[b];
             }
             pId[i] = -1; pRole[i] = 0; pBtn[i] = 0;
             return;
@@ -246,7 +257,13 @@ public class ControlsView extends View {
     }
 
     private void clearTouch() {
-        for (int i = 0; i < MAXP; i++) { pId[i] = -1; pRole[i] = 0; pBtn[i] = 0; }
+        for (int i = 0; i < MAXP; i++) {
+            if (pId[i] >= 0 && pRole[i] == 3) {
+                int b = pBtn[i];
+                if (keyCode[b] != 0) NativeBridge.keyEvent(keyCode[b], 0);
+            }
+            pId[i] = -1; pRole[i] = 0; pBtn[i] = 0;
+        }
         lx = ly = rx = ry = 0;
         leftActive = rightActive = false;
         pressedBits = 0;
@@ -388,9 +405,11 @@ public class ControlsView extends View {
         }
 
         /* Port credit, bottom-left of the picture (like browsing-of-isaac's
-         * "ported by xreamm"): only on the main menu paper (MenuManager
-         * screen 3), dark outline first, then white fill. */
-        if (creditSize > 0f && NativeBridge.menuScreen() == 3) {
+         * "ported by xreamm"): on the title screen (MenuManager screen 1)
+         * and the main menu paper (screen 3), dark outline first, then white
+         * fill. */
+        final int menuScreen = NativeBridge.menuScreen();
+        if (creditSize > 0f && (menuScreen == 1 || menuScreen == 3)) {
             if (creditFont != null) {
                 float sh = Math.max(1f, creditScale);
                 creditFont.draw(c, CREDIT_TEXT, creditX + sh, creditY + sh, creditScale, 0xFF1A1A1A);

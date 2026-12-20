@@ -2,10 +2,10 @@
 # Run the aarch64 Linux ("darkos") build in the lean podman image.
 # Usage: scripts/build-darkos.sh [--check-only]   (extra args go to build_all.py)
 set -euo pipefail
-ROOT="/home/caos/tboi-recomp"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PODMAN=(podman --root "$ROOT/.podman/storage" --runroot "$ROOT/.podman/run" --storage-driver=vfs)
 IMAGE="localhost/isaac-darkos-lite"
-GAME="/home/caos/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth"
+GAME="${ISAAC_PC_DIR:-$HOME/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirth}"
 EXE="$ROOT/inputs/isaac-ng.exe.unpacked.exe"
 
 mkdir -p "$ROOT/build/isaac-work" "$ROOT/logs"

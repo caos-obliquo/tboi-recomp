@@ -1,6 +1,6 @@
 # Lean aarch64 Linux ("darkos"/PortMaster) build image — upstream docker/Dockerfile
 # without the devkitPro/Switch stage. Used only to run host/build_all.py --profile darkos.
-# Build context: /home/caos/tboi-recomp
+# Build context: repository root
 FROM python:3.12-slim-bookworm
 
 RUN apt-get update \

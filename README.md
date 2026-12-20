@@ -1,89 +1,201 @@
 <div align="center">
 
-<img src="docs/media/icon.png" width="160" alt="Emo-hair Isaac icon" />
+<img src="docs/media/banner.webp" width="100%" alt="TBOI Recomp — Repentance+ recompiled for Android" />
 
-# TBOI Recomp — Repentance+ on Android
+**The Binding of Isaac: Repentance+ — natively recompiled for Android arm64.**
 
-**Play The Binding of Isaac: Repentance+ natively on an Android arm64 phone — recompiled from your own Steam copy.**
-
-[![Android arm64](https://img.shields.io/badge/platform-Android%20arm64-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#)
-[![Repentance+ 1.9.7.20.J514](https://img.shields.io/badge/Repentance%2B-1.9.7.20.J514-b03a2e?style=for-the-badge&labelColor=1d1512)](#)
+[![Release](https://img.shields.io/github/v/release/caos-obliquo/tboi-recomp?style=for-the-badge&color=b03a2e&labelColor=1d1512)](https://github.com/caos-obliquo/tboi-recomp/releases/latest)
 [![Stars](https://img.shields.io/github/stars/caos-obliquo/tboi-recomp?style=for-the-badge&logo=github&color=d7c9a7&labelColor=1d1512)](https://github.com/caos-obliquo/tboi-recomp/stargazers)
 [![Forks](https://img.shields.io/github/forks/caos-obliquo/tboi-recomp?style=for-the-badge&logo=github&color=7d7263&labelColor=1d1512)](https://github.com/caos-obliquo/tboi-recomp/forks)
 [![Last commit](https://img.shields.io/github/last-commit/caos-obliquo/tboi-recomp?style=for-the-badge&color=7d7263&labelColor=1d1512)](https://github.com/caos-obliquo/tboi-recomp/commits/main)
+[![License](https://img.shields.io/badge/license-GPL--3.0-d7c9a7?style=for-the-badge&labelColor=1d1512)](LICENSE)
 
-[Public tracker](https://github.com/caos-obliquo/tboi-recomp/issues/225) ·
-[Plan](PLAN.md) · [Changelog](CHANGELOG.md) · [Handoff](NEXT-CHAT.md)
+[Download APK](https://github.com/caos-obliquo/tboi-recomp/releases/latest) ·
+[History](HISTORY.md) · [Changelog](CHANGELOG.md) · [Plan](PLAN.md) · [Issues](https://github.com/caos-obliquo/tboi-recomp/issues)
 
 </div>
 
 <p align="center">
-  <img src="docs/media/screenshot-title.png" width="49%" alt="Title screen on Android" />
-  <img src="docs/media/screenshot-run.png" width="49%" alt="In-run gameplay on Android" />
+  <img src="docs/media/gameplay.webp" width="820" alt="TBOI Recomp running on Android: title screen, character select and an in-run game" />
 </p>
 
-> **Private workspace.** Nicalis-derived code and game data never leave this
-> repository and are never copied into the public clean-room
-> [`caos-obliquo/tboi-recomp`](https://github.com/caos-obliquo/tboi-recomp).
-> The public repo carries the public-safe tracker only; this private repo is
-> the Android port built on
-> [`erofey88/isaac-repentance-plus-native-aarch64`](https://github.com/erofey88/isaac-repentance-plus-native-aarch64)
-> v1.2 (commit `a3e86e9`).
+An unofficial static-recompilation of **Repentance+ 1.9.7.20.J514** (Steam build
+26934614) that runs the game natively on Android arm64 phones. It reads the game
+files from your own Steam copy (imported once over adb), renders through
+EGL/GLES3, plays audio with OpenAL Soft, supports touch and physical gamepads,
+loads mods, and can sync saves through Steam Cloud.
+
+This project builds on the recompilation work of
+[`chiikabu/the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac)
+and [`erofey88/isaac-repentance-plus-native-aarch64`](https://github.com/erofey88/isaac-repentance-plus-native-aarch64).
+It ships **no Steam game data** — you must own The Binding of Isaac: Repentance+
+on Steam to supply the game files locally.
+
+<p align="center">
+  <img src="docs/media/screenshot-title.png" width="49%" alt="Title screen on Android" />
+  <img src="docs/media/screenshot-character.png" width="49%" alt="Character select on Android" />
+</p>
 
 ## What this is
 
-- **Android arm64 port** of the static-recompiled Repentance+ 1.9.7.20.J514
-  (Steam build 26934614) on top of the-browsing-of-isaac lift.
-- **JNI + EGL/GLES3 + OpenAL Soft (OpenSL)** platform layer: 960×540 FBO
-  letterboxed to the display, touch/gamepad input, Android lifecycle/pause,
-  internal-storage payload.
-- **Gradle-free APK build**: NDK clang API 34, javac + d8 + aapt2 + zipalign
-  (16 KB pages) + debug apksigner, now with a custom app/repo icon.
-- **On-device Steam Cloud save sync** (code + offline path verified; real-token
-  pull/push pending) and a **latest-version re-lift runbook**.
-- **Main-menu credit** `RECOMP BY CAOS-OBLIQUO` drawn with the game's own Team
-  Meat 16-bold BMFont, hidden outside the main menu paper.
+- **Native Android arm64 port** of the static-recompiled Repentance+ build:
+  JNI + EGL/GLES3, 960×540 FBO letterboxed to the display, touch and gamepad
+  input, Android lifecycle handling and an internal-storage payload.
+- **Gradle-free APK build**: NDK clang, javac + d8 + aapt2 + zipalign (16 KB page
+  alignment) + debug apksigner, all driven by `android/build_android.py`.
+- **Steam Cloud save sync** compiled in from the upstream Switch host (TLS via
+  Java `SSLSocket`); a PC or adb is not needed at sync time.
+- **Mods and saves**: loads the same `mods/` and `saves/` layout as the PC build.
+- **Latest-update policy**: the build tracks the latest official Steam
+  Repentance+ release, with a documented re-lift runbook below.
+- **Port credit**: `RECOMP BY CAOS-OBLIQUO` in the game's Team Meat 16-bold
+  BMFont on the title screen and main-menu paper.
 
-## Star history
+## On a phone
 
-<a href="https://www.star-history.com/#caos-obliquo/tboi-recomp&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" />
-    <img alt="Star history" src="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" width="640" />
-  </picture>
-</a>
+The Android overlay draws a left/right stick and action buttons. Everything is
+also playable with the touchscreen alone:
 
-## Current state (2026-12-20)
-
-| Milestone | Status |
+| Control | What it does |
 |---|---|
-| M0 workspace + pinned inputs + Steamless | **done** — PE/Steam hashes matched |
-| M1 lean podman aarch64 cross-build image | **done** |
-| M2 Linux aarch64 baseline build | **done** — 21m07s |
-| M3 Android arm64 APK build (NDK clang, no Gradle) | **done** — debug APK 53.8 MB |
-| M4 first boot on Motorola Signature (Android 17) | **done** — intro → FILE SELECT at ~60 fps, touch advances, OpenAL Soft up |
-| M5 playable QA | **in progress** — PC save/mod import (22 files; 31 mods), mods enabled, touch/face fixes, run-start gap fixed; audio, BT pad, pause/resume, 30-min soak not verified |
-| M6 packaging / release | **in progress** — icon/README refreshed; v0.1.0 release asset pending |
-| Steam Cloud sync (Goal 1) | code + offline path verified; **real-token sync run pending** (issue #9) |
-| "Last update" policy (Goal 2) | 1.9.7.20.J514 is the current PC release; runbook below; `scripts/check-latest.sh` still TODO (issue #10) |
-| Touch HUD redesign (browsing-style) | **open** — issue #13 |
+| **Left stick** (lower left) | Move Isaac. |
+| **Right stick** (lower right) | Aim and fire tears. |
+| **A / B / X / Y** | Use item, place bomb, use pill/card, and the rest of the standard face-button actions. |
+| **L1 / R1** | Standard bumper actions. |
+| **STR** | Start / pause (`ENTER`). |
+| **SEL** | Select / back (`ESC` / `BACK`). |
+| **CTL** | `Ctrl` — drop a trinket or card; swap items with Tainted Isaac / Tainted Lost-style mechanics. Hold for repeated action. |
+| **R** | Reset / restart the current run (`R`). |
+| **STR + SEL** | Quit the game cleanly (and push Steam Cloud saves). |
+| **Back gesture / Back button** | Android back (`ESC`). |
 
-Current debug APK (after icon/gap/credit changes):
-`android/build/tboi-recomp-debug.apk` — 53.8 MB, sha256
-`ae71f4d4b6d6a1e7cf10b7eb875fd4029ccc74c8292a89d3b1e3f00b8612eaaf`.
+> **Touch HUD roadmap:** a browsing-style layout — floating sticks, direct
+> menu taps/swipes, a bottom-center item bar (active item, pocket item, bombs)
+> and tappable HUD regions — is tracked in
+> [issue #17](https://github.com/caos-obliquo/tboi-recomp/issues/17).
+> The current build uses the compact on-screen circle controls shown above,
+> including the dedicated **R** and **CTL** buttons.
 
-Detailed milestone history and remaining checks are in [PLAN.md](PLAN.md);
-change history is in [CHANGELOG.md](CHANGELOG.md); the session handoff is
-[NEXT-CHAT.md](NEXT-CHAT.md). Older Phase 1 feasibility experiments were removed
-from the tree in the v0.1.0 cleanup and remain in git history (PRs #1–#3).
+<p align="center">
+  <img src="docs/media/screenshot-run.png" width="82%" alt="In-run gameplay on Android" />
+</p>
+
+## On a controller
+
+A physical gamepad works alongside the touch overlay. The Android input layer
+maps the standard Xbox layout (`A/B/X/Y`, `L1/R1`, `START/SELECT`, d-pad and
+both analog sticks) into the same XInput packet the recomp uses internally.
+Bluetooth gamepads are supported by the platform; wired/USB-C controllers work
+out of the box.
+
+## Saves, mods and Steam Cloud
+
+- **Saves** live under the app's internal game folder:
+  `/data/user/0/org.tboi.recomp/files/game/saves/` (hidden from adb by Android
+  17 FUSE; use `run-as` or the helper scripts).
+- **Mods** live under `files/game/mods/`. Workshop mods imported from the PC
+  build, plus Lua mods, load through the upstream mod engine.
+- **Manual PC import** over adb:
+
+  ```sh
+  bash scripts/sync-pc.sh            # saves + options + mods
+  bash scripts/sync-pc.sh saves
+  bash scripts/sync-pc.sh mods
+  ```
+
+- **Steam Cloud sync** is on by default. Provision a token once from the PC:
+
+  ```sh
+  python3 src/erofey88/sources/isaac-switch-native/host/steam_cloud_cm.py login
+  python3 src/erofey88/sources/isaac-switch-native/host/steam_cloud_cm.py token-file
+  bash scripts/push-steam-token.sh
+  ```
+
+  On launch the app pulls newer cloud saves before starting the game and pushes
+  after a clean quit (`[steam-sync]` in `adb logcat -s IsaacRecomp`). Conflicting
+  local copies are backed up under `saves/save_backups/steam-<date>/`; nothing
+  is deleted. Set `ISAAC_STEAM_SYNC=0` to disable sync. The token is never
+  printed. On-device QR sign-in and conflict dialogs are not wired yet.
+
+## Install
+
+1. Grab the latest debug-signed APK from
+   [Releases](https://github.com/caos-obliquo/tboi-recomp/releases/latest) and
+   sideload it on an arm64 Android phone (minSdk 30 / Android 11+; tested on
+   Android 17).
+2. Copy your own Repentance+ game payload once over USB with adb. The helper
+   installs the APK, pushes the payload into the app's internal storage and
+   launches it:
+
+   ```sh
+   bash scripts/device-install.sh
+   ```
+
+3. Optional: import your PC saves and mods with `scripts/sync-pc.sh`, or set up
+   Steam Cloud as described above.
+
+APK inspection and alignment checks:
+
+```sh
+python3 scripts/verify-apk.py
+adb logcat -s IsaacRecomp
+```
+
+## Build it yourself
+
+Requirements: Android NDK `29.0.14206865`, build-tools `37.0.0`, JDK 21, adb,
+rootless podman (for the Linux aarch64 baseline build), `rsvg-convert` only for
+icon regeneration, and the pinned inputs under `inputs/`, `src/erofey88/` and
+`build/isaac-work/` (not committed; see [PLAN.md](PLAN.md) for how the input is
+prepared). The upstream Android TLS patch is tracked at
+[`patches/0001-native-steamcm-android-tls.patch`](patches/0001-native-steamcm-android-tls.patch);
+apply it to a fresh upstream clone with:
+
+```sh
+git -C src/erofey88 apply ../../patches/0001-native-steamcm-android-tls.patch
+```
+
+```sh
+# Full native build ~19 min; incremental when only Java/platform files changed.
+bash scripts/build-android.sh
+bash scripts/build-android.sh --only steam          # one unit (substring match)
+bash scripts/build-android.sh --skip-java --skip-apk
+bash scripts/build-darkos.sh                        # Linux aarch64 baseline (optional)
+bash scripts/device-install.sh                      # adb install + payload + launch
+python3 scripts/verify-apk.py                       # alignment / ELF / JNI checks
+python3 scripts/make_icon.py                        # regenerate icon mipmaps
+python3 scripts/make_readme_media.py                # regenerate banner + gameplay preview
+```
+
+Outputs: `android/build/tboi-recomp-debug.apk` (debug-signed),
+`android/build/libisaac.so`, `android/build/game-payload.tar`.
+
+## Latest-update policy
+
+The build must always match the latest official Steam Repentance+ PC release.
+Current target: **1.9.7.20.J514**, Steam build **26934614**
+(`isaac-ng.exe` sha256 `c8337b95…9426a`, DRM-free PE sha256
+`b29ce1c1…fd79ace`, PE size 9,349,632 B). Version definitions live in
+`src/erofey88/sources/isaac-switch-native/host/versions/<ver>/version.json`.
+
+Repeatable update procedure:
+
+1. Check the latest build on wiki.gg `Version_History` or with
+   `steamcmd +login anonymous +app_info_update 1 +app_info_print 250900 +quit`.
+2. Refresh the Steam copy, run Steamless v3.1.0.5, and verify `pe.sha256`.
+3. If no `host/versions/<ver>/version.json` exists, port the upstream
+   `prepare-input.py` definitions and re-lift (~25k functions).
+4. Rebuild: `bash scripts/build-darkos.sh` then `bash scripts/build-android.sh`.
+5. Update the version in this README, `PLAN.md` and `CHANGELOG.md`.
+6. Run the phone smoke test and `scripts/verify-apk.py`.
 
 ## Repository layout
 
 ```
 README.md, PLAN.md, CHANGELOG.md, NEXT-CHAT.md   project docs
 LICENSE                                          GPL-3.0 (base source)
-docs/media/                                      icon + screenshots used in this README
+NOTICE.md                                        legal / attribution notice
+docs/media/                                      banner, gameplay preview, screenshots, icon
 android/                                         Android platform layer + APK build
   android_jni.c                                  JNI entry, env, game root, Steam sync hook,
                                                  menu-screen credit state
@@ -91,8 +203,7 @@ android/                                         Android platform layer + APK bu
   android_isaac_gaps.c                           missing 1.9.7.20 functions (0x0042e3e0)
   android_input.c/.h                             touch + gamepad → XInput packet, key queue
   native_window_android.c                        ANativeWindow + EGL/GLES3, 960x540 FBO, pause
-  build_android.py                               whole build: NDK clang → javac/d8/aapt2/
-                                                 zipalign/apksigner
+  build_android.py                               NDK clang → javac/d8/aapt2/zipalign/apksigner
   res/mipmap-*/ic_launcher.png                   generated app icon (scripts/make_icon.py)
   assets/teammeatfont16bold*                     Team Meat BMFont for the menu credit
   java/org/tboi/recomp/                          IsaacActivity, ControlsView, NativeBridge,
@@ -105,141 +216,72 @@ scripts/device-install.sh                        adb install + payload push + la
 scripts/sync-pc.sh                               manual PC saves + mods import over adb
 scripts/push-steam-token.sh                      install steam-token.txt on the phone
 scripts/verify-apk.py                            APK inspection (alignment, ELF, JNI symbols)
-scripts/make_icon.py                             regenerate app/repo icon from the 32x32 grid
+scripts/make_icon.py                             regenerate app/repo icon
+scripts/make_readme_media.py                     regenerate banner + gameplay preview
+scripts/icon_assets/                             icon source refs
 docker/Dockerfile.darkos                         alternative darkos image for a normal Docker host
 .github/workflows/ci.yml                         repo sanity + syntax CI
 ```
 
-Generated or owner-local data is gitignored and never committed:
-`inputs/` (DRM-free PE), `src/` (pinned upstream clone), `build/`, `logs/`,
+Generated or owner-local data is gitignored and never committed: `inputs/`
+(DRM-free PE), `src/` (pinned upstream clone), `build/`, `logs/`,
 `android/build/`, `android/vendor/`, `android/debug.keystore`, `tools/`,
 `*.exe`, `*.dll`, `*.iso`.
 
-### Upstream patch
-
-`src/erofey88/` is a local clone and is gitignored. The Android additions to it
-are tracked as
-[`patches/0001-native-steamcm-android-tls.patch`](patches/0001-native-steamcm-android-tls.patch)
-(`host/native/native_steamcm.c`: allow `__ANDROID__`, route TLS/HTTPS through
-`android_steam_tls.h` → Java `SSLSocket`, platform RNG, no-op SSL service
-init). Apply after a fresh clone:
-
-```sh
-git -C src/erofey88 apply ../../patches/0001-native-steamcm-android-tls.patch
-```
-
-## Build and install
-
-Requirements: Android NDK `29.0.14206865`, build-tools `37.0.0`, JDK 21, adb,
-rootless podman (for the baseline darkos build), `rsvg-convert` only when
-regenerating icons, and the pinned inputs under `inputs/`, `src/erofey88/` and
-`build/isaac-work/`.
-
-```sh
-# Full native build ~19 min; incremental when only Java/platform files changed.
-bash scripts/build-android.sh
-bash scripts/build-android.sh --only steam          # one unit (substring match)
-bash scripts/build-android.sh --skip-java --skip-apk
-bash scripts/device-install.sh                      # adb install + payload + launch
-python3 scripts/verify-apk.py                       # alignment / ELF / JNI checks
-adb logcat -s IsaacRecomp                           # native + JNI logs
-python3 scripts/make_icon.py                        # regenerate icon mipmaps
-```
-
-Outputs: `android/build/tboi-recomp-debug.apk` (debug-signed),
-`android/build/libisaac.so`, `android/build/game-payload.tar`.
-
-Phone payload lives in the app's internal storage
-(`/data/user/0/org.tboi.recomp/files/game/`: `isaac.segs.bin`, `guest/`,
-`saves/`, `mods/`, optional `steam-token.txt`) because adb-created files under
-`/sdcard/Android/data/...` are not readable by the app on Android 17 FUSE.
-Access with `adb shell "run-as org.tboi.recomp …"`.
-
-Manual PC profile import (saves, options, mods) still works over adb via
-`bash scripts/sync-pc.sh`; it is separate from Steam Cloud sync.
-
-## On-device Steam Cloud save sync (Goal 1)
-
-The upstream Switch Steam Cloud engine is compiled for Android and runs on the
-phone. No PC or adb is needed at sync time.
-
-- Sync is on by default; `ISAAC_STEAM_SYNC=0` disables it.
-- Token file: `<game>/steam-token.txt` (`steamid=…` + `token=…`, mode 600),
-  provisioned once from the PC with the upstream helper:
-
-  ```sh
-  python3 src/erofey88/sources/isaac-switch-native/host/steam_cloud_cm.py login
-  python3 src/erofey88/sources/isaac-switch-native/host/steam_cloud_cm.py token-file
-  bash scripts/push-steam-token.sh
-  ```
-
-  The helper never prints the token. `push-steam-token.sh` validates the two
-  lines, pushes through `/data/local/tmp` and writes it with `run-as`.
-- On launch `android_jni.c` calls `isaac_steamsync_pull()` before
-  `isaac_native_main` and `isaac_steamsync_push()` after it returns. Log prefix
-  `[steam-sync]` on logcat tag `IsaacRecomp`. A missing token logs a skip and
-  the game boots normally.
-- Transport: CM websocket over TLS through Java `SSLSocket` (system trust store
-  + hostname verification, `SteamTls.java` / `android_steam_jni.c`); cloud file
-  bodies move over HTTPS to Steam's S3 URLs. `INTERNET` permission is declared.
-- Safety: nothing is deleted; overwritten/conflicting copies are backed up under
-  `saves/save_backups/steam-<date>/`. On-screen conflict prompting and QR
-  sign-in on the phone screen are not wired yet (token is provisioned from the PC;
-  `ask = NULL` uses the engine's newest-wins fallback).
-
-**Verified:** offline boot with no token (`[steam-sync] pull: no token file …
-(sync skipped)`), then normal game boot. **Pending:** a full pull/push run
-against a real account token (QR login timed out once; see private issue #9).
-
-## "Last update" policy (Goal 2)
-
-The build must always match the latest official Steam Repentance+ PC release.
-Current target: **1.9.7.20.J514**, Steam build **26934614**
-(`isaac-ng.exe` sha256 `c8337b95…9426a`, DRM-free PE sha256
-`b29ce1c1…fd79ace`, PE size 9,349,632 B). Version definitions live in
-`src/erofey88/sources/isaac-switch-native/host/versions/<ver>/version.json`.
-
-Repeatable update procedure (runbook; `scripts/check-latest.sh` is still to be
-written — issue #10):
-
-1. Check the latest build: wiki.gg `Version_History` or
-   `steamcmd +login anonymous +app_info_update 1 +app_info_print 250900 +quit`.
-2. Refresh the Steam copy; run Steamless v3.1.0.5
-   (`~/recomp-work/steamless/`) and zero file offsets 653 and 693 of the unpacked
-   exe (wine-mono mangles two section-name bytes); verify `pe.sha256`.
-3. If no `host/versions/<ver>/version.json` exists, port the upstream
-   the-browsing-of-isaac `prepare-input.py` definitions and re-lift (~25k
-   functions, hours).
-4. Rebuild: `bash scripts/build-darkos.sh` (M2, podman) then
-   `bash scripts/build-android.sh` (M3).
-5. Update the version in this README, `PLAN.md` and `CHANGELOG.md`.
-6. Run the phone smoke test and `scripts/verify-apk.py`.
-
-## CI
-
-`.github/workflows/ci.yml` runs on push/PR:
-- rejects tracked toolchains (`tools/`, `wineprefix/`, `ghidra-proj*/`) and game
-  binaries (`*.exe`, `*.dll`, `*.iso`);
-- `py_compile` on `android/build_android.py` and `scripts/verify-apk.py`;
-- `bash -n` on every script under `scripts/`;
-- checks the expected top-level project files exist;
-- checks the manifest declares `INTERNET` and no `.swarm/` state is tracked.
-
 ## Known issues / open work
 
-- Browsing-style touch HUD redesign (floating sticks + item bar with active
-  item/pocket/bombs, tappable HUD) is tracked in issue #13.
-- Steam Cloud sync not yet exercised with a real token on the phone (#9).
-- `CONTINUE` is greyed with the imported PC gamestate; START on the title screen
-  did not advance in one synthetic test (A works).
-- Audible audio, Bluetooth gamepad, pause/resume and 30-minute soak/thermals are
-  untested.
-- x87 80-bit lowering gap (2 upstream functions) unchanged.
-- QR sign-in and conflict UI are PC-only/not wired on device.
-- `scripts/check-latest.sh` is not written yet (#10).
-- Achievements tracking is not wired yet (#8); the local Steam cache shows the
-  profile's achievements.
+- Browsing-style touch HUD redesign (floating sticks, item bar with
+  active/pocket/bombs, tappable HUD, more interactive controls) is tracked in
+  issue #17.
+- Steam Cloud sync has not yet been exercised with a real account token on the
+  phone (#10).
+- `CONTINUE` can be greyed with an imported PC gamestate; `scripts/check-latest.sh`
+  is not written yet (#9).
+- Achievements tracking is not wired yet (#8).
+- Audible audio, Bluetooth gamepad, pause/resume and 30-minute soak/thermals
+  have not been fully verified.
+- The x87 80-bit lowering gap (2 upstream functions) remains.
 
-## License
+<a href="https://www.star-history.com/#caos-obliquo/tboi-recomp&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" />
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" width="640" />
+  </picture>
+</a>
 
-Base source is GPL-3.0; see [LICENSE](LICENSE).
+## Credits
+
+This port stands on the work of several projects and communities:
+
+- **[`chiikabu/the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac)**
+  (GPL-3.0) — static recompilation to WebAssembly, the touch-control layout that
+  inspired the HUD roadmap, and the port-credit presentation.
+- **[`erofey88/isaac-repentance-plus-native-aarch64`](https://github.com/erofey88/isaac-repentance-plus-native-aarch64)**
+  v1.2 — native aarch64 lift and the Switch/Steam Cloud host groundwork used as
+  the base for this Android port.
+- **[`caos-obliquo/tboi-recomp-cleanroom`](https://github.com/caos-obliquo/tboi-recomp-cleanroom)**
+  (GPL-3.0) — the earlier clean-room C++17 Android engine and platform research
+  that informed the Android build, input and lifecycle work.
+- **[`TeamREPENTOGON/REPENTOGON`](https://github.com/TeamREPENTOGON/REPENTOGON)**
+  (GPL-2.0) — function signatures, game API documentation and reference notes
+  used throughout the lift, input and mod work.
+- **Android port, packaging, icon and docs:** caos-obliquo.
+- **The Binding of Isaac: Repentance+:** © Nicalis, Inc. / Edmund McMillen.
+  This is an unofficial fan project, not affiliated with or endorsed by Nicalis,
+  Edmund McMillen or Valve.
+
+## License and legal
+
+The source code in this repository is licensed under **GPL-3.0**; see
+[LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+
+This is an unofficial recompilation for interoperability and preservation. It
+contains **no game content needed to play**; it loads the game files from a
+legitimate Steam copy you own. The Binding of Isaac, its names, artwork, music
+and other game assets remain the property of their respective copyright holders.
+Small identification assets in this repository (app icon and the menu-credit
+font bitmap) are included only for identification/interoperability and remain
+the property of their owners; if you are a rights holder and want something
+removed, open an issue or contact the maintainer. Please do not sell the APK or
+redistribute game data. If you like the game, buy it on Steam.

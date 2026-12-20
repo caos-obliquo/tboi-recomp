@@ -33,8 +33,8 @@ from pathlib import Path
 
 AND = Path(__file__).resolve().parent
 ROOT = AND.parent
-NDK = Path(os.environ.get("ANDROID_NDK", "/home/caos/Android/ndk/29.0.14206865"))
-SDK = Path(os.environ.get("ANDROID_HOME", "/home/caos/Android"))
+NDK = Path(os.environ.get("ANDROID_NDK", str(Path.home() / "Android/ndk/29.0.14206865")))
+SDK = Path(os.environ.get("ANDROID_HOME", str(Path.home() / "Android")))
 API = 34
 CC = NDK / "toolchains/llvm/prebuilt/linux-x86_64/bin" / f"aarch64-linux-android{API}-clang"
 ANDROID_JAR = SDK / "platforms/android-37.0/android.jar"
