@@ -7,6 +7,40 @@ Private versioned mirror (git-excluded from public repo):
 (nested repo at `.swarm/recomp-work/.git`; push with
 `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main`).
 
+## UPDATE 4 — ON-DEVICE EVIDENCE CAPTURED; F1.4 FINAL CONTINUE (2026-12-19)
+
+- **Device run DONE**: Motorola Signature (`vantage`, serial `0091035729`),
+  `uname -m`=aarch64, Android 17 / SDK 37, `arm64-v8a`. All 9 real Android
+  Remill harnesses + `skeleton/harness_android` pushed to
+  `/data/local/tmp/isaec/` and executed: every one printed `RESULT PASS`
+  (`RESULT PASS (0 failures)` for real harnesses), `exit=0`.
+- Raw capture: `device-evidence-2026-12-19.txt` (296 lines).
+- **F1.4-GONOGO.md is FINAL: CONTINUE** (kill criteria: arm64 exec PASS,
+  blocker rate 2/30 below 50%; shim path still unprobed — Phase 2 risk).
+- Private commit on branch `docs/225-f14-android-crossbuild` (PR #2 open);
+  public repo untouched apart from one public-safe #225 comment.
+- Remaining Phase 2 work: x87 fallback (Unicorn-style / f80 pass), indirect-call
+  strategy (33,104 sites), Android shim probes, start F2 against the plan.
+
+## UPDATE 3 — Android cross-build done; F1.4 draft; device evidence PENDING (2026-12-19)
+
+- **x87 decision closed**: GlobalISel also crashes; no cheap f80 lowering. Known
+  AArch64 x86_fp80 limitation; planned fallback = Unicorn-style emulated path
+  (or small f80 pass) for the 2 x87 funcs (0x40a0d0, 0x40a300). Not a blocker.
+- **NDK r29 installed** (Pkg.Revision 29.0.14206865) at
+  `.swarm/recomp-work/tools/android-ndk-r29` (gitignored). NDK clang 21 can't
+  parse Remill IR (`nocreateundeforpoison`); host clang 23 does `-c` IR ->
+  `lifted/0x<fn>.android.o`, NDK links. Script: `build_android_harness.sh`.
+- **9/10 Android harnesses built** (ELF64 AArch64 PIE, Android 24):
+  `remill-harness/harness_{40b890,40c090,416840,4223a0,430a60,435350,4431a0,4d5850,6b3500}_android`;
+  0x40a300 fails as expected. `skeleton/harness_android` also built.
+- **No device attached** (`adb devices -l` empty) — on-device evidence PENDING
+  owner (connect Motorola Signature, approve RSA, run exes in /data/local/tmp;
+  exact steps in `F1.4-GONOGO.md` §5). Never fabricate; host x86_64 doesn't count.
+- **F1.4 draft** at `F1.4-GONOGO.md` (verdict left PENDING device evidence;
+  provisional lean CONTINUE). F1.2-LIFT.md UPDATE 3 and F1.1-INVENTORY UPDATE 3
+  updated.
+
 ## UPDATE 2 — F2 Remill spike COMPLETE (2026-12-19 late session)
 
 - **10/10 selected funcs host-validated PASS** (`remill-harness/`): 0x435350
