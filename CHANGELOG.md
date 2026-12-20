@@ -37,7 +37,7 @@ First playable Android arm64 build of repented Repentance+ 1.9.7.20.J514.
 - Pretty project README: centered icon, shields.io badges, star-history chart,
   title/run screenshots and the current verification matrix.
 - Release asset: `tboi-recomp-debug.apk` (54 MB, sha256
-  `d4c0fc25fb7da1d91827885c534c85ab15021a934ca0322e1739a4e7b3513055`).
+  `68e893792b1bc9a13de509ee56dc36b1842746e437f093deacebe90796f2c8ae`).
 
 ### Changed
 - Repository cleaned for the Android-port project: removed the stale Phase 1

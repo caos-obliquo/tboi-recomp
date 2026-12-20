@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -51,6 +52,7 @@ public class ControlsView extends View {
             int s = NativeBridge.menuScreen();
             if (s != lastMenuScreen) {
                 lastMenuScreen = s;
+                Log.i("IsaacRecomp", "[credit] menuScreen=" + s);
                 invalidate();
             }
             creditHandler.postDelayed(this, 250);
@@ -388,9 +390,11 @@ public class ControlsView extends View {
         }
 
         /* Port credit, bottom-left of the picture (like browsing-of-isaac's
-         * "ported by xreamm"): only on the main menu paper (MenuManager
-         * screen 3), dark outline first, then white fill. */
-        if (creditSize > 0f && NativeBridge.menuScreen() == 3) {
+         * "ported by xreamm"): on the title screen (MenuManager screen 1)
+         * and the main menu paper (screen 3), dark outline first, then white
+         * fill. */
+        final int menuScreen = NativeBridge.menuScreen();
+        if (creditSize > 0f && (menuScreen == 1 || menuScreen == 3)) {
             if (creditFont != null) {
                 float sh = Math.max(1f, creditScale);
                 creditFont.draw(c, CREDIT_TEXT, creditX + sh, creditY + sh, creditScale, 0xFF1A1A1A);
