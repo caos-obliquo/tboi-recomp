@@ -230,16 +230,6 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 `android/build/`, `android/vendor/`, `android/debug.keystore`, `tools/`,
 `*.exe`, `*.dll`, `*.iso`.
 
-## Star history
-
-<a href="https://www.star-history.com/#caos-obliquo/tboi-recomp&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" />
-    <img alt="Star history" src="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" width="640" />
-  </picture>
-</a>
-
 ## Known issues / open work
 
 - Browsing-style touch HUD redesign (floating sticks, item bar with
@@ -253,6 +243,16 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 - Audible audio, Bluetooth gamepad, pause/resume and 30-minute soak/thermals
   have not been fully verified.
 - The x87 80-bit lowering gap (2 upstream functions) remains.
+
+## Star history
+
+<a href="https://www.star-history.com/#caos-obliquo/tboi-recomp&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" />
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=caos-obliquo/tboi-recomp&type=Date" width="640" />
+  </picture>
+</a>
 
 ## Credits
 
