@@ -9,7 +9,7 @@ GAME="/home/caos/.local/share/Steam/steamapps/common/The Binding of Isaac Rebirt
 EXE="$ROOT/inputs/isaac-ng.exe.unpacked.exe"
 
 mkdir -p "$ROOT/build/isaac-work" "$ROOT/logs"
-exec "${PODMAN[@]}" run --rm --network none --entrypoint python \
+exec "${PODMAN[@]}" run --rm --network none --entrypoint /opt/isaac/venv/bin/python \
   -v "$EXE":/input/isaac-ng.unpacked.exe:ro \
   -v "$GAME":/game:ro \
   -v "$ROOT/build/isaac-work":/work \

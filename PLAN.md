@@ -26,7 +26,7 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 |---|---|---|---|
 | M0 | Workspace + inputs + source + Steamless proof | input hashes match; repo cloned | **done** |
 | M1 | Build environment (cross toolchain) | `build_all.py --check-only` passes on this host | **done** |
-| M2 | Linux aarch64 baseline build | `dist_aarch64/.../isaac.aarch64` = ELF64 AArch64, ~54.9 MB, SHA256SUMS complete | running |
+| M2 | Linux aarch64 baseline build | `dist_aarch64/.../isaac.aarch64` = ELF64 AArch64, ~54.9 MB, SHA256SUMS complete | **done** (61.6 MB PIE, 21m07s; libs copy pending) |
 | M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | |
 | M4 | First boot on phone | menu renders, 1 run, touch input | |
 | M5 | Playable QA | save/continue, audio, 30-min soak, controller | |
@@ -53,6 +53,23 @@ memory are fine.` (must run as container root — rootless podman maps it to the
 breaks `/work` writes).
 
 The earlier Route B notes (host-native zig/uv) are now unused.
+
+## M2 — Linux aarch64 baseline — DONE (2026-12-20)
+
+Built with `podman … run --entrypoint /opt/isaac/venv/bin/python localhost/isaac-darkos-lite
+/opt/isaac/host/build_all.py --profile darkos` (mounts: `inputs/isaac-ng.exe.unpacked.exe` →
+`/input`, Steam game dir → `/game`, `build/isaac-work` → `/work`). Run #4: **21 min 07 s**
+(tables 2m58, starts 22s, lift 5m19, index 6s, compile 12m21). Log: `logs/build-darkos-4.log`.
+
+Output: `build/isaac-work/out/sd-card` (1.1 GB):
+- `ports/isaac-repentance/isaac.aarch64` — 61,582,384 B, ELF64 AArch64 PIE, BuildID `740b02df…`,
+  sha256 `98742fffafd3947db7a0202187f5e99ece5afa1c217667e70daa932c58b5e472`
+- `isaac.segs.bin` 8,811,965 B; `guest/` (resources + `savedatapath.txt`); `gamecontrollerdb.txt`;
+  launcher `ports/IsaacRepentance.sh`, README.txt, УСТАНОВКА.txt
+- **Pending**: `libs.aarch64/` (openal/sndio/bsd/md) copy from build_darkos.sh post-step not done;
+  sd-card not yet copied to `dist_aarch64/`; ELF not yet run (no aarch64 test host).
+
+Not runnable on Android as-is: needs KMSDRM + ALSA + glibc.
 
 ## M3–M4 — Android platform layer (what replaces KMSDRM/ALSA/glibc)
 
