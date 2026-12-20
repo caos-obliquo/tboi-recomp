@@ -260,3 +260,10 @@ latency figure recorded.
    description it presents through compositor and makes frame limiting reach OpenGL titles —
    could cap to 60 more tightly); toggle "Use Legacy DRM" is irrelevant for custom games.
 2. Measure input latency properly (e.g. adb `getevent` timestamps + screen capture) if needed.
+3. Hypothesis (untested, owner-asked): keep container Screen Size at 1280x720 (cheap render) and
+   turn Isaac's in-game Fullscreen ON → fullscreen stretched over 2780x1264 at ~60 FPS.
+   Not tested (session ended on usage limit).
+4. To restore the phone to the 60 FPS 1280x720 setup: GameNative → Rebirth → Options → Edit
+   container → General → Screen Size → 1280x720, and in Isaac options turn Fullscreen OFF.
+   (At the end of this session the container was left at Custom 2780x1264 and the in-game
+   Fullscreen was ON.)
