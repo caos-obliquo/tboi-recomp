@@ -29,8 +29,8 @@ Machine-generated copies (`inputs/`, `build/`, `logs/`, `.venv/`, `src/`) are gi
 | M2 | Linux aarch64 baseline build | `dist_aarch64/.../isaac.aarch64` = ELF64 AArch64, ~54.9 MB, SHA256SUMS complete | **done** (61.6 MB PIE, 21m07s; libs copy pending) |
 | M3 | Android project scaffold (NDK) | Gradle+NDK builds `libisaac.so` linked against host/ + lifted C | **done** (no Gradle: aapt2+d8+apksigner → 53.7 MB APK) |
 | M4 | First boot on phone | menu renders, 1 run, touch input | **done (boot)** — cutscene → FILE SELECT, 60 fps (16–17 ms/frame), touch A works, OpenAL up |
-| M5 | Playable QA | save/continue, audio, 30-min soak, controller | |
-| M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | |
+| M5 | Playable QA | save/continue, audio, 30-min soak, controller | **in progress** — PC save/mod import, mods on, touch fixes, Steam Cloud sync code |
+| M6 | Package | `tboi-recomp.apk`, game files loaded from user folder, README | **in progress** — debug APK + release v0.1.0 |
 
 Fast fallback while M1–M4 run: `tboi.online` (WASM recomp, plays in Android Chrome now) or
 GameNative (Steam route) — both require nothing from this repo.
@@ -143,6 +143,18 @@ Device: Motorola Signature (`vantage_g`, Android 17, arm64-v8a), USB adb (serial
   we import the vanilla 10R `rep+*` files that match our 1.9.7.20 build.
 - **Version**: recomp is on 1.9.7.20.J514 — the current PC release (Nov 25 2026,
   latest per wiki; no newer patch). REPENTOGON on PC is the older 1.9.7.12 baseline.
+- **Steam Cloud sync on Android (Goal 1)**: upstream Switch engine compiled for
+  Android (`native_steamcm/steamproto/steamsync/steamauth/qr/sha1/zip`, `-lz`),
+  TLS through Java `SSLSocket` (`android_steam_jni.c` + `SteamTls.java`),
+  `INTERNET` permission, pull before `isaac_native_main` and push after return in
+  `android_jni.c` (`ISAAC_STEAM_SYNC=0` disables; log prefix `[steam-sync]`).
+  Token pushed via `scripts/push-steam-token.sh` from `steam_cloud_cm.py login`
+  / `token-file`. Offline boot verified (missing token skips cleanly); real-token
+  sync run pending after the login QR is approved. On-screen conflict prompt and
+  QR-on-phone not wired yet.
+- **"Last update" policy (Goal 2)**: current 1.9.7.20.J514 (build 26934614) is the
+  latest PC release; runbook in README; `scripts/check-latest.sh` still to write.
+- Upstream Android additions tracked as `patches/0001-native-steamcm-android-tls.patch`.
 - **Still to check**: real run with sticks, save→continue across restart, audio
   audible, BT gamepad, START button in menus, 30-min soak.
 

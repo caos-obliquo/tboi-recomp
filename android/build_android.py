@@ -75,6 +75,9 @@ INC = ["-I", str(AND),
 HOST_FLAGS = ["-std=gnu11", "-O2", "-fPIC", "-DNDEBUG", "-DISAAC_NATIVE_GL=1",
               "-DISAAC_NO_STEAM=1", "-D_REENTRANT", "-D_GNU_SOURCE",
               "-Wall", "-Wno-unused-parameter", "-Wno-unused-function"] + COMMON + INC
+# Steam Cloud transport (CM websocket + sync engine): same flags, but without
+# ISAAC_NO_STEAM so the files are compiled as the real transport.
+STEAM_FLAGS = [f for f in HOST_FLAGS if not f.startswith("-DISAAC_NO_STEAM")]
 LUA_FLAGS = ["-std=gnu99", "-DLUA_USE_POSIX", "-DLUA_USE_LONGJMP", "-w", "-O2", "-fPIC"] + COMMON
 LIFT_FLAGS = ["-std=gnu11", "-w", "-O2", "-DNDEBUG", "-fPIC"] + COMMON + INC
 
@@ -147,8 +150,14 @@ def main() -> int:
             continue
         units.append((s, HOST_FLAGS, "native_"))
 
+    # Steam Cloud transport (CM over TLS, sync engine, QR auth, SHA-1, ZIP)
+    for s in sorted((HOST / "native").glob("*.c")):
+        if s.name in STEAM_SOURCES:
+            units.append((s, STEAM_FLAGS, "native_"))
+
     # our Android platform layer
-    for s in (AND / "native_window_android.c", AND / "android_input.c", AND / "android_jni.c"):
+    for s in (AND / "native_window_android.c", AND / "android_input.c", AND / "android_jni.c",
+              AND / "android_steam_jni.c"):
         units.append((s, HOST_FLAGS, "android_"))
 
     if args.only:
@@ -187,7 +196,7 @@ def main() -> int:
     print(f"link: {len(objs)} objects -> {so}")
     r = run([CC, "-shared", "-o", so] + objs + [
         "-L", OPENAL_BUILD, "-lopenal",
-        "-lEGL", "-lGLESv3", "-landroid", "-llog", "-lm", "-ldl",
+        "-lEGL", "-lGLESv3", "-landroid", "-llog", "-lm", "-ldl", "-lz",
         "-Wl,-soname,libisaac.so", "-Wl,-z,max-page-size=16384",
         "-Wl,--no-undefined",
     ])

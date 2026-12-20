@@ -1,5 +1,12 @@
 # TBOI Repentance+ Android recomp — handoff prompt (copy-paste into a new chat)
 
+> **Status update (2026-12-20, after this handoff was written):** Goal 1 code is
+> implemented — Steam Cloud engine compiled for Android, TLS via Java SSLSocket,
+> pull before launch / push on exit, token push script, `INTERNET` permission;
+> offline path verified. Pending: real-token sync test (QR login session started),
+> Goal 2 runbook script `scripts/check-latest.sh`. See README.md / CHANGELOG.md /
+> PLAN.md for the current state.
+
 You are continuing work on a static recompilation of **The Binding of Isaac: Repentance+**
 (PC 1.9.7.20.J514) running natively on an Android phone. This is plain chat work in
 `/home/caos/tboi-recomp` — do not use any swarm/agile workflow, and ignore any

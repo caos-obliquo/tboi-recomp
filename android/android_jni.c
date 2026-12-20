@@ -19,6 +19,9 @@
 #include <unistd.h>
 
 #include "android_input.h"
+#include "android_steam_tls.h"
+#include "native_steamcm.h"
+#include "native_steamsync.h"
 
 /* All host/x86-translated logging goes to stderr; an app's stderr is not
  * visible in logcat. Pipe it to logcat (tag IsaacRecomp) once the library
@@ -48,7 +51,8 @@ static void *log_thread(void *arg) {
 }
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
-    (void)vm; (void)reserved;
+    (void)reserved;
+    android_steam_jni_init((void *)vm);
     if (g_log_pipe[0] < 0 && pipe(g_log_pipe) == 0) {
         pthread_t t;
         if (pthread_create(&t, NULL, log_thread, NULL) == 0) pthread_detach(t);
@@ -76,6 +80,80 @@ static int path_ok(const char *dir) {
 
 static void log_path(const char *tag, const char *dir) {
     fprintf(stderr, "[android] %s: %s%s\n", tag, dir, path_ok(dir) ? " (game files ok)" : "");
+}
+
+/* ---- Steam Cloud saves ---------------------------------------------------
+ * The same sync engine and CM transport the Switch build uses
+ * (native_steamsync.c / native_steamcm.c): pull before the game opens its
+ * saves, push after it closes them, against <root>/steam-token.txt. The token
+ * file is the two-line format from STEAM-CLOUD.md; with no file the sync is
+ * skipped silently and the game runs offline. All progress goes to logcat
+ * (tag IsaacRecomp) through the stderr pipe. ISAAC_STEAM_SYNC=0 disables it.
+ */
+static void steam_sync_log(void *user, const char *line) {
+    (void)user;
+    fprintf(stderr, "[steam-sync] %s\n", line);
+    fflush(stderr);
+}
+
+static void steam_sync_slot(void *user, int slot, int status) {
+    (void)user;
+    static const char *const names[] = {
+        "empty", "same", "downloaded", "upload", "local-only", "failed",
+    };
+    const char *s = (status >= 0 && status < (int)(sizeof names / sizeof names[0]))
+                        ? names[status] : "?";
+    fprintf(stderr, "[steam-sync] slot %d (%s): %s\n", slot,
+            isaac_steamsync_local_name(slot) ? isaac_steamsync_local_name(slot) : "", s);
+    fflush(stderr);
+}
+
+static void steam_sync_own(void *user, int status, const char *missing) {
+    (void)user;
+    static const char *const names[] = { "unknown", "all", "partial", "none" };
+    const char *s = (status >= 0 && status < (int)(sizeof names / sizeof names[0]))
+                        ? names[status] : "?";
+    fprintf(stderr, "[steam-sync] ownership: %s%s%s\n", s,
+            (missing && *missing) ? ", missing " : "", missing ? missing : "");
+    fflush(stderr);
+}
+
+static int steam_sync_run(int push, const char *root, const char *saves) {
+    const char *off = getenv("ISAAC_STEAM_SYNC");
+    if (off && !strcmp(off, "0")) return 0;
+    char tokpath[4096];
+    snprintf(tokpath, sizeof tokpath, "%s/steam-token.txt", root);
+    uint64_t steamid = 0;
+    char token[1000];
+    char err[256] = "";
+    if (isaac_steamsync_read_token(tokpath, &steamid, token, sizeof token, err, sizeof err) != 0) {
+        fprintf(stderr, "[steam-sync] %s: %s (sync skipped)\n", push ? "push" : "pull", err);
+        fflush(stderr);
+        return -1;
+    }
+    fprintf(stderr, "[steam-sync] %s: account %llu\n", push ? "push" : "pull",
+            (unsigned long long)steamid);
+    fflush(stderr);
+
+    isaac_steamcm_set_log(steam_sync_log, NULL);
+    isaac_steamsync_set_log(steam_sync_log, NULL);
+    isaac_steamsync_set_slot_fn(steam_sync_slot, NULL);
+    isaac_steamsync_set_own_fn(steam_sync_own, NULL);
+    isaac_steamsync_set_ask(NULL, NULL);
+
+    isaac_steamsync_cfg cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.save_dir = saves;
+    cfg.steamid = steamid;
+    cfg.token = token;
+    cfg.prompt = 0;
+    cfg.timeout_ms = 20000;
+    cfg.keep_pull_marker = 0;
+    int rc = push ? isaac_steamsync_push(&cfg) : isaac_steamsync_pull(&cfg);
+    fprintf(stderr, "[steam-sync] %s done: rc=%d\n", push ? "push" : "pull", rc);
+    fflush(stderr);
+    memset(token, 0, sizeof token);
+    return rc;
 }
 
 JNIEXPORT void JNICALL
@@ -204,8 +282,14 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
     (*env)->ReleaseStringUTFChars(env, jinternal, internal);
     if (external) (*env)->ReleaseStringUTFChars(env, jexternal, external);
 
+    /* Save sync: pull before the game opens its saves, push after it closes
+     * them. Failures are logged and never keep the game from running. */
+    steam_sync_run(0, root, saves);
+
     int rc = isaac_native_main(4, argv);
     fprintf(stderr, "[android] isaac_native_main returned %d\n", rc);
+
+    steam_sync_run(1, root, saves);
     fflush(stderr);
     return (jint)rc;
 }
