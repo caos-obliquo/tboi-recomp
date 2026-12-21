@@ -273,8 +273,10 @@ found):**
 **Bar placement:**
 
 - Landscape: `barScale = stageScale` (`stage css width / 480`); horizontally
-  centred on the stage; bottom at `stageBottom − (plan.height + 2) × scale`
-  (2 game px above the picture bottom, sitting over the bottom wall).
+  centred on the stage; top at `stageBottom − (plan.height + 2) × scale`, so
+  the bar has height `plan.height × scale` and its bottom edge sits at
+  `stageBottom − 2 × scale` (2 game px above the picture bottom, sitting over
+  the bottom wall).
 - Portrait: `barScale = clamp(min(innerWidth / 260, deckHeight / 140), 1.4, 2.4)`;
   centred in the deck under the picture; top at
   `deckTop + clamp(deckH × 0.04, 8, 24)` css px.
@@ -318,17 +320,22 @@ Data details:
 - **Pills:** entities id `"5"`, variant `"70"`, subtype = pill colour from
   `1..14` and `2049..2062` (28 colours) → same `HUD` frame on
   `ui_cardspills.png`.
-- **Card fronts:** `ui_cardfronts.anm2` animation names `^\d+_…` normalized
-  (lowercase, strip digits+underscore, leading `the`/`a`, underscores, `_name`,
-  `_r`; alias `qcard → mysterycard`) matched to `pockets.xml` `<card name>`
-  string keys; cards with no face are omitted (runes, souls, some late cards
-  have no front).
+- **Card fronts:** `ui_cardfronts.anm2` animation names `^\d+_…` matched to
+  `pockets.xml` `<card name>` string keys using two normalizations:
+  - card name key: strip `#`, lowercase, strip `_name`/`_r`, strip leading
+    `the_`/`a_`, remove underscores, alias `qcard → mysterycard`;
+  - animation key: lowercase, strip leading digits + underscore, strip leading
+    `the`.
+  When no exact key matches, a prefix-match fallback applies for keys of length
+  ≥ 6. Cards with no face are omitted (runes, souls, some late cards have no
+  front).
 - **Bombs:** read entity variants `5.40.1` and `5.40.4`, first visible `Idle`
   frame, crop the top-left 32×32.
 - **Marks:** `PAPER_MARKS`: `pause` crop `(245, 168, 52, 49)` (KICK) and
   `twin` crop `(245, 103, 52, 49)` (INVITE) from `pausescreen.png`. Check the
   paper face colour `(199,178,154)` at `(w//2, h//3)`; erase the word pixels
-  (rows 4..39, columns 5..w−5) to paper; draw a replace glyph in ink
+  (rows 4..39, columns 5..w−6; Python `range(5, w - 5)`) to paper; draw a
+  replace glyph in ink
   `(54,47,45)`: pause = two vertical bars spanning x 16..21 and 28..33,
   y 11..29 (6 px wide each, face centre 25,20); twin = two ellipses spanning
   (12,14)–(24,26) and (26,14)–(38,26).
