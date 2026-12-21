@@ -215,11 +215,59 @@ letterboxed viewport, not the raw display):
 - trinket: `6..62 x 230..262`
 - pocket: `418..474 x 230..262`
 
+## HUD icon pack (local payload only)
+
+`scripts/make_hud_assets.py` adapts the browsing-of-isaac `build_hud` layout
+(`docs/touch-hud-spec.md` §2.4) to the user's own local game payload. It reads
+only the local payload and generates a complete `isaac-touch-hud-2` pack:
+
+```sh
+python3 scripts/make_hud_assets.py
+# optional overrides:
+python3 scripts/make_hud_assets.py --payload /path/to/isaac-repentance --out /path/to/hud-assets
+```
+
+- **Input:** defaults to `build/isaac-work/out/sd-card/ports/isaac-repentance`
+  and reads the archives in `guest/resources/packed` in engine mount order
+  (`afterbirthp.a`, `afterbirth.a`, `graphics.a`, `config.a`, `fonts.a`,
+  `animations.a`). Requires Python 3 with Pillow. A missing or unreadable
+  payload, archive, or required HUD resource fails cleanly with a non-zero exit
+  and a clear `make_hud_assets:` message; no partial pack is written.
+- **Output:** defaults to the ignored `android/build/hud-assets/` directory:
+  `hud.json`, `hud-actives.png` (all active-item icons from `items.xml`),
+  `hud-pocket.png` (with all card/rune and pill HUD frames),
+  `hud-bombs.png` (bomb + golden bomb cells), `hud-cardfronts.png` (all card
+  fronts; a face animation that cannot be mapped to a card is a build error,
+  while runes/souls without a front animation are listed in the summary),
+  `hud-chargebar.png`, `hud-marks.png` (pause, twin and trimmed BACK marks),
+  `hud-font.fnt` and `hud-font_0.png`.
+- **Never committed or packed:** the output lives under `android/build/`
+  (gitignored) and is never included in the APK. CI rejects tracked
+  `hud-assets/` paths and tracked `hud-*.png`/`hud-*.fnt`/`hud.json` files.
+  Generate the pack locally after building the payload; do not copy game art
+  into the repository.
+- **Device install:** `scripts/device-install.sh` detects
+  `android/build/hud-assets/hud.json`, tars the pack to
+  `android/build/hud-assets.tar`, pushes it to `/data/local/tmp/hud-assets.tar`
+  and extracts it with `run-as org.tboi.recomp` into the app-internal
+  `files/game/hud-assets` directory. When the pack is absent it prints a notice
+  and skips that step; the existing APK install and game-payload push logic is
+  unchanged.
+- **Vector fallback:** if the pack is absent, sheets are missing, or decoding
+  fails, the game stays playable without crashing and logs the condition once.
+  The item bar falls back to vector panels/text labels (item id, charge/max,
+  bomb count) instead of icons, and the HUD controls use simple vector panels.
+  In particular, the vector fallback draws a corner `< BACK` sticker with the
+  same placement, hit box and Escape action as the reference (`§3.4` of the
+  spec) — a deliberate divergence from the reference's art-dependent `backOn()`
+  — while two-finger tap and Android back remain active.
+
 ## Notes
 
-- The item bar uses text badges (item id, charge/max, bomb count) and simple
-  vector panels rather than game artwork, so no game assets are added to the
-  repository.
+- The item bar uses the generated local HUD pack (icons, card fronts, marks,
+  charge bar, HUD font) when present; when the pack is absent or cannot be
+  decoded it falls back to vector panels and text badges. See "HUD icon pack
+  (local payload only)" above. No game assets are committed to the repository.
 - On-device verification and updated screenshots need the phone reconnected.
   Build and Java/native compilation are verified locally where the toolchain
   is available.
