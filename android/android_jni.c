@@ -210,21 +210,133 @@ Java_org_tboi_recomp_NativeBridge_requestQuit(JNIEnv *env, jclass cls) {
     isaac_native_request_quit();
 }
 
-/* MenuManager* global and its screen id (+0x40) for the 1.9.7.20 build
- * (MenuManager::Init loads the pointer at 0x00c9b9a4 and clears [mgr+0x40]). */
+/* ---- 1.9.7.20.J514 state offsets -----------------------------------------
+ * Each offset below was checked against inputs/isaac-ng.exe.unpacked.exe
+ * (sha256 b29ce1c1...fd79ace) by disassembly; none is taken from the older
+ * 1.9.7.17 web lift (whose globals differ):
+ *   Game*        0x00c9a5f8 - 0x004304a8 loads it before walking +0x1baa8
+ *   Manager*     0x00c9b194 - 0x006f1a70 uses it for ItemConfig at +0x2a6d4
+ *   MenuManager* 0x00c9b9a4 - screen id at +0x40 (existing credit overlay)
+ *   Player vector Game+0x1baa8 (begin) / +0x1baaac (end)
+ *   ActiveItemDesc[4] Player+0x1580, stride 0x20:
+ *     id +0x00, charge +0x08 (getter 0x0050c470 shifts slot <<5),
+ *     max charges +0x1c (0x005c5cee copies ItemConfig item+0x74 there)
+ *   PocketItem[4] Player+0x17a0, stride 0x08: id +0, kind +4
+ *   Trinket[2] Player+0x16c0 (0x005c432a / 0x005c4759)
+ *   Bombs Player+0x1364 (0x00430c32); golden bomb byte Player+0x1361
+ */
 extern uint8_t *recomp_mem_base;
-#define ANDROID_MENU_MGR_PTR 0x00c9b9a4u
-#define ANDROID_GUEST_LIMIT  0x4c100000u
+#define ANDROID_MENU_MGR_PTR  0x00c9b9a4u
+#define ANDROID_GAME_PTR      0x00c9a5f8u
+#define ANDROID_MGR_PTR       0x00c9b194u
+#define ANDROID_GUEST_LIMIT   0x4c100000u
+#define ANDROID_GAME_PLAYERS  0x1baa8u
+#define ANDROID_P_ACTIVES     0x1580u
+#define ANDROID_P_POCKETS     0x17a0u
+#define ANDROID_P_TRINKETS    0x16c0u
+#define ANDROID_P_BOMBS       0x1364u
+#define ANDROID_P_GOLDEN_BOMB 0x1361u
+#define ANDROID_ACTIVE_STRIDE 0x20u
+#define ANDROID_ACTIVE_CHARGE 0x08u
+#define ANDROID_ACTIVE_MAX    0x1cu
+
+static int android_guest_ok(uint32_t addr, uint32_t len) {
+    if (!recomp_mem_base || addr < 0x10000u) return 0;
+    return (uint64_t)addr + (uint64_t)len <= (uint64_t)ANDROID_GUEST_LIMIT;
+}
+
+static uint32_t android_rd32(uint32_t addr) {
+    uint32_t v = 0;
+    if (android_guest_ok(addr, 4)) memcpy(&v, recomp_mem_base + addr, 4);
+    return v;
+}
+
+static int32_t android_rd32s(uint32_t addr) {
+    int32_t v = 0;
+    if (android_guest_ok(addr, 4)) memcpy(&v, recomp_mem_base + addr, 4);
+    return v;
+}
+
+static uint16_t android_rd16(uint32_t addr) {
+    uint16_t v = 0;
+    if (android_guest_ok(addr, 2)) memcpy(&v, recomp_mem_base + addr, 2);
+    return v;
+}
+
+static uint8_t android_rd8(uint32_t addr) {
+    uint8_t v = 0;
+    if (android_guest_ok(addr, 1)) memcpy(&v, recomp_mem_base + addr, 1);
+    return v;
+}
+
+static int android_menu_screen(void) {
+    uint32_t mgr = android_rd32(ANDROID_MENU_MGR_PTR);
+    if (!mgr || !android_guest_ok(mgr, 0x44u)) return -1;
+    return (int)android_rd32s(mgr + 0x40u);
+}
+
 JNIEXPORT jint JNICALL
 Java_org_tboi_recomp_NativeBridge_menuScreen(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
-    if (!recomp_mem_base) return -1;
-    uint32_t mgr = 0;
-    memcpy(&mgr, recomp_mem_base + ANDROID_MENU_MGR_PTR, 4);
-    if (!mgr || mgr > ANDROID_GUEST_LIMIT - 0x44u) return -1;
-    int32_t screen = -1;
-    memcpy(&screen, recomp_mem_base + mgr + 0x40u, 4);
-    return (jint)screen;
+    return (jint)android_menu_screen();
+}
+
+JNIEXPORT jint JNICALL
+Java_org_tboi_recomp_NativeBridge_readGameState(JNIEnv *env, jclass cls, jintArray out) {
+    (void)cls;
+    jint v[20];
+    int i;
+    for (i = 0; i < 20; ++i) v[i] = 0;
+    int screen = android_menu_screen();
+    v[1] = screen;
+    int in_run = 0;
+    uint32_t game = android_rd32(ANDROID_GAME_PTR);
+    if (game >= 0x10000u && game <= ANDROID_GUEST_LIMIT - 0x1bab0u) {
+        uint32_t begin = android_rd32(game + ANDROID_GAME_PLAYERS);
+        uint32_t end = android_rd32(game + ANDROID_GAME_PLAYERS + 4u);
+        if (begin && end > begin && (end - begin) <= 64u && ((end - begin) & 3u) == 0u) {
+            uint32_t player = android_rd32(begin);
+            int count = (int)((end - begin) / 4u);
+            /* MenuManager keeps the last menu id while a run is active; the
+             * top-level menu ids are the ones that mean "not in a run". */
+            int menu_screen = screen == 1 || screen == 2 || screen == 3 || screen == 7
+                           || screen == 9 || screen == 10 || screen == 16 || screen == 19;
+            if (player >= 0x10000u && player <= ANDROID_GUEST_LIMIT - 0x17a8u && !menu_screen) {
+                in_run = 1;
+                v[0] = 1;
+                v[14] = (jint)player;
+                v[15] = count;
+                uint32_t a0 = player + ANDROID_P_ACTIVES;
+                int32_t id0 = android_rd32s(a0);
+                if (id0 > 0) {
+                    v[2] = id0;
+                    v[3] = android_rd32s(a0 + ANDROID_ACTIVE_CHARGE);
+                    v[4] = (jint)android_rd16(a0 + ANDROID_ACTIVE_MAX);
+                    int32_t id1 = android_rd32s(a0 + ANDROID_ACTIVE_STRIDE);
+                    if (id1 > 0) {
+                        v[5] = id1;
+                        v[16] = android_rd32s(a0 + ANDROID_ACTIVE_STRIDE + ANDROID_ACTIVE_CHARGE);
+                        v[17] = (jint)android_rd16(a0 + ANDROID_ACTIVE_STRIDE + ANDROID_ACTIVE_MAX);
+                    }
+                }
+                for (i = 0; i < 2; ++i) {
+                    uint32_t pk = player + ANDROID_P_POCKETS + (uint32_t)i * 8u;
+                    int32_t pid = android_rd32s(pk);
+                    int32_t pkind = android_rd32s(pk + 4u);
+                    if (pid > 0 || pkind == 2) {
+                        v[6 + i * 2] = pid;
+                        v[7 + i * 2] = pkind;
+                    }
+                }
+                v[10] = android_rd32s(player + ANDROID_P_TRINKETS);
+                v[11] = android_rd32s(player + ANDROID_P_TRINKETS + 4u);
+                v[12] = android_rd32s(player + ANDROID_P_BOMBS);
+                v[13] = android_rd8(player + ANDROID_P_GOLDEN_BOMB) ? 1 : 0;
+            }
+        }
+    }
+    (*env)->SetIntArrayRegion(env, out, 0, 20, v);
+    return (jint)in_run;
 }
 
 JNIEXPORT jint JNICALL

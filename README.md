@@ -55,28 +55,28 @@ on Steam to supply the game files locally.
 
 ## On a phone
 
-The Android overlay draws a left/right stick and action buttons. Everything is
-also playable with the touchscreen alone:
+The touch layout follows
+[`the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac):
+the game's own HUD is the button set, and the virtual sticks appear only under
+your thumbs.
 
 | Control | What it does |
 |---|---|
-| **Left stick** (lower left) | Move Isaac. |
-| **Right stick** (lower right) | Aim and fire tears. |
-| **A / B / X / Y** | Use item, place bomb, use pill/card, and the rest of the standard face-button actions. |
-| **L1 / R1** | Standard bumper actions. |
-| **STR** | Start / pause (`ENTER`). |
-| **SEL** | Select / back (`ESC` / `BACK`). |
-| **CTL** | `Ctrl` — drop a trinket or card; swap items with Tainted Isaac / Tainted Lost-style mechanics. Hold for repeated action. |
+| **Left half (floating stick)** | Appears where your left thumb lands; 8-way move. Fades when lifted — no permanent circle. |
+| **Right half (floating stick)** | Appears under your right thumb; aim and fire tears. |
+| **Bottom item bar** | Active item with charge, pocket card/pill/active item, trinket and bomb count. Tap active = use, tap pocket = use, tap bomb = drop. Hold pocket/trinket = `Ctrl` (drop/swap); tap swap badges = `Ctrl`. |
+| **Minimap (top-right)** | Tap for the map (`Tab`), hold to keep it held. |
+| **Pause paper `II`** | Tap next to the minimap for pause (`Esc`). |
+| **Active item (top-left)** | Tap to use (`Space`). |
+| **Trinket / pocket corner** | Tap trinket = swap (`Ctrl`), hold = drop/swap; tap pocket = use (`Q`), hold = `Ctrl`. |
+| **Menus** | Tap a row/button to pick it, tap again to choose; swipe to scroll; `< BACK` corner = `Esc`; tap title/cutscene to advance. |
+| **Pad buttons (optional)** | A / B / X / Y, L1 / R1, STR, SEL, R and CTL remain on screen with pressed feedback. |
 | **R** | Reset / restart the current run (`R`). |
+| **CTL** | `Ctrl` — drop a trinket or card; swap items with Tainted Isaac / Tainted Lost-style mechanics. |
 | **STR + SEL** | Quit the game cleanly (and push Steam Cloud saves). |
-| **Back gesture / Back button** | Android back (`ESC`). |
 
-> **Touch HUD roadmap:** a browsing-style layout — floating sticks, direct
-> menu taps/swipes, a bottom-center item bar (active item, pocket item, bombs)
-> and tappable HUD regions — is tracked in
-> [issue #17](https://github.com/caos-obliquo/tboi-recomp/issues/17).
-> The current build uses the compact on-screen circle controls shown above,
-> including the dedicated **R** and **CTL** buttons.
+The memory offsets and HUD hit zones used for the 1.9.7.20.J514 build are
+documented in [`docs/touch-hud.md`](docs/touch-hud.md).
 
 <p align="center">
   <img src="docs/media/screenshot-run.png" width="82%" alt="In-run gameplay on Android" />
@@ -198,6 +198,7 @@ README.md, PLAN.md, CHANGELOG.md, NEXT-CHAT.md   project docs
 LICENSE                                          GPL-3.0 (base source)
 NOTICE.md                                        legal / attribution notice
 docs/media/                                      banner, gameplay preview, screenshots, icon
+docs/touch-hud.md                                touch layout + verified 1.9.7.20 offsets
 android/                                         Android platform layer + APK build
   android_jni.c                                  JNI entry, env, game root, Steam sync hook,
                                                  menu-screen credit state
@@ -232,9 +233,10 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 
 ## Known issues / open work
 
-- Browsing-style touch HUD redesign (floating sticks, item bar with
-  active/pocket/bombs, tappable HUD, more interactive controls) is tracked in
-  issue #17.
+- Touch HUD (floating sticks, item bar, tappable HUD, tap/swipe menus;
+  issue #17): implemented and locally build-verified; updated on-device
+  screenshots and final on-phone smoke test are pending when the phone is
+  reconnected.
 - Steam Cloud sync has not yet been exercised with a real account token on the
   phone (#10).
 - `CONTINUE` can be greyed with an imported PC gamestate; `scripts/check-latest.sh`

@@ -43,7 +43,23 @@ public final class NativeBridge {
 
     /**
      * Engine MenuManager screen id (3 = main menu paper, 9 = stats, 10 = options,
-     * 16 = mods, ...), or -1 before the manager exists / when unavailable.
+     * 16 = mods, 5 = character select, ...), or -1 before the manager exists /
+     * when unavailable.
      */
     public static native int menuScreen();
+
+    /**
+     * Read-only snapshot of the 1.9.7.20.J514 run state used by the browsing-style
+     * touch HUD. Returns 1 when a run is active, 0 otherwise. The array must hold
+     * at least 20 ints; unreadable / unavailable fields are left at zero.
+     *
+     *  [0] in-run flag        [1] menu screen id     [2] active item id
+     *  [3] active charge     [4] active max charge  [5] second active id
+     *  [6] pocket id         [7] pocket kind        [8] second pocket id
+     *  [9] second pocket kind[10] trinket 0 id      [11] trinket 1 id
+     * [12] bombs             [13] golden bomb flag  [14] player pointer
+     * [15] player count      [16] active2 charge   [17] active2 max charge
+     * [18] pocket2 active id [19] pocket2 active charge
+     */
+    public static native int readGameState(int[] out);
 }
