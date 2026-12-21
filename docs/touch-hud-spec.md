@@ -18,6 +18,13 @@ Sources (read-only, pinned the-browsing-of-isaac checkout):
 - `logs/browsing-readme.md`, `logs/browsing-touch-survey.md` — reference notes
   and measured layout summary for this repo.
 
+Pinned reference identity for every line citation below: this repository's
+`src/upstream/` copy of `chiikabu/the-browsing-of-isaac` (identical to
+`build/isaac-work/upstream/`), commit
+`22be498c60aad2f8abcf010cd408422385fb58a3` — `touch_controls.mjs` 1075 lines,
+`touch_game.mjs` 214 lines, `touch_input.mjs` 160 lines, `page_assets.py`
+668 lines. Do not cite line numbers from any other checkout.
+
 Target payload: Repentance+ **1.9.7.20.J514** (unpacked PE sha256
 `b29ce1c1929fa263e492ed4131416f43253b71428693c59bb52926785fd79ace`).
 Current baseline: `docs/touch-hud.md` and
@@ -114,8 +121,10 @@ does not flick between neighbours.
 - **Icon press to stick:** if a touch that hit a tap/hold-only HUD/bar item
   moves beyond `TAP_SLOP` before its hold timer fires and has no `down`
   behaviour, the pending press is cancelled and converted into a stick started
-  at the original press point (`pointer.sx, sy`). Icon kinds with immediate
-  `down` behaviour (active, bomb, map) do not convert.
+  at the original press point (`pointer.sx, sy`). The conversion requires
+  `!pointer.does.down`; icons whose `behaviour()` has an immediate `down`
+  (active, bomb, map, and the twin mark while `twinRole() === 'freeze'`) do
+  not convert.
 
 ### 1.4 Mode and visibility rules
 
@@ -150,10 +159,12 @@ on the web page is 1). With `right = 480 − 20o`, `top = 12o`, `left = 20o`:
 | trinket | `x=left+4, y=270−16o−44, w=56, h=44+16o` | 24..80 × 210..270 | 4..60 × 226..270 |
 | pocket/card/pill | `x=480−16o−56, y=270−6o−50, w=56+16o, h=50+6o` | 408..480 × 214..270 | 424..480 × 220..270 |
 
-Measured art bounds at `o = 1` (from `logs/browsing-touch-survey.md`): minimap
-400..452 × 14..50; active item 28..56 × 14..44 with Schoolbag's second item
-12..26; trinket 48..64 × 236..252; pocket items 418..462 × 226..258. Hit boxes
-are generous and move inward with the HUD offset like the game's own HUD.
+Measured art bounds at `o = 1`: minimap 400..452 × 14..50 (recorded in
+`logs/browsing-touch-survey.md`); active item 28..56 × 14..44 with Schoolbag's
+second item 12..26, trinket 48..64 × 236..252, and pocket items
+418..462 × 226..258 (from the `touch_controls.mjs` `hudLayout` comment,
+~lines 45-48, not the survey). Hit boxes are generous and move inward with the
+HUD offset like the game's own HUD.
 
 - Pause/twin paper marks are drawn at **half** their 52×49 sprite size:
   **26×25 game px**. The marks sheet is drawn 1:1 at 2× canvas resolution;
@@ -222,8 +233,9 @@ found):**
   names `player = list[0]`, and bomb count/golden come from Jacob). Then Esau's
   active (if present) and pocket (if shown). Result order:
   `Jacob active, Jacob pocket, bomb, Esau active, Esau pocket`.
-- `who` is `'jacob'` for index 0 and `'esau'` for index 1; bars with twins do
-  not show trinket slots at all (trinkets remain HUD-corner hotspots).
+- `who` is `'jacob'` for index 0 and `'esau'` for index 1; `planBar()` emits
+  no trinket slots for any bar, single or twins (trinkets are HUD-corner
+  hotspots only).
 - `TODO(Task-1.2):` confirm the shared-bomb rule vs 1.9.7.20 (literal
   reference checks only `players[0]` bomb counters; a golden flag on Esau alone
   would not light the bomb slot) and whether it is intended parity or a
@@ -307,7 +319,7 @@ Source files copied/generated (never committed):
 | Output | Source in payload | Format/geometry |
 |---|---|---|
 | `hud-actives.png` | `items.xml` `<active gfx=...>` under `(gfxroot or gfx/items/)/collectibles/` | 16 columns × 32×32 cells; rows = ceil(n/16); each icon cropped to first 32×32; cells keyed by item id; `hud.json` cell `32` and per-id `{at, max}` where `max` comes from `maxcharges` (informational only). The web reference reads live max/timed/special charge info from its 1.9.7.17 ItemConfig (`touch_game.mjs:84-98`), not from ActiveItemDesc; the Android 1.9.7.20 target reads max charge from ActiveItemDesc `+0x1c` per §7.1 |
-| `hud-pocket.png` | `resources/gfx/ui/ui_cardspills.png` | raw sheet; frames are `[x,y,w,h]` from each pocket item's `HUD` animation on that sheet |
+| `hud-pocket.png` | `resources/gfx/ui/ui_cardspills.png` | raw sheet; frames are 6-int `[x,y,w,h,pivot_x,pivot_y]` from each pocket item's `HUD` animation on that sheet (`_anm2_hud_frame`; `hud.json` stores all six) |
 | `hud-bombs.png` | entities `5.40.1` (bomb) and `5.40.4` (golden bomb), `Idle` frame sheet | 64×32: bomb cell `[0,0,min(w,32),min(h,32)]`, golden cell `[32,0,...]` |
 | `hud-chargebar.png` | `resources/gfx/ui/ui_chargebar.png` | raw charge-bar sheet; spec cells below |
 | `hud-cardfronts.png` (optional) | `gfx/ui/ui_cardfronts.png` + `ui_cardfronts.anm2` | raw sheet + per-card crop `[x,y,w,h]`; omitted when no fronts |
@@ -474,19 +486,29 @@ CHALLENGES 7, STATS 9, OPTIONS 10, MODS 16, ONLINE 19.
 | **Cutscene** | A tap emits `enter` to skip (before page hook and menu tap). No HUD hotspots or bar are active during a cinematic. |
 | **Mod browser / page papers** | Handled by `onMenuTap` page hooks (e.g. Mods browser, EDIT FILE), which may return `'keyboard'` or consume the tap; otherwise page-string menus fall through to confirm. Not specified further here. |
 
-**Transitions:** if the menu camera is still moving (`viewSettled` false, i.e.
-`menu.viewY !== lastViewY`), taps are swallowed; swipes and cursor walks are
-paced only after settle. Confirm is delayed 32 frames after a screen/paper
-change and 12 frames after cursor movement.
+**Transitions:** `viewSettled` (`menu.viewY === lastViewY`, set in `refresh()`)
+is consulted only inside `menuTap` (~line 582), after the paused/running
+branches and the `state.menu` string check. While false, `menuTap` returns
+`true` (tap swallowed) for any tap that reaches that line: page-string menus
+and `state.running` returned false earlier and reach generic confirm, cutscene
+taps and page `onMenuTap` hooks run before `menuTap`, and pause-paper taps
+(`pauseTap`) are not gated. Swipes (`swipe`, ~lines 956-965) emit their
+direction key immediately with no `viewSettled` check, and row walks
+(`stepWalk`, ~lines 550-569) pace by `nav.wait = frame + 10` regardless of
+settle. Confirm is delayed 32 frames after a screen/paper change and 12 frames
+after cursor movement.
 
 **Portrait menu pad** (reference behavior, if portrait is enabled): a circular
-pad in the deck under the picture (`padHome`: centre x, deck centre clamped
-`STICK_RADIUS×2 + 60` height available; hit radius 1.7 × 52 = 88.4 css px).
-Holding steers the game cursor (deadzone 0.4, release 0.3, hold 10°;
-initial repeat 380 ms, subsequent 130 ms) by emitting direction keys; a press
-that neither moves nor exceeds 450 ms confirms. Hidden for cutscenes, mod
-browser and seed entry. Android PR #21 currently locks landscape; portrait
-support is `TODO(Task-1.2)` / product decision.
+pad in the deck under the picture (`padHome`, ~lines 723-727): returns `null`
+when `deckH < STICK_RADIUS × 2 + 60` (164 css px); otherwise centre
+`x = innerWidth / 2`,
+`y = max(deckTop + STICK_RADIUS + 30, min(innerHeight − STICK_RADIUS − 36, deckTop + deckH × 0.5))`,
+with hit radius 1.7 × 52 = 88.4 css px. Holding steers the game cursor (deadzone
+0.4, release 0.3, hold 10°; initial repeat 380 ms, subsequent 130 ms) by
+emitting direction keys; a press that neither moves nor exceeds 450 ms
+confirms. Hidden for cutscenes, mod browser and seed entry. Android PR #21
+currently locks landscape; portrait support is `TODO(Task-1.2)` / product
+decision.
 
 ---
 
@@ -613,13 +635,22 @@ From `android/android_input.c` / `ControlsView.java`:
     the combined pressed mask (touch + physical).
   - `TODO(Task-1.2):` define toggle persistence/placement, whether CTL is also
     run-gated, and verify the 1.9.7.20 input/pause states needed for gating.
-- **Haptics (reference):** vibration follows Options → RUMBLE. Detector
-  watches screen-shake timer rise, damage-cooldown rise, collectible-count rise;
-  pattern per frame: damage 90 ms, shake `clamp(strength×6, 25, 160)` ms,
-  item gain 35 ms, tap 12 ms; strongest event wins and does not restart a
-  weaker running vibration. A 10 ms buzz accompanies hotspot/back/pad presses,
-  20 ms on hold fire. `TODO(Task-1.2):` the 1.9.7.20 Rumble/shake/cooldown
-  fields are not in the verified offset table; verify before enabling.
+- **Haptics (reference):** vibration follows Options → RUMBLE. The detector
+  emits screen-shake rise (`strength` = shake timer), damage-cooldown rise
+  (`strength` = cooldown) and collectible-count rise (`strength` = count gain);
+  `hapticPattern(events)` (~lines 205-214) takes the max for that frame:
+  damage 90 ms, shake `clamp(strength×6, 25, 160)` ms, item gain 35 ms, tap
+  12 ms (the helper supports `tap`, though the detector emits only
+  shake/damage/item). Every frame `touch_controls.mjs` calls
+  `vibrate(hapticPattern(events))` (~line 859), which calls
+  `navigator.vibrate(ms)` when `ms > 0` and RUMBLE is on. The comment's
+  "strongest wins and does not restart a weaker running vibration"
+  (`touch_game.mjs` ~203-204) is intent only: no state tracks a running
+  vibration, so a weaker frame pattern is not suppressed.
+  `TODO(Task-1.2):` define/verify the running-vibration behavior on Android.
+  A 10 ms buzz accompanies hotspot/back/pad presses, 20 ms on hold fire.
+  `TODO(Task-1.2):` the 1.9.7.20 Rumble/shake/cooldown fields are not in the
+  verified offset table; verify before enabling.
 
 ---
 
