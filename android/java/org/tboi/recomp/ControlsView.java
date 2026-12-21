@@ -2269,9 +2269,9 @@ final class HudManifest {
             if (m.chargeSheet == null || m.chargeSize == null || m.chargePivot == null
                     || m.chargeEmpty == null || m.chargeFull == null || overlay == null) return null;
             for (Map.Entry<String, Object> e : overlay.entrySet()) {
-                int[] cell = asInts(e.getValue(), 2);
-                if (cell == null) return null;
-                m.chargeOverlays.put(e.getKey(), cell);
+                int[] overlayCell = asInts(e.getValue(), 2);
+                if (overlayCell == null) return null;
+                m.chargeOverlays.put(e.getKey(), overlayCell);
             }
 
             Map<String, Object> font = asMap(root.get("font"));
