@@ -113,6 +113,9 @@ Several gameplay-blocking issues were found and fixed:
   [`caos-obliquo/tboi-recomp`](https://github.com/caos-obliquo/tboi-recomp).
   The earlier clean-room repository was preserved as
   [`caos-obliquo/tboi-recomp-cleanroom`](https://github.com/caos-obliquo/tboi-recomp-cleanroom).
+- Built with OpenCode + DeepSeek only: every line of this port, tooling,
+  README and release was produced using OpenCode and DeepSeek models — no
+  Claude, no GPT.
 
 ## How the build is managed
 

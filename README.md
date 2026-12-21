@@ -9,6 +9,8 @@
 [![Forks](https://img.shields.io/github/forks/caos-obliquo/tboi-recomp?style=for-the-badge&logo=github&color=7d7263&labelColor=1d1512)](https://github.com/caos-obliquo/tboi-recomp/forks)
 [![Last commit](https://img.shields.io/github/last-commit/caos-obliquo/tboi-recomp?style=for-the-badge&color=7d7263&labelColor=1d1512)](https://github.com/caos-obliquo/tboi-recomp/commits/main)
 [![License](https://img.shields.io/badge/license-GPL--3.0-d7c9a7?style=for-the-badge&labelColor=1d1512)](LICENSE)
+[![Made with OpenCode](https://img.shields.io/badge/made%20with-OpenCode-d7c9a7?style=for-the-badge&labelColor=1d1512)](https://opencode.ai)
+[![DeepSeek only](https://img.shields.io/badge/models-DeepSeek%20only-7d7263?style=for-the-badge&labelColor=1d1512)](https://www.deepseek.com)
 
 [Download APK](https://github.com/caos-obliquo/tboi-recomp/releases/latest) ·
 [History](HISTORY.md) · [Changelog](CHANGELOG.md) · [Plan](PLAN.md) · [Issues](https://github.com/caos-obliquo/tboi-recomp/issues)
@@ -253,6 +255,10 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 </a>
 
 ## Credits
+
+**Built with OpenCode + DeepSeek only.** Every line of this port, tooling,
+README, and release was produced using OpenCode and DeepSeek models — no Claude,
+no GPT.
 
 This port stands on the work of several projects and communities:
 
