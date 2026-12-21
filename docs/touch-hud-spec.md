@@ -322,10 +322,18 @@ Source files copied/generated (never committed):
 | `hud-pocket.png` | `resources/gfx/ui/ui_cardspills.png` | raw sheet; frames are 6-int `[x,y,w,h,pivot_x,pivot_y]` from each pocket item's `HUD` animation on that sheet (`_anm2_hud_frame`; `hud.json` stores all six) |
 | `hud-bombs.png` | entities `5.40.1` (bomb) and `5.40.4` (golden bomb), `Idle` frame sheet | 64×32: bomb cell `[0,0,min(w,32),min(h,32)]`, golden cell `[32,0,...]` |
 | `hud-chargebar.png` | `resources/gfx/ui/ui_chargebar.png` | raw charge-bar sheet; spec cells below |
-| `hud-cardfronts.png` (optional) | `gfx/ui/ui_cardfronts.png` + `ui_cardfronts.anm2` | raw sheet + per-card crop `[x,y,w,h]`; omitted when no fronts |
+| `hud-cardfronts.png` | `gfx/ui/ui_cardfronts.png` + `ui_cardfronts.anm2` | required; raw sheet + per-card crop `[x,y,w,h]`; per-card crops must cover ALL card fronts in the payload (card faces are not optional) |
 | `hud-marks.png` | `gfx/ui/pausescreen.png` + `gfx/ui/backselectwidget.png` | generated glyph marks and trimmed BACK sticker; 208×96 sheet |
 | `hud-font.fnt` / `hud-font_0.png` | `resources/font/pftempestasevencondensed.fnt` + `_0.png` | BMFont glyph atlas for item counts |
 | `hud.json` | generated manifest | format `"isaac-touch-hud-2"` |
+
+**Completeness requirement:** the generated pack must cover complete sets from
+the user-owned payload: ALL active-item icons from `items.xml`
+(`hud-actives.png`), bomb + golden bomb cells (`hud-bombs.png`), and ALL card
+fronts (`hud-cardfronts.png` + `hud.json` `fronts` map). A missing asset entry
+is a build error. Outputs still go to ignored `android/build/hud-assets` (never
+committed, never packed into the APK), and the documented vector fallback
+below stays.
 
 Data details:
 
@@ -344,8 +352,13 @@ Data details:
     `the`.
   When no exact key matches, a prefix-match fallback applies; the `len(f) >= 6`
   predicate applies to the animation key only, not the card-name key
-  (`page_assets.py:304`). Cards with no face are omitted (runes, souls, some
-  late cards have no front).
+  (`page_assets.py:304`). ALL card fronts present in the payload
+  (`gfx/ui/ui_cardfronts.png` + `ui_cardfronts.anm2`) must be extracted and
+  included: card faces are **not** optional, and nothing may be silently
+  omitted. A card that has a front animation in the payload but is missing
+  from the generated pack is a build error; runes/souls with no front
+  animation are reported in the build summary (not treated as an error, not
+  silently skipped).
 - **Bombs:** read entity variants `5.40.1` and `5.40.4`, first visible `Idle`
   frame, crop the top-left 32×32.
 - **Marks:** `PAPER_MARKS`: `pause` crop `(245, 168, 52, 49)` (KICK) and
@@ -366,7 +379,7 @@ Data details:
 - **Charge bar spec:** `"size":[16,32],"pivot":[8,16],"empty":[0,0],
   "full":[16,0]`, overlays map above; sheet `hud-chargebar.png`.
 - **`hud.json` shape:** `actives {sheet, cell, items:{id:{at,max}}}`,
-  `pocket {sheet, cards, pills, fronts? {sheet, cards}}`,
+  `pocket {sheet, cards, pills, fronts {sheet, cards}}`,
   `bombs {sheet, bomb, goldenBomb}`, `marks {sheet, pause, twin, back}`,
   `chargebar {...}`, `font {fnt, png}`.
 
