@@ -8,6 +8,8 @@
 - Full credits for all base projects and reference work: the-browsing-of-isaac,
   erofey88/isaac-repentance-plus-native-aarch64, tboi-recomp-cleanroom and
   REPENTOGON.
+- README and HISTORY credit note: built with OpenCode + DeepSeek only
+  (OpenCode/DeepSeek badges in the README header).
 
 ### Changed
 - README cleaned up for the public repository: removed the duplicated
