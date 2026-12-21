@@ -224,17 +224,30 @@ const H = {
   TWIN_NONE: 0, TWIN_FREEZE: 1, TWIN_SWITCH: 2,
   BAR_ACTIVE: 1, BAR_POCKET: 2, BAR_BOMB: 3, BAR_SWAP_A: 4, BAR_SWAP_P: 5,
   BAR_SLOT: 44, BAR_SLOT_H: 36, BAR_BADGE: 16,
-  KEY_SPACE: 1, KEY_Q: 2, KEY_CTRL: 3, KEY_E: 4, KEY_TAB: 5, KEY_ESC: 6,
   ACTION_ITEM: 0, ACTION_POCKET: 1,
   ST_STATE_LEN: 142, ST_IN_RUN: 0, ST_MENU_SCREEN: 1, ST_PLAYER_COUNT: 2,
-  ST_PLAYER_PTR: 3, ST_CAPS: 7, ST_HUD_OFFSET: 19, ST_BETTER_TWINS: 21,
+  ST_PLAYER_PTR: 3, ST_CAPS: 7,
+  ST_MENU_VIEW_Y: 8, ST_MENU_SAVE_CURSOR: 9, ST_MENU_GAME_CURSOR: 10,
+  ST_MENU_OPTIONS_CURSOR: 11, ST_CHAR_SEED_ENTRY: 12, ST_CHAR_DIFFICULTY: 13,
+  ST_CHAR_CURSOR: 14, ST_PAUSE_STATE: 15, ST_PAUSE_CURSOR: 16,
+  ST_PAUSE_OPTIONS_CURSOR: 17, ST_PAUSE_OPTIONS_SCROLL: 18,
+  ST_HUD_OFFSET: 19, ST_BETTER_TWINS: 21,
   ST_PLAYER_BASE: 22, ST_PLAYER_STRIDE: 30, ST_PLAYER_TYPE: 0, ST_DEAD: 1,
   ST_ACTIVE: 2, ST_ACTIVE_STRIDE: 4, ST_ACTIVE_ID: 0, ST_ACTIVE_CHARGE: 1,
   ST_ACTIVE_MAX: 2, ST_ACTIVE_FLAGS: 3, ST_POCKET: 18, ST_POCKET_STRIDE: 2,
   ST_POCKET_ID: 0, ST_POCKET_KIND: 1, ST_TRINKET: 26, ST_BOMBS: 28, ST_GOLDEN: 29,
   MAX_PLAYERS: 4, CAP_PLAYERS: 1 << 1, CAP_INVENTORY: 1 << 2,
+  CAP_PAUSE: 1 << 3, CAP_MENU: 1 << 4,
   CAP_MGR_OPTIONS: 1 << 5, CAP_PLAYER_TYPE: 1 << 6, CAP_ACTIVE_FLAGS: 1 << 7,
   ACTIVE_FLAG_TIMED: 1, ACTIVE_FLAG_SPECIAL: 2,
+  KEY_SPACE: 1, KEY_Q: 2, KEY_CTRL: 3, KEY_E: 4, KEY_TAB: 5, KEY_ESC: 6,
+  KEY_UP: 7, KEY_DOWN: 8, KEY_LEFT: 9, KEY_RIGHT: 10, KEY_ENTER: 11,
+  MENU_NONE: 0, MENU_KEY: 1, MENU_CONFIRM: 2, MENU_WALK: 3,
+  WALK_LIMIT: 14, WALK_RETRY_FRAMES: 10, CONFIRM_SETTLE_FRAMES: 32,
+  CURSOR_SETTLE_FRAMES: 12, TWO_FINGER_MS: 400, FRAME_MS: 33,
+  PAUSE_PITCH: 19, PAUSE_OPTIONS_TOP: 72, PAUSE_OPTIONS_PITCH: 23,
+  PAUSE_ROWS: [188, 208, 226, 245], PAUSE_REACH: 13,
+  SWIPE_NONE: 0, SWIPE_RIGHT: 1, SWIPE_DOWN: 2, SWIPE_LEFT: 3, SWIPE_UP: 4,
 };
 
 function schemaConstsMirror() {
@@ -550,6 +563,164 @@ function mBackHit(gx, gy, scaleCss, srcW, srcH) {
   return mInside(gx, gy, f(r[0] - pad), f(r[1] - pad), f(r[2] + 2 * pad), f(r[3] + 2 * pad));
 }
 
+// ---- FALLBACK JS MIRROR of the cursor/scroll read layer + shared menu core ----
+function mMenuCaps(state) { return (mCaps(state) & H.CAP_MENU) !== 0; }
+function mPauseCaps(state) { return (mCaps(state) & H.CAP_PAUSE) !== 0; }
+function mMenuViewY(state) { return mMenuCaps(state) ? mStGet(state, H.ST_MENU_VIEW_Y) : 0; }
+function mMenuSaveCursor(state) { return mMenuCaps(state) ? mStGet(state, H.ST_MENU_SAVE_CURSOR) : -1; }
+function mMenuGameCursor(state) { return mMenuCaps(state) ? mStGet(state, H.ST_MENU_GAME_CURSOR) : -1; }
+function mMenuOptionsCursor(state) { return mMenuCaps(state) ? mStGet(state, H.ST_MENU_OPTIONS_CURSOR) : -1; }
+function mCharSeedEntry(state) { return mMenuCaps(state) ? mStGet(state, H.ST_CHAR_SEED_ENTRY) : 0; }
+function mCharDifficulty(state) { return mMenuCaps(state) ? mStGet(state, H.ST_CHAR_DIFFICULTY) : -1; }
+function mCharCursor(state) { return mMenuCaps(state) ? mStGet(state, H.ST_CHAR_CURSOR) : -1; }
+function mPauseState(state) { return mPauseCaps(state) ? mStGet(state, H.ST_PAUSE_STATE) : 0; }
+function mPauseCursor(state) { return mPauseCaps(state) ? mStGet(state, H.ST_PAUSE_CURSOR) : -1; }
+function mPauseOptionsCursor(state) {
+  return mPauseCaps(state) ? mStGet(state, H.ST_PAUSE_OPTIONS_CURSOR) : -1;
+}
+function mPauseOptionsScroll(state) {
+  return mPauseCaps(state) ? mStGet(state, H.ST_PAUSE_OPTIONS_SCROLL) : 0;
+}
+function mPauseMenuActive(state) { return mPauseCaps(state) && mPauseState(state) !== 0; }
+function mReadField(name, state) {
+  switch (name) {
+    case 'viewY': return mMenuViewY(state);
+    case 'saveCursor': return mMenuSaveCursor(state);
+    case 'gameCursor': return mMenuGameCursor(state);
+    case 'optionsCursor': return mMenuOptionsCursor(state);
+    case 'seedEntry': return mCharSeedEntry(state);
+    case 'difficulty': return mCharDifficulty(state);
+    case 'charCursor': return mCharCursor(state);
+    case 'pauseState': return mPauseState(state);
+    case 'pauseCursor': return mPauseCursor(state);
+    case 'pauseOptionsCursor': return mPauseOptionsCursor(state);
+    case 'pauseOptionsScroll': return mPauseOptionsScroll(state);
+    case 'menuCaps': return mMenuCaps(state) ? 1 : 0;
+    case 'pauseCaps': return mPauseCaps(state) ? 1 : 0;
+    case 'pauseMenuActive': return mPauseMenuActive(state) ? 1 : 0;
+    default: return -999;
+  }
+}
+function mViewSettled(state, lastViewY) {
+  if (!mMenuCaps(state)) return true;
+  return mMenuViewY(state) === (lastViewY | 0);
+}
+function mRowTapConfirms(target, cursor, pitchCss) {
+  pitchCss = f(pitchCss);
+  return target >= 0 && (target === (cursor | 0) || pitchCss >= f(M.FINGER));
+}
+function mWalkKeyFor(cursor, target, vertical) {
+  if (cursor < 0 || target < 0 || cursor === target) return 0;
+  if (vertical) return target > cursor ? H.KEY_DOWN : H.KEY_UP;
+  return target > cursor ? H.KEY_RIGHT : H.KEY_LEFT;
+}
+function mWalkOpposite(a, b) {
+  if (a === H.KEY_UP && b === H.KEY_DOWN) return true;
+  if (a === H.KEY_DOWN && b === H.KEY_UP) return true;
+  if (a === H.KEY_LEFT && b === H.KEY_RIGHT) return true;
+  return a === H.KEY_RIGHT && b === H.KEY_LEFT;
+}
+function mSwipeKeyLogical(dir) {
+  switch (dir) {
+    case H.SWIPE_RIGHT: return H.KEY_RIGHT;
+    case H.SWIPE_DOWN: return H.KEY_DOWN;
+    case H.SWIPE_LEFT: return H.KEY_LEFT;
+    case H.SWIPE_UP: return H.KEY_UP;
+    default: return 0;
+  }
+}
+function mTwoFingerTap(durationMs, moved, swiped) {
+  return durationMs >= 0 && durationMs < H.TWO_FINGER_MS && !moved && !swiped;
+}
+function mBackReleaseFires(state, gx, gy, scaleCss, srcW, srcH) {
+  return mBackShown(state) && mBackHit(gx, gy, scaleCss, srcW, srcH);
+}
+function mConfirmReady(paperFrames, cursorFrames) {
+  return paperFrames >= H.CONFIRM_SETTLE_FRAMES && cursorFrames >= H.CURSOR_SETTLE_FRAMES;
+}
+function mNearestRow(rows, gy, reach) {
+  if (!rows) return -1;
+  gy = f(gy); reach = f(reach);
+  let best = -1;
+  let bestDist = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const d = Math.abs(f(gy - f(rows[i])));
+    if (d <= reach && (best < 0 || d < bestDist)) { best = i; bestDist = d; }
+  }
+  return best;
+}
+function mRowFromScroll(gy, scroll, top, pitch) {
+  gy = f(gy); top = f(top); pitch = f(pitch);
+  if (pitch <= 0) return -1;
+  const num = f(f(gy - top) - f(scroll));
+  return Math.floor(f(f(num / pitch) + 0.5));
+}
+function mPauseTap(state, gx, gy, scaleCss) {
+  gx = f(gx); gy = f(gy);
+  if (!mPauseCaps(state)) return [H.MENU_CONFIRM];
+  const ps = mPauseState(state);
+  if (ps === 1) {
+    if (gx < 140 || gx >= 365 || gy < 150) return [H.MENU_KEY, H.KEY_ESC];
+    if (gx < 165 || gx >= 340) return [H.MENU_NONE];
+    const row = mNearestRow(H.PAUSE_ROWS, gy, H.PAUSE_REACH);
+    if (row < 0) return [H.MENU_NONE];
+    const cursor = mPauseCursor(state);
+    if (cursor < 0) return [H.MENU_NONE];
+    const scale = scaleCss > 0 ? f(scaleCss) : 1;
+    if (!mRowTapConfirms(row, cursor, f(f(H.PAUSE_PITCH) * scale))) {
+      return [H.MENU_WALK, row, 0];
+    }
+    if (row === cursor) return [H.MENU_CONFIRM];
+    return [H.MENU_WALK, row, 1];
+  }
+  if (ps === 2) {
+    if (gx < 105 || gx >= 380) return [H.MENU_KEY, H.KEY_ESC];
+    if (gx < 135 || gx >= 350) return [H.MENU_NONE];
+    const scroll = mPauseOptionsScroll(state);
+    const row = mRowFromScroll(gy, scroll, H.PAUSE_OPTIONS_TOP, H.PAUSE_OPTIONS_PITCH);
+    if (row < 0) return [H.MENU_NONE];
+    const cursor = mPauseOptionsCursor(state);
+    if (cursor < 0) return [H.MENU_NONE];
+    if (row !== cursor) return [H.MENU_WALK, row, 0];
+    if (row === 0) return [H.MENU_CONFIRM];
+    return [H.MENU_KEY, gx < 262 ? H.KEY_LEFT : H.KEY_RIGHT];
+  }
+  return [H.MENU_KEY, H.KEY_ESC];
+}
+class MirrorWalk {
+  constructor(target, vertical) {
+    this.target = target;
+    this.vertical = !!vertical;
+    this.lastKey = 0;
+    this.presses = 0;
+    this.lastCursor = -1;
+    this.waitFrame = 0;
+    this.done = false;
+    this.aborted = false;
+  }
+  step(cursor, frame) {
+    if (this.done || this.aborted) return 0;
+    if (cursor < 0 || this.target < 0) { this.aborted = true; return 0; }
+    if (cursor === this.target) { this.done = true; return 0; }
+    if (this.presses >= H.WALK_LIMIT) { this.aborted = true; return 0; }
+    if (this.lastKey !== 0 && cursor === this.lastCursor && frame < this.waitFrame) return 0;
+    const next = mWalkKeyFor(cursor, this.target, this.vertical);
+    if (next === 0 || (this.lastKey !== 0 && mWalkOpposite(this.lastKey, next))) {
+      this.aborted = true;
+      return 0;
+    }
+    this.lastKey = next;
+    this.lastCursor = cursor;
+    this.presses++;
+    this.waitFrame = frame + H.WALK_RETRY_FRAMES;
+    return next;
+  }
+}
+function mWalkDump(w) {
+  return [w.done ? '1' : '0', w.aborted ? '1' : '0', w.presses, w.lastKey, w.lastCursor,
+    w.waitFrame].join('|');
+}
+
 const MANIFEST_FIXTURE = {
   format: 'isaac-touch-hud-2',
   actives: {
@@ -713,6 +884,49 @@ function mirrorConsts() {
   ].join('|');
 }
 
+function menuSchemaMirror() {
+  return [
+    'WALK_LIMIT=' + H.WALK_LIMIT,
+    'WALK_RETRY_FRAMES=' + H.WALK_RETRY_FRAMES,
+    'CONFIRM_SETTLE_FRAMES=' + H.CONFIRM_SETTLE_FRAMES,
+    'CURSOR_SETTLE_FRAMES=' + H.CURSOR_SETTLE_FRAMES,
+    'TWO_FINGER_MS=' + H.TWO_FINGER_MS,
+    'FRAME_MS=' + H.FRAME_MS,
+    'PAUSE_PITCH=' + fmt(H.PAUSE_PITCH),
+    'PAUSE_OPTIONS_TOP=' + fmt(H.PAUSE_OPTIONS_TOP),
+    'PAUSE_OPTIONS_PITCH=' + fmt(H.PAUSE_OPTIONS_PITCH),
+    'PAUSE_REACH=' + fmt(H.PAUSE_REACH),
+    'KEY_SPACE=' + H.KEY_SPACE,
+    'KEY_Q=' + H.KEY_Q,
+    'KEY_CTRL=' + H.KEY_CTRL,
+    'KEY_E=' + H.KEY_E,
+    'KEY_TAB=' + H.KEY_TAB,
+    'KEY_ESC=' + H.KEY_ESC,
+    'KEY_UP=' + H.KEY_UP,
+    'KEY_DOWN=' + H.KEY_DOWN,
+    'KEY_LEFT=' + H.KEY_LEFT,
+    'KEY_RIGHT=' + H.KEY_RIGHT,
+    'KEY_ENTER=' + H.KEY_ENTER,
+    'MENU_NONE=' + H.MENU_NONE,
+    'MENU_KEY=' + H.MENU_KEY,
+    'MENU_CONFIRM=' + H.MENU_CONFIRM,
+    'MENU_WALK=' + H.MENU_WALK,
+    'ST_MENU_VIEW_Y=' + H.ST_MENU_VIEW_Y,
+    'ST_MENU_SAVE_CURSOR=' + H.ST_MENU_SAVE_CURSOR,
+    'ST_MENU_GAME_CURSOR=' + H.ST_MENU_GAME_CURSOR,
+    'ST_MENU_OPTIONS_CURSOR=' + H.ST_MENU_OPTIONS_CURSOR,
+    'ST_CHAR_SEED_ENTRY=' + H.ST_CHAR_SEED_ENTRY,
+    'ST_CHAR_DIFFICULTY=' + H.ST_CHAR_DIFFICULTY,
+    'ST_CHAR_CURSOR=' + H.ST_CHAR_CURSOR,
+    'ST_PAUSE_STATE=' + H.ST_PAUSE_STATE,
+    'ST_PAUSE_CURSOR=' + H.ST_PAUSE_CURSOR,
+    'ST_PAUSE_OPTIONS_CURSOR=' + H.ST_PAUSE_OPTIONS_CURSOR,
+    'ST_PAUSE_OPTIONS_SCROLL=' + H.ST_PAUSE_OPTIONS_SCROLL,
+    'CAP_PAUSE=' + H.CAP_PAUSE,
+    'CAP_MENU=' + H.CAP_MENU,
+  ].join('|');
+}
+
 class MirrorStick {
   constructor(fire) {
     this.fire = !!fire;
@@ -821,6 +1035,7 @@ class Recorder {
     this.cmds = [];
     this.expectedResults = [];
     this.sticks = new Map();
+    this.walks = new Map();
   }
 
   _add(cmd, rendered) {
@@ -1061,6 +1276,76 @@ class Recorder {
   }
   manifest(json) {
     return this._add(['manifest', json].join('\t'), mManifestSummary(json));
+  }
+  menuSchema() {
+    return this._add('menuschema', menuSchemaMirror());
+  }
+  readField(name, state) {
+    const r = mReadField(name, state);
+    this._add(['readfield', name, state.join(',')].join('\t'), String(r));
+    return r;
+  }
+  viewSettled(state, lastViewY) {
+    const r = mViewSettled(state, lastViewY) ? 1 : 0;
+    this._add(['viewsettled', lastViewY, state.join(',')].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  rowConfirm(target, cursor, pitch) {
+    const r = mRowTapConfirms(target, cursor, pitch) ? 1 : 0;
+    this._add(['rowconfirm', target, cursor, this._num(pitch)].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  walkKey(cursor, target, vertical) {
+    const r = mWalkKeyFor(cursor, target, vertical);
+    this._add(['walkkey', cursor, target, vertical ? '1' : '0'].join('\t'), String(r));
+    return r;
+  }
+  walkOpposite(a, b) {
+    const r = mWalkOpposite(a, b) ? 1 : 0;
+    this._add(['walkopposite', a, b].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  swipeKeyLogical(dir) {
+    const r = mSwipeKeyLogical(dir);
+    this._add(['swipekeylogical', dir].join('\t'), String(r));
+    return r;
+  }
+  twoFingerTap(durationMs, moved, swiped) {
+    const r = mTwoFingerTap(durationMs, moved, swiped) ? 1 : 0;
+    this._add(['twofingertap', durationMs, moved ? '1' : '0', swiped ? '1' : '0'].join('\t'),
+      r ? '1' : '0');
+    return r;
+  }
+  confirmReady(paperFrames, cursorFrames) {
+    const r = mConfirmReady(paperFrames, cursorFrames) ? 1 : 0;
+    this._add(['confirmready', paperFrames, cursorFrames].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  backRelease(state, gx, gy, scale, srcW, srcH) {
+    const r = mBackReleaseFires(state, gx, gy, scale, srcW, srcH) ? 1 : 0;
+    this._add(['backrelease', this._num(gx), this._num(gy), this._num(scale),
+      this._num(srcW), this._num(srcH), state.join(',')].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  pauseTap(state, gx, gy, scale) {
+    const r = mPauseTap(state, gx, gy, scale);
+    this._add(['pausetap', this._num(gx), this._num(gy), this._num(scale),
+      state.join(',')].join('\t'), r.join(','));
+    return r;
+  }
+  walkNew(key, target, vertical) {
+    this.walks.set(key, new MirrorWalk(target, vertical));
+    this._add(['walknew', key, target, vertical ? '1' : '0'].join('\t'), 'ok');
+  }
+  walkStep(key, cursor, frame) {
+    const r = this.walks.get(key).step(cursor, frame);
+    this._add(['walkstep', key, cursor, frame].join('\t'), String(r));
+    return r;
+  }
+  walkDump(key) {
+    const r = mWalkDump(this.walks.get(key));
+    this._add(['walkdump', key].join('\t'), r);
+    return r;
   }
 }
 
@@ -2072,6 +2357,331 @@ function testAtlasBackAndManifest(R) {
   eq(R.manifest(JSON.stringify(noFont)), 'fallback', 'missing font sheet entry -> fallback');
 }
 
+function testMenuCoreSchemaAndReadLayer(R) {
+  const expectedSchema = [
+    'WALK_LIMIT=14',
+    'WALK_RETRY_FRAMES=10',
+    'CONFIRM_SETTLE_FRAMES=32',
+    'CURSOR_SETTLE_FRAMES=12',
+    'TWO_FINGER_MS=400',
+    'FRAME_MS=33',
+    'PAUSE_PITCH=19.000000',
+    'PAUSE_OPTIONS_TOP=72.000000',
+    'PAUSE_OPTIONS_PITCH=23.000000',
+    'PAUSE_REACH=13.000000',
+    'KEY_SPACE=1',
+    'KEY_Q=2',
+    'KEY_CTRL=3',
+    'KEY_E=4',
+    'KEY_TAB=5',
+    'KEY_ESC=6',
+    'KEY_UP=7',
+    'KEY_DOWN=8',
+    'KEY_LEFT=9',
+    'KEY_RIGHT=10',
+    'KEY_ENTER=11',
+    'MENU_NONE=0',
+    'MENU_KEY=1',
+    'MENU_CONFIRM=2',
+    'MENU_WALK=3',
+    'ST_MENU_VIEW_Y=8',
+    'ST_MENU_SAVE_CURSOR=9',
+    'ST_MENU_GAME_CURSOR=10',
+    'ST_MENU_OPTIONS_CURSOR=11',
+    'ST_CHAR_SEED_ENTRY=12',
+    'ST_CHAR_DIFFICULTY=13',
+    'ST_CHAR_CURSOR=14',
+    'ST_PAUSE_STATE=15',
+    'ST_PAUSE_CURSOR=16',
+    'ST_PAUSE_OPTIONS_CURSOR=17',
+    'ST_PAUSE_OPTIONS_SCROLL=18',
+    'CAP_PAUSE=8',
+    'CAP_MENU=16',
+  ].join('|');
+  eq(R.menuSchema(), expectedSchema, 'menu core constants and gated schema slots');
+
+  const s = newState();
+  s[H.ST_MENU_VIEW_Y] = -1087;
+  s[H.ST_MENU_SAVE_CURSOR] = 2;
+  s[H.ST_MENU_GAME_CURSOR] = 5;
+  s[H.ST_MENU_OPTIONS_CURSOR] = 7;
+  s[H.ST_CHAR_SEED_ENTRY] = 1;
+  s[H.ST_CHAR_DIFFICULTY] = 2;
+  s[H.ST_CHAR_CURSOR] = 4;
+  s[H.ST_PAUSE_STATE] = 1;
+  s[H.ST_PAUSE_CURSOR] = 3;
+  s[H.ST_PAUSE_OPTIONS_CURSOR] = 6;
+  s[H.ST_PAUSE_OPTIONS_SCROLL] = -46;
+  s[H.ST_CAPS] = 0;
+
+  eq(R.readField('viewY', s), 0, 'menu viewY gated -> 0');
+  eq(R.readField('saveCursor', s), -1, 'save cursor gated -> unavailable -1');
+  eq(R.readField('gameCursor', s), -1, 'game cursor gated -> unavailable -1');
+  eq(R.readField('optionsCursor', s), -1, 'options cursor gated -> unavailable -1');
+  eq(R.readField('seedEntry', s), 0, 'char seed entry gated -> 0');
+  eq(R.readField('difficulty', s), -1, 'char difficulty gated -> unavailable -1');
+  eq(R.readField('charCursor', s), -1, 'char cursor gated -> unavailable -1');
+  eq(R.readField('pauseState', s), 0, 'pause state gated -> 0');
+  eq(R.readField('pauseCursor', s), -1, 'pause cursor gated -> unavailable -1');
+  eq(R.readField('pauseOptionsCursor', s), -1, 'pause options cursor gated -> -1');
+  eq(R.readField('pauseOptionsScroll', s), 0, 'pause options scroll gated -> 0');
+  eq(R.readField('menuCaps', s), 0, 'CAP_MENU clear');
+  eq(R.readField('pauseCaps', s), 0, 'CAP_PAUSE clear');
+  eq(R.readField('pauseMenuActive', s), 0, 'pause menu inactive while gated');
+  eq(R.viewSettled(s, 123), 1, 'viewSettled fallback true when CAP_MENU unavailable');
+
+  s[H.ST_CAPS] |= H.CAP_MENU;
+  eq(R.readField('viewY', s), -1087, 'menu viewY reads when CAP_MENU set');
+  eq(R.readField('saveCursor', s), 2, 'save cursor reads when CAP_MENU set');
+  eq(R.readField('gameCursor', s), 5, 'game cursor reads when CAP_MENU set');
+  eq(R.readField('optionsCursor', s), 7, 'options cursor reads when CAP_MENU set');
+  eq(R.readField('seedEntry', s), 1, 'char seed entry reads when CAP_MENU set');
+  eq(R.readField('difficulty', s), 2, 'char difficulty reads when CAP_MENU set');
+  eq(R.readField('charCursor', s), 4, 'char cursor reads when CAP_MENU set');
+  eq(R.readField('menuCaps', s), 1, 'CAP_MENU reported');
+  eq(R.readField('pauseCaps', s), 0, 'CAP_PAUSE remains gated under CAP_MENU only');
+  eq(R.readField('pauseState', s), 0, 'pause state still gated without CAP_PAUSE');
+  eq(R.readField('pauseCursor', s), -1, 'pause cursor still unavailable without CAP_PAUSE');
+  eq(R.readField('pauseOptionsScroll', s), 0, 'pause scroll still gated');
+  eq(R.readField('pauseMenuActive', s), 0, 'pause menu inactive without CAP_PAUSE');
+  eq(R.viewSettled(s, -1087), 1, 'viewSettled true when viewY matches last');
+  eq(R.viewSettled(s, -1088), 0, 'viewSettled false when viewY changed');
+
+  s[H.ST_CAPS] |= H.CAP_PAUSE;
+  eq(R.readField('pauseState', s), 1, 'pause state reads when CAP_PAUSE set');
+  eq(R.readField('pauseCursor', s), 3, 'pause cursor reads when CAP_PAUSE set');
+  eq(R.readField('pauseOptionsCursor', s), 6, 'pause options cursor reads with CAP_PAUSE');
+  eq(R.readField('pauseOptionsScroll', s), -46, 'pause options scroll reads with CAP_PAUSE');
+  eq(R.readField('pauseCaps', s), 1, 'CAP_PAUSE reported');
+  eq(R.readField('pauseMenuActive', s), 1, 'pause menu active with readable pause state');
+
+  eq(R.confirmReady(31, 12), 0, 'confirm waits 32 frames after paper change');
+  eq(R.confirmReady(32, 11), 0, 'confirm waits 12 frames after cursor move');
+  eq(R.confirmReady(32, 12), 1, 'confirm ready at both settle thresholds');
+  eq(R.confirmReady(40, 20), 1, 'confirm ready past both thresholds');
+  eq(R.confirmReady(31, 50), 0, 'confirm blocked only by paper guard');
+
+  eq(R.rowConfirm(2, 1, 39.9), 0, 'different row 39.9 css pitch -> select only (2-tap)');
+  eq(R.rowConfirm(2, 1, 40), 1, 'different row 40 css pitch -> confirm on arrival (1-tap)');
+  eq(R.rowConfirm(2, 1, 40.1), 1, 'different row 40.1 css pitch -> 1-tap');
+  eq(R.rowConfirm(1, 1, 0), 1, 'same row always confirms regardless of pitch');
+  eq(R.rowConfirm(1, 1, 39.9), 1, 'same row confirms below 40 pitch (second tap)');
+  eq(R.rowConfirm(0, 0, 19), 1, 'same row confirms at pause 19 px pitch');
+  eq(R.rowConfirm(-1, 0, 40), 0, 'no target row never confirms');
+}
+
+function testMenuRowWalk(R) {
+  eq(R.walkKey(0, 3, 1), H.KEY_DOWN, 'vertical walk toward larger row sends down');
+  eq(R.walkKey(3, 0, 1), H.KEY_UP, 'vertical walk toward smaller row sends up');
+  eq(R.walkKey(2, 2, 1), 0, 'walk key none when already at target');
+  eq(R.walkKey(0, 2, 0), H.KEY_RIGHT, 'horizontal walk toward larger column sends right');
+  eq(R.walkKey(2, 0, 0), H.KEY_LEFT, 'horizontal walk toward smaller column sends left');
+  eq(R.walkKey(-1, 2, 1), 0, 'walk key none when cursor unavailable');
+  eq(R.walkOpposite(H.KEY_UP, H.KEY_DOWN), 1, 'up/down are opposite');
+  eq(R.walkOpposite(H.KEY_DOWN, H.KEY_UP), 1, 'down/up are opposite');
+  eq(R.walkOpposite(H.KEY_LEFT, H.KEY_RIGHT), 1, 'left/right are opposite');
+  eq(R.walkOpposite(H.KEY_RIGHT, H.KEY_LEFT), 1, 'right/left are opposite');
+  eq(R.walkOpposite(H.KEY_DOWN, H.KEY_DOWN), 0, 'same direction not opposite');
+  eq(R.walkOpposite(H.KEY_DOWN, H.KEY_RIGHT), 0, 'orthogonal not opposite');
+
+  // Normal walk: immediate retry after cursor change, 10-frame wait while static
+  R.walkNew('w1', 3, true);
+  eq(R.walkStep('w1', 0, 0), H.KEY_DOWN, 'walk sends first movement key');
+  eq(R.walkStep('w1', 0, 1), 0, 'walk waits while cursor unchanged');
+  eq(R.walkStep('w1', 0, 9), 0, 'walk still waiting before 10 frames');
+  eq(R.walkStep('w1', 0, 10), H.KEY_DOWN, 'walk retries at 10-frame wait');
+  eq(R.walkStep('w1', 1, 11), H.KEY_DOWN, 'walk steps immediately when cursor changes');
+  eq(R.walkStep('w1', 2, 12), H.KEY_DOWN, 'walk keeps stepping toward target');
+  eq(R.walkStep('w1', 2, 13), 0, 'walk waits before cursor reaches target');
+  eq(R.walkStep('w1', 3, 14), 0, 'walk stops emitting once cursor reaches target');
+  eq(R.walkDump('w1'), '1|0|4|8|2|22', 'walk done after 4 presses at target');
+
+  // Disabled-row stop: cursor skips target 3 from 2 -> 4; next key would be up
+  R.walkNew('skip', 3, true);
+  eq(R.walkStep('skip', 0, 0), H.KEY_DOWN, 'skip walk press 1');
+  eq(R.walkStep('skip', 1, 1), H.KEY_DOWN, 'skip walk press 2');
+  eq(R.walkStep('skip', 2, 2), H.KEY_DOWN, 'skip walk press 3');
+  eq(R.walkStep('skip', 4, 3), 0, 'skip past target aborts instead of reversing');
+  eq(R.walkDump('skip'), '0|1|3|8|2|12', 'skipped disabled row stops at game cursor');
+
+  // WALK_LIMIT = 14 presses max
+  R.walkNew('lim', 5, true);
+  for (let k = 0; k < 14; k++) {
+    eq(R.walkStep('lim', 0, k * 10), H.KEY_DOWN, `walk retry ${k + 1} within limit`);
+  }
+  eq(R.walkStep('lim', 0, 140), 0, 'walk aborts after 14 presses');
+  eq(R.walkDump('lim'), '0|1|14|8|0|140', 'walk limit reached at 14 presses');
+
+  R.walkNew('same', 2, true);
+  eq(R.walkStep('same', 2, 0), 0, 'walk at target emits nothing');
+  eq(R.walkDump('same'), '1|0|0|0|-1|0', 'walk immediately done at target');
+
+  R.walkNew('hor', 0, false);
+  eq(R.walkStep('hor', 2, 0), H.KEY_LEFT, 'horizontal walk sends left');
+}
+
+function testMenuSwipeHoldBack(R) {
+  // Swipe anchor lock: 34 css px steps, anchor resets after each pulse
+  let anchorX = 200;
+  const pulses = [];
+  for (const x of [233.9, 234, 250, 268]) {
+    const dir = R.swipe(x - anchorX, 0);
+    if (dir !== M.SWIPE_NONE) {
+      pulses.push(dir);
+      anchorX = x;
+    }
+  }
+  eq(pulses.length, 2, '34 css px anchor lock emits two pulses over 68 px');
+  ok(pulses.every((d) => d === M.SWIPE_LEFT), 'anchor-locked pulses step left');
+  eq(R.swipe(300 - anchorX, 0), M.SWIPE_NONE, 'remaining 32 px below threshold');
+  eq(R.swipe(-33.9, 0), M.SWIPE_NONE, 'swipe threshold 33.9 no step');
+  eq(R.swipe(-34, 0), M.SWIPE_RIGHT, 'swipe threshold 34 emits one step');
+  eq(R.swipe(-40, 33), M.SWIPE_RIGHT, 'dominant horizontal axis wins');
+  eq(R.swipe(33, -40), M.SWIPE_DOWN, 'dominant vertical axis wins');
+
+  eq(R.swipeKeyLogical(M.SWIPE_RIGHT), H.KEY_RIGHT, 'SWIPE_RIGHT -> right key');
+  eq(R.swipeKeyLogical(M.SWIPE_DOWN), H.KEY_DOWN, 'SWIPE_DOWN -> down key');
+  eq(R.swipeKeyLogical(M.SWIPE_LEFT), H.KEY_LEFT, 'SWIPE_LEFT -> left key');
+  eq(R.swipeKeyLogical(M.SWIPE_UP), H.KEY_UP, 'SWIPE_UP -> up key');
+  eq(R.swipeKeyLogical(M.SWIPE_NONE), 0, 'no swipe -> no key');
+
+  // Hold/tap threshold (menu pointers never tap after HOLD_MS)
+  eq(R.tap(449, 0, 0, 0), 1, 'menu tap just below 450 ms');
+  eq(R.tap(450, 0, 0, 0), 0, 'menu hold at 450 ms does not tap');
+  eq(R.tap(449, 0, 1, 0), 0, 'swiped pointer never taps');
+  eq(R.tap(449, 1, 0, 0), 0, 'moved pointer never taps');
+
+  // Two-finger tap < 400 ms (second pointer, no move/swipe)
+  eq(R.twoFingerTap(0, 0, 0), 1, 'two-finger tap instant');
+  eq(R.twoFingerTap(399, 0, 0), 1, 'two-finger tap just under 400 ms');
+  eq(R.twoFingerTap(400, 0, 0), 0, 'two-finger tap at 400 ms rejected');
+  eq(R.twoFingerTap(401, 0, 0), 0, 'two-finger tap after 400 ms rejected');
+  eq(R.twoFingerTap(100, 1, 0), 0, 'moved second pointer is not a tap');
+  eq(R.twoFingerTap(100, 0, 1), 0, 'swiped second pointer is not a tap');
+  eq(R.twoFingerTap(-1, 0, 0), 0, 'negative duration rejected');
+
+  // BACK sticker lift on/off (screen 3; layout scale 2, src 30x36)
+  const bs = newState();
+  bs[H.ST_MENU_SCREEN] = 3;
+  eq(R.backRelease(bs, 10, 10, 2, 30, 36), 1, 'BACK lift on sticker fires Escape');
+  eq(R.backRelease(bs, 36.5, 40, 2, 30, 36), 1, 'BACK lift on padded edge fires');
+  eq(R.backRelease(bs, 0.5, 2, 2, 30, 36), 0, 'BACK lift outside padding cancels');
+  eq(R.backRelease(bs, 38, 20, 2, 30, 36), 0, 'BACK lift off sticker range cancels');
+  eq(R.backRelease(bs, 10, 10, 2, 30, 36), 1, 'BACK re-press on sticker fires again');
+  bs[H.ST_MENU_SCREEN] = 1;
+  eq(R.backRelease(bs, 10, 10, 2, 30, 36), 0, 'BACK never fires on title screen');
+  bs[H.ST_MENU_SCREEN] = 3;
+  bs[H.ST_IN_RUN] = 1;
+  eq(R.backRelease(bs, 10, 10, 2, 30, 36), 0, 'BACK never fires in run');
+}
+
+function testPausePaperGeometry(R) {
+  const act = (s, gx, gy, sc) => R.pauseTap(s, gx, gy, sc).join(',');
+
+  // Pause state is a gated field: unreadable -> reference fallback confirm()
+  let s = newState();
+  s[H.ST_PAUSE_STATE] = 1;
+  eq(act(s, 200, 188, 1), String(H.MENU_CONFIRM),
+    'pause state gated -> documented confirm() fallback');
+
+  // Pause paper state 1: rows 188/208/226/245, 19 px pitch
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_PAUSE;
+  s[H.ST_PAUSE_STATE] = 1;
+  s[H.ST_PAUSE_CURSOR] = 1;
+  eq(act(s, 100, 100, 1), '1,' + H.KEY_ESC, 'pause clear left of paper resumes');
+  eq(act(s, 365, 200, 1), '1,' + H.KEY_ESC, 'pause clear right of paper resumes');
+  eq(act(s, 200, 149, 1), '1,' + H.KEY_ESC, 'pause clear above paper resumes');
+  eq(act(s, 140, 188, 1), '0', 'pause near left margin does nothing');
+  eq(act(s, 164.9, 188, 1), '0', 'pause near left margin edge does nothing');
+  eq(act(s, 339.9, 188, 1), '3,0,0', 'pause rows live up to x 340');
+  eq(act(s, 340, 188, 1), '0', 'pause near right margin does nothing');
+  eq(act(s, 364.9, 188, 1), '0', 'pause near right margin edge does nothing');
+  eq(act(s, 165, 188, 1), '3,0,0', 'pause row 0 select-only at 19 px pitch (<40)');
+  eq(act(s, 200, 208, 1), '2', 'pause row 1 already selected confirms');
+  eq(act(s, 200, 226, 1), '3,2,0', 'pause row 2 select-only');
+  eq(act(s, 200, 245, 1), '3,3,0', 'pause row 3 select-only');
+  eq(act(s, 200, 175, 1), '3,0,0', 'pause row 0 within 13 px reach');
+  eq(act(s, 200, 174, 1), '0', 'pause beyond 13 px reach does nothing');
+  eq(act(s, 200, 188, 2), '3,0,0', 'pause 19*2=38 css pitch still 2-tap');
+  eq(act(s, 200, 188, 2.2), '3,0,1', 'pause 19*2.2=41.8 css pitch 1-tap confirm');
+  s[H.ST_PAUSE_CURSOR] = 0;
+  eq(act(s, 200, 188, 1), '2', 'pause same row confirms even below pitch');
+  s[H.ST_PAUSE_CURSOR] = 3;
+  eq(act(s, 200, 245, 1), '2', 'pause row 3 selected confirms');
+
+  // Pause options state 2: 23 px rows, scroll offset, left/right on selected
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_PAUSE;
+  s[H.ST_PAUSE_STATE] = 2;
+  s[H.ST_PAUSE_OPTIONS_CURSOR] = 3;
+  s[H.ST_PAUSE_OPTIONS_SCROLL] = 0;
+  eq(act(s, 104, 200, 1), '1,' + H.KEY_ESC, 'pause options left outside escapes');
+  eq(act(s, 380, 200, 1), '1,' + H.KEY_ESC, 'pause options right outside escapes');
+  eq(act(s, 105, 72, 1), '0', 'pause options left margin does nothing');
+  eq(act(s, 134.9, 72, 1), '0', 'pause options left margin edge does nothing');
+  eq(act(s, 350, 72, 1), '0', 'pause options right margin does nothing');
+  eq(act(s, 379.9, 72, 1), '0', 'pause options right margin edge does nothing');
+  eq(act(s, 135, 72, 1), '3,0,0', 'pause options row 0 walks');
+  eq(act(s, 200, 95, 1), '3,1,0', 'pause options row 1 walks at 23 px pitch');
+  eq(act(s, 200, 118, 1), '3,2,0', 'pause options row 2 walks');
+  eq(act(s, 200, 141, 1), '1,' + H.KEY_LEFT, 'pause options selected row left half -> left');
+  eq(act(s, 261.9, 141, 1), '1,' + H.KEY_LEFT, 'pause options left threshold below 262');
+  eq(act(s, 262, 141, 1), '1,' + H.KEY_RIGHT, 'pause options selected row right half -> right');
+  eq(act(s, 349, 141, 1), '1,' + H.KEY_RIGHT, 'pause options usable up to x 350');
+  eq(act(s, 200, 60, 1), '0', 'pause options negative row does nothing');
+  s[H.ST_PAUSE_OPTIONS_CURSOR] = 0;
+  eq(act(s, 200, 72, 1), '2', 'pause options row 0 selected confirms');
+  eq(act(s, 300, 95, 1), '3,1,0', 'pause options row 1 walks without confirm');
+  s[H.ST_PAUSE_OPTIONS_SCROLL] = -46;
+  s[H.ST_PAUSE_OPTIONS_CURSOR] = 2;
+  eq(act(s, 200, 26, 1), '3,0,0', 'pause options scrolled row 0');
+  eq(act(s, 200, 49, 1), '3,1,0', 'pause options scrolled row 1');
+  eq(act(s, 200, 72, 1), '1,' + H.KEY_LEFT, 'pause options scrolled row 2 selected');
+
+  // Other pause states -> Escape
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_PAUSE;
+  s[H.ST_PAUSE_STATE] = 3;
+  eq(act(s, 200, 188, 1), '1,' + H.KEY_ESC, 'other pause state 3 -> Escape');
+  s[H.ST_PAUSE_STATE] = 0;
+  eq(act(s, 200, 188, 1), '1,' + H.KEY_ESC, 'other pause state 0 -> Escape');
+}
+
+// Static check: no 1.9.7.17 reference-only offsets in any Android source.
+function testStaticNoReferenceOffsets() {
+  const forbidden = /\b0x(?:2a388|2a38e|2a3d4|2a404|23a74|23a7c|2402c|2403c|264f8|26508|173|13bc|13c0|16c8|c7169c|c71678|c72a20|2f8|b94|ced4|1530)\b/i;
+  const roots = ['android'];
+  const files = [];
+  const walk = (dir) => {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(java|c|h)$/.test(e.name)) files.push(p);
+    }
+  };
+  for (const root of roots) walk(path.join(ROOT, root));
+  ok(files.length > 0, 'android sources found for reference-offset scan');
+  let hits = [];
+  for (const file of files) {
+    let text = '';
+    try {
+      text = fs.readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    const m = text.match(forbidden);
+    if (m) hits.push(`${path.relative(ROOT, file)}:${m[0]}`);
+  }
+  eq(hits.join(','), '', 'no 1.9.7.17 reference-only offsets in Android sources');
+}
+
 // Static checks of the actual Java source (run in both modes).
 function methodBody(src, signature) {
   const start = src.indexOf(signature);
@@ -2236,7 +2846,7 @@ function testStaticJavaSource() {
     && /case BAR_SWAP_P: return HOT_SWAP_P;/.test(src),
     'TouchState.barHot maps every bar kind to its HOT action');
   ok(/Deferred to Task 2\.3\/2\.4/.test(src),
-    'BACK any-lift/off-sticker semantics explicitly deferred to Task 2.3/2.4');
+    'Task 2.2 BACK deferral note retained in comment history while Task 2.3 implements lift rules');
   ok(/TouchState\.barPlan\(stateBuf\)/.test(src) && /TouchState\.barLayout\(slots\)/.test(src),
     'item bar layout comes from barPlan/barLayout');
   ok(/BAR_SWAP_A[\s\S]{0,120}?!twins/ || /!twins && hasActiveSlot\(state, 0, 1\)/.test(src),
@@ -2344,6 +2954,75 @@ function testStaticJavaSource() {
   lacks(/\b0x1580\b|\b0x16c0\b|\b0x17a0\b|\b0x1364\b|\b0x1361\b/,
     'schema offsets live only in android_jni.c; Java reads schema indices');
 
+  // Task 2.3 shared menu core + gated cursor/scroll read layer
+  has(/static boolean rowTapConfirms\(int target, int cursor, float pitchCss\)/,
+    'TouchState.rowTapConfirms(target, cursor, pitchCss) defined');
+  ok(/return target >= 0 && \(target == cursor \|\| pitchCss >= FINGER\);/.test(src),
+    'row tap confirm uses target==cursor or pitchCss >= FINGER');
+  has(/static int walkKeyFor\(int cursor, int target, boolean vertical\)/, 'walkKeyFor defined');
+  has(/static boolean walkOpposite\(int a, int b\)/, 'walkOpposite defined');
+  has(/static final int WALK_LIMIT = 14;/, 'WALK_LIMIT = 14');
+  has(/static final int WALK_RETRY_FRAMES = 10;/, 'WALK_RETRY_FRAMES = 10');
+  has(/static final int CONFIRM_SETTLE_FRAMES = 32;/, 'CONFIRM_SETTLE_FRAMES = 32');
+  has(/static final int CURSOR_SETTLE_FRAMES = 12;/, 'CURSOR_SETTLE_FRAMES = 12');
+  has(/static final long TWO_FINGER_MS = 400L;/, 'TWO_FINGER_MS = 400L');
+  has(/static final class MenuWalk \{/, 'frame-stepped MenuWalk core present');
+  ok(/presses >= WALK_LIMIT[\s\S]{0,100}?aborted = true;/.test(src)
+    && /walkOpposite\(lastKey, next\)[\s\S]{0,80}?aborted = true;/.test(src),
+    'MenuWalk aborts on 14-press limit and skipped-target reversal');
+  has(/static int swipeKeyLogical\(int dir\)/, 'swipe logical direction mapping present');
+  has(/static boolean twoFingerTap\(long durationMs, boolean moved, boolean swiped\)/,
+    'twoFingerTap helper present');
+  has(/static boolean backReleaseFires\(int\[\] state, float gx, float gy, float scaleCss/,
+    'backReleaseFires helper present');
+  has(/static int\[\] pauseTap\(int\[\] state, float gx, float gy, float scaleCss\)/,
+    'pauseTap geometry helper present');
+  has(/static final float\[\] PAUSE_ROWS = \{188f, 208f, 226f, 245f\};/,
+    'pause paper rows 188/208/226/245 present');
+  has(/static final float PAUSE_PITCH = 19f;/, 'pause row pitch 19 px');
+  ok(/if \(!pauseCapsAvailable\(state\)\) return new int\[\]\{MENU_CONFIRM\};/.test(src),
+    'pause state unreadable falls back to documented confirm()');
+  ok(/rowFromScroll\(gy, scroll, PAUSE_OPTIONS_TOP, PAUSE_OPTIONS_PITCH\)/.test(src),
+    'pause options row uses 72/23 scroll geometry');
+  has(/static boolean confirmReady\(int paperFrames, int cursorFrames\)/,
+    'confirm settle guard helper present');
+  has(/static boolean viewSettled\(int\[\] state, int lastViewY\)/, 'viewSettled guard present');
+  has(/static int menuViewY\(int\[\] state\)/, 'menu viewY gated reader present');
+  has(/static int menuSaveCursor\(int\[\] state\)/, 'menu save cursor gated reader present');
+  has(/static int menuGameCursor\(int\[\] state\)/, 'menu game cursor gated reader present');
+  has(/static int menuOptionsCursor\(int\[\] state\)/, 'menu options cursor gated reader present');
+  has(/static int charDifficulty\(int\[\] state\)/, 'char difficulty gated reader present');
+  has(/static int charCursor\(int\[\] state\)/, 'char cursor gated reader present');
+  has(/static int pauseState\(int\[\] state\)/, 'pause state gated reader present');
+  has(/static int pauseCursor\(int\[\] state\)/, 'pause cursor gated reader present');
+  has(/static int pauseOptionsCursor\(int\[\] state\)/, 'pause options cursor gated reader present');
+  has(/static int pauseOptionsScroll\(int\[\] state\)/, 'pause options scroll gated reader present');
+  ok(/if \(!menuCapsAvailable\(state\)\) return -1;/.test(src)
+    && /if \(!pauseCapsAvailable\(state\)\) return -1;/.test(src),
+    'gated cursor readers fail closed to unavailable (-1)');
+  ok(/if \(!menuCapsAvailable\(state\)\) return 0;/.test(src)
+    && /if \(!pauseCapsAvailable\(state\)\) return 0;/.test(src),
+    'gated scroll/state readers fail closed to 0');
+  ok(/if \(\(caps\(state\) & CAP_MENU\) == 0\)/.test(src)
+    || /if \(!menuCapsAvailable\(state\)\)/.test(src),
+    'menu cursor reads gated by CAP_MENU');
+  ok(/if \(\(caps\(state\) & CAP_PAUSE\) == 0\)/.test(src)
+    || /if \(!pauseCapsAvailable\(state\)\)/.test(src),
+    'pause cursor/scroll reads gated by CAP_PAUSE');
+  ok(/TouchState\.pauseTap\(/.test(src) && /TouchState\.viewSettled\(/.test(src),
+    'menuTap routes pause paper geometry and viewSettled guard');
+  ok(/if \(stCinematic\) \{[\s\S]{0,200}?KEYCODE_ENTER/.test(methodBody(src, 'private void menuTap(float x, float y)')),
+    'cutscene tap emits Enter before menu routing');
+  ok(/TouchState\.backReleaseFires\(/.test(pointerUp),
+    'BACK hotspot fires on lift over sticker and cancels off it');
+  ok(/TouchState\.twoFingerTap\(/.test(pointerUp),
+    'second-pointer quick tap emits Escape and cancels walk');
+  ok(/cancelMenuWalk\(\);/.test(pointerMove) && /pulseKey\(swipeKey\(dir\)\);/.test(pointerMove),
+    'menu swipe cancels row walk and emits one direction key');
+  has(/private void startMenuWalk\(int target, boolean vertical, boolean confirmOnArrive\)/,
+    'row walk driver wired in ControlsView');
+  has(/TouchState\.confirmReady\(/, 'confirm uses paper/cursor settle guard at runtime');
+
   // touch and physical pad stay independent
   const pushTouch = methodBody(src, 'private void pushTouch()');
   const pushPad = methodBody(src, 'private void pushPad()');
@@ -2386,6 +3065,13 @@ function testStaticJavaSource() {
   nHas(/public static final int ST_GOLDEN = 29;/, 'NativeBridge ST_GOLDEN = 29');
   nHas(/public static final int ST_HUD_OFFSET = 19;/, 'NativeBridge ST_HUD_OFFSET = 19');
   nHas(/public static final int ST_BETTER_TWINS = 21;/, 'NativeBridge ST_BETTER_TWINS = 21');
+  nHas(/public static final int UNAVAILABLE = -1;/, 'NativeBridge UNAVAILABLE sentinel');
+  nHas(/public static final int ST_MENU_VIEW_Y = 8;/, 'NativeBridge ST_MENU_VIEW_Y = 8');
+  nHas(/public static final int ST_PAUSE_STATE = 15;/, 'NativeBridge ST_PAUSE_STATE = 15');
+  nHas(/public static final int ST_PAUSE_OPTIONS_SCROLL = 18;/,
+    'NativeBridge ST_PAUSE_OPTIONS_SCROLL = 18');
+  nHas(/CAP_PAUSE = 1 << 3;/, 'CAP_PAUSE bit 3');
+  nHas(/CAP_MENU = 1 << 4;/, 'CAP_MENU bit 4');
   nHas(/public static int get\(int\[\] state, int index\)/, 'NativeBridge bounds-safe state getter');
   nHas(/CAP_PLAYER_TYPE = 1 << 6;/, 'CAP_PLAYER_TYPE bit 6');
   nHas(/CAP_ACTIVE_FLAGS = 1 << 7;/, 'CAP_ACTIVE_FLAGS bit 7');
@@ -2544,6 +3230,70 @@ public final class TouchStateDriver {
                 + "|CAP_ACTIVE_FLAGS=" + TouchState.CAP_ACTIVE_FLAGS;
     }
 
+    private static String menuSchemaConsts() {
+        return "WALK_LIMIT=" + TouchState.WALK_LIMIT
+                + "|WALK_RETRY_FRAMES=" + TouchState.WALK_RETRY_FRAMES
+                + "|CONFIRM_SETTLE_FRAMES=" + TouchState.CONFIRM_SETTLE_FRAMES
+                + "|CURSOR_SETTLE_FRAMES=" + TouchState.CURSOR_SETTLE_FRAMES
+                + "|TWO_FINGER_MS=" + TouchState.TWO_FINGER_MS
+                + "|FRAME_MS=" + TouchState.FRAME_MS
+                + "|PAUSE_PITCH=" + fmt(TouchState.PAUSE_PITCH)
+                + "|PAUSE_OPTIONS_TOP=" + fmt(TouchState.PAUSE_OPTIONS_TOP)
+                + "|PAUSE_OPTIONS_PITCH=" + fmt(TouchState.PAUSE_OPTIONS_PITCH)
+                + "|PAUSE_REACH=" + fmt(TouchState.PAUSE_REACH)
+                + "|KEY_SPACE=" + TouchState.KEY_SPACE
+                + "|KEY_Q=" + TouchState.KEY_Q
+                + "|KEY_CTRL=" + TouchState.KEY_CTRL
+                + "|KEY_E=" + TouchState.KEY_E
+                + "|KEY_TAB=" + TouchState.KEY_TAB
+                + "|KEY_ESC=" + TouchState.KEY_ESC
+                + "|KEY_UP=" + TouchState.KEY_UP
+                + "|KEY_DOWN=" + TouchState.KEY_DOWN
+                + "|KEY_LEFT=" + TouchState.KEY_LEFT
+                + "|KEY_RIGHT=" + TouchState.KEY_RIGHT
+                + "|KEY_ENTER=" + TouchState.KEY_ENTER
+                + "|MENU_NONE=" + TouchState.MENU_NONE
+                + "|MENU_KEY=" + TouchState.MENU_KEY
+                + "|MENU_CONFIRM=" + TouchState.MENU_CONFIRM
+                + "|MENU_WALK=" + TouchState.MENU_WALK
+                + "|ST_MENU_VIEW_Y=" + TouchState.ST_MENU_VIEW_Y
+                + "|ST_MENU_SAVE_CURSOR=" + TouchState.ST_MENU_SAVE_CURSOR
+                + "|ST_MENU_GAME_CURSOR=" + TouchState.ST_MENU_GAME_CURSOR
+                + "|ST_MENU_OPTIONS_CURSOR=" + TouchState.ST_MENU_OPTIONS_CURSOR
+                + "|ST_CHAR_SEED_ENTRY=" + TouchState.ST_CHAR_SEED_ENTRY
+                + "|ST_CHAR_DIFFICULTY=" + TouchState.ST_CHAR_DIFFICULTY
+                + "|ST_CHAR_CURSOR=" + TouchState.ST_CHAR_CURSOR
+                + "|ST_PAUSE_STATE=" + TouchState.ST_PAUSE_STATE
+                + "|ST_PAUSE_CURSOR=" + TouchState.ST_PAUSE_CURSOR
+                + "|ST_PAUSE_OPTIONS_CURSOR=" + TouchState.ST_PAUSE_OPTIONS_CURSOR
+                + "|ST_PAUSE_OPTIONS_SCROLL=" + TouchState.ST_PAUSE_OPTIONS_SCROLL
+                + "|CAP_PAUSE=" + TouchState.CAP_PAUSE
+                + "|CAP_MENU=" + TouchState.CAP_MENU;
+    }
+
+    private static int readField(String name, int[] st) {
+        if ("viewY".equals(name)) return TouchState.menuViewY(st);
+        if ("saveCursor".equals(name)) return TouchState.menuSaveCursor(st);
+        if ("gameCursor".equals(name)) return TouchState.menuGameCursor(st);
+        if ("optionsCursor".equals(name)) return TouchState.menuOptionsCursor(st);
+        if ("seedEntry".equals(name)) return TouchState.charSeedEntry(st);
+        if ("difficulty".equals(name)) return TouchState.charDifficulty(st);
+        if ("charCursor".equals(name)) return TouchState.charCursor(st);
+        if ("pauseState".equals(name)) return TouchState.pauseState(st);
+        if ("pauseCursor".equals(name)) return TouchState.pauseCursor(st);
+        if ("pauseOptionsCursor".equals(name)) return TouchState.pauseOptionsCursor(st);
+        if ("pauseOptionsScroll".equals(name)) return TouchState.pauseOptionsScroll(st);
+        if ("menuCaps".equals(name)) return TouchState.menuCapsAvailable(st) ? 1 : 0;
+        if ("pauseCaps".equals(name)) return TouchState.pauseCapsAvailable(st) ? 1 : 0;
+        if ("pauseMenuActive".equals(name)) return TouchState.pauseMenuActive(st) ? 1 : 0;
+        return -999;
+    }
+
+    private static String walkDump(TouchState.MenuWalk w) {
+        return b(w.done) + "|" + b(w.aborted) + "|" + w.presses + "|" + w.lastKey
+                + "|" + w.lastCursor + "|" + w.waitFrame;
+    }
+
     private static String first4(int[] v) {
         return v[0] + "," + v[1] + "," + v[2] + "," + v[3];
     }
@@ -2585,10 +3335,59 @@ public final class TouchStateDriver {
         return sb.toString();
     }
 
-    private static String parse(String[] a, Map<String, TouchState.Stick> sticks) {
+    private static String parse(String[] a, Map<String, TouchState.Stick> sticks,
+                                Map<String, TouchState.MenuWalk> walks) {
         String op = a[0];
         if ("consts".equals(op)) return consts();
         if ("schema".equals(op)) return schemaConsts();
+        if ("menuschema".equals(op)) return menuSchemaConsts();
+        if ("readfield".equals(op)) return Integer.toString(readField(a[1], parseState(a[2])));
+        if ("viewsettled".equals(op)) {
+            return b(TouchState.viewSettled(parseState(a[2]), Integer.parseInt(a[1])));
+        }
+        if ("rowconfirm".equals(op)) {
+            return b(TouchState.rowTapConfirms(Integer.parseInt(a[1]), Integer.parseInt(a[2]),
+                    Float.parseFloat(a[3])));
+        }
+        if ("walkkey".equals(op)) {
+            return Integer.toString(TouchState.walkKeyFor(Integer.parseInt(a[1]),
+                    Integer.parseInt(a[2]), flag(a[3])));
+        }
+        if ("walkopposite".equals(op)) {
+            return b(TouchState.walkOpposite(Integer.parseInt(a[1]), Integer.parseInt(a[2])));
+        }
+        if ("swipekeylogical".equals(op)) {
+            return Integer.toString(TouchState.swipeKeyLogical(Integer.parseInt(a[1])));
+        }
+        if ("twofingertap".equals(op)) {
+            return b(TouchState.twoFingerTap(Long.parseLong(a[1]), flag(a[2]), flag(a[3])));
+        }
+        if ("confirmready".equals(op)) {
+            return b(TouchState.confirmReady(Integer.parseInt(a[1]), Integer.parseInt(a[2])));
+        }
+        if ("backrelease".equals(op)) {
+            return b(TouchState.backReleaseFires(parseState(a[6]),
+                    Float.parseFloat(a[1]), Float.parseFloat(a[2]),
+                    Float.parseFloat(a[3]), Float.parseFloat(a[4]), Float.parseFloat(a[5])));
+        }
+        if ("pausetap".equals(op)) {
+            return joinInts(TouchState.pauseTap(parseState(a[4]), Float.parseFloat(a[1]),
+                    Float.parseFloat(a[2]), Float.parseFloat(a[3])));
+        }
+        if ("walknew".equals(op)) {
+            walks.put(a[1], new TouchState.MenuWalk(Integer.parseInt(a[2]), flag(a[3])));
+            return "ok";
+        }
+        if ("walkstep".equals(op)) {
+            TouchState.MenuWalk w = walks.get(a[1]);
+            if (w == null) return "ERR nowalk";
+            return Integer.toString(w.step(Integer.parseInt(a[2]), Integer.parseInt(a[3])));
+        }
+        if ("walkdump".equals(op)) {
+            TouchState.MenuWalk w = walks.get(a[1]);
+            if (w == null) return "ERR nowalk";
+            return walkDump(w);
+        }
         if ("hudlayout".equals(op)) {
             return fmtArr(TouchState.hudLayout(Float.parseFloat(a[1])));
         }
@@ -2720,13 +3519,14 @@ public final class TouchStateDriver {
     public static void main(String[] args) throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         Map<String, TouchState.Stick> sticks = new HashMap<String, TouchState.Stick>();
+        Map<String, TouchState.MenuWalk> walks = new HashMap<String, TouchState.MenuWalk>();
         StringBuilder out = new StringBuilder();
         String line;
         int n = 0;
         while ((line = in.readLine()) != null) {
             if (line.isEmpty()) continue;
             String[] a = line.split("\\t", -1);
-            out.append(n).append('\\t').append(parse(a, sticks)).append('\\n');
+            out.append(n).append('\\t').append(parse(a, sticks, walks)).append('\\n');
             n++;
         }
         System.out.print(out.toString());
@@ -2849,7 +3649,12 @@ testBarKindRouting(recorder);
 testChargeBarAndBombs(recorder);
 testTwinActionsAndHotConverts(recorder);
 testAtlasBackAndManifest(recorder);
+testMenuCoreSchemaAndReadLayer(recorder);
+testMenuRowWalk(recorder);
+testMenuSwipeHoldBack(recorder);
+testPausePaperGeometry(recorder);
 testStaticJavaSource();
+testStaticNoReferenceOffsets();
 
 if (failures.length) {
   console.error(`FAIL ${failures.length} assertion(s):`);

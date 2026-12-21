@@ -60,7 +60,13 @@ public final class NativeBridge {
 
     /* Parity slots kept at fixed indices so reads never shift. Their
      * 1.9.7.20.J514 source offsets are not verified yet, so the native reader
-     * never reads guest memory for them and always writes 0. */
+     * never reads guest memory for them and always writes 0. The ControlsView
+     * cursor/scroll read layer (TouchState.menu* / char* / pause*) additionally
+     * gates every menu slot behind CAP_MENU and every pause slot behind
+     * CAP_PAUSE and fails closed to 0 or UNAVAILABLE (-1). Those capability
+     * bits remain in CAP_GATED_MASK until 1.9.7.20.J514 evidence is recorded
+     * in docs/touch-hud.md (never use the 1.9.7.17 reference addresses). */
+    public static final int UNAVAILABLE = -1;
     public static final int ST_MENU_VIEW_Y = 8;
     public static final int ST_MENU_SAVE_CURSOR = 9;
     public static final int ST_MENU_GAME_CURSOR = 10;

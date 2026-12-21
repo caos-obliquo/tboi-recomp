@@ -83,6 +83,21 @@ public class ControlsView extends View {
     private int stInRun, stScreen = -1;
     private boolean stCinematic; /* hook for Task 2.3+ cutscene/menu routing */
     private long stateFingerprint = Long.MIN_VALUE;
+    /* Shared menu core state (walk + settle guards). */
+    private int lastMenuViewY;
+    private long menuPaperAt = Long.MIN_VALUE;
+    private long menuCursorAt = Long.MIN_VALUE;
+    private TouchState.MenuWalk menuWalk;
+    private boolean menuWalkConfirm;
+    private int menuWalkFrame;
+    private final Runnable menuWalkRun = new Runnable() {
+        @Override
+        public void run() { stepMenuWalk(); }
+    };
+    private final Runnable menuConfirmRun = new Runnable() {
+        @Override
+        public void run() { requestMenuConfirm(); }
+    };
 
     private final Runnable statePoll = new Runnable() {
         @Override
@@ -120,8 +135,10 @@ public class ControlsView extends View {
     private final int[] pKeyCode = new int[MAXP];
     private final int[] pModCode = new int[MAXP];
     private final int[] pSwiped = new int[MAXP];
+    private final boolean[] pSecond = new boolean[MAXP];
     private final long[] pDownTime = new long[MAXP];
     private final float[] pStartX = new float[MAXP], pStartY = new float[MAXP];
+    private final float[] pCurX = new float[MAXP], pCurY = new float[MAXP];
     private final float[] pAnchorX = new float[MAXP], pAnchorY = new float[MAXP];
     private final boolean[] pMoved = new boolean[MAXP];
     private final TouchState.Stick leftStick = new TouchState.Stick(false);
@@ -282,6 +299,10 @@ public class ControlsView extends View {
         int prevRun = stInRun, prevScreen = stScreen;
         stInRun = inRun;
         stScreen = screen;
+        if (screen != prevScreen) {
+            menuPaperAt = SystemClock.uptimeMillis();
+            cancelMenuWalk();
+        }
         if (inRun != prevRun || screen != prevScreen) {
             Log.i("IsaacRecomp", "[touch] run=" + inRun + " screen=" + screen);
             if (prevRun != inRun) clearTouch();
@@ -324,6 +345,7 @@ public class ControlsView extends View {
         for (int i = 0; i < MAXP; i++) if (pId[i] < 0) {
             pId[i] = id; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
             pHeld[i] = 0; pWipePointerKeys(i); pSwiped[i] = 0; pMoved[i] = false;
+            pSecond[i] = false; pCurX[i] = 0f; pCurY[i] = 0f;
             pDownTime[i] = 0L;
             return i;
         }
@@ -353,6 +375,11 @@ public class ControlsView extends View {
             case TouchState.KEY_E: return KeyEvent.KEYCODE_E;
             case TouchState.KEY_TAB: return KeyEvent.KEYCODE_TAB;
             case TouchState.KEY_ESC: return KeyEvent.KEYCODE_ESCAPE;
+            case TouchState.KEY_UP: return KeyEvent.KEYCODE_DPAD_UP;
+            case TouchState.KEY_DOWN: return KeyEvent.KEYCODE_DPAD_DOWN;
+            case TouchState.KEY_LEFT: return KeyEvent.KEYCODE_DPAD_LEFT;
+            case TouchState.KEY_RIGHT: return KeyEvent.KEYCODE_DPAD_RIGHT;
+            case TouchState.KEY_ENTER: return KeyEvent.KEYCODE_ENTER;
             default: return 0;
         }
     }
@@ -381,8 +408,10 @@ public class ControlsView extends View {
         if (i < 0) return;
         long now = SystemClock.uptimeMillis();
         pStartX[i] = x; pStartY[i] = y; pAnchorX[i] = x; pAnchorY[i] = y;
+        pCurX[i] = x; pCurY[i] = y;
         pMoved[i] = false; pSwiped[i] = 0; pHeld[i] = 0; pHot[i] = HOT_NONE;
         pBar[i] = 0; pWho[i] = 0;
+        pSecond[i] = hasOtherPointers(i);
         pWipePointerKeys(i);
         pDownTime[i] = now;
         if (hudShown()) {
@@ -412,7 +441,9 @@ public class ControlsView extends View {
             return;
         }
         /* Menus: BACK sticker first (only for the first pointer), then menu
-         * pointers. The full direct menu core is Task 2.3/2.4. */
+         * pointers. The full per-screen routing is Task 2.4; the shared menu
+         * core (walk/swipe/BACK/settle/pause) is wired here. */
+        cancelMenuWalk();
         if (TouchState.backShown(stateBuf) && !hasOtherPointers(i)) {
             float gx = toGameX(x), gy = toGameY(y);
             if (TouchState.backHit(gx, gy, stageScaleCss(), backSrcW(), backSrcH())) {
@@ -495,6 +526,7 @@ public class ControlsView extends View {
     private void pointerMove(int id, float x, float y) {
         int i = slotFor(id);
         if (i < 0) return;
+        pCurX[i] = x; pCurY[i] = y;
         int role = pRole[i];
         if (role == ROLE_LEFT || role == ROLE_RIGHT) {
             TouchState.Stick s = role == ROLE_LEFT ? leftStick : rightStick;
@@ -526,18 +558,14 @@ public class ControlsView extends View {
                 /* reset the anchor so another SWIPE_STEP steps again */
                 pAnchorX[i] = x;
                 pAnchorY[i] = y;
+                /* swipe anchor lock: cancel any in-progress row walk */
+                cancelMenuWalk();
             }
         }
     }
 
     private static int swipeKey(int dir) {
-        switch (dir) {
-            case TouchState.SWIPE_RIGHT: return KeyEvent.KEYCODE_DPAD_RIGHT;
-            case TouchState.SWIPE_DOWN: return KeyEvent.KEYCODE_DPAD_DOWN;
-            case TouchState.SWIPE_LEFT: return KeyEvent.KEYCODE_DPAD_LEFT;
-            case TouchState.SWIPE_UP: return KeyEvent.KEYCODE_DPAD_UP;
-            default: return 0;
-        }
+        return keyCodeFor(TouchState.swipeKeyLogical(dir));
     }
 
     private boolean hasOtherPointers(int slot) {
@@ -579,30 +607,46 @@ public class ControlsView extends View {
                             pKeyCode[i] = 0;
                         }
                     }
+                } else if (kind == HOT_BACK) {
+                    /* Task 2.3 resolves the Task 2.2 note (Deferred to Task 2.3/2.4):
+                     * BACK fires Escape on lift over the sticker and is
+                     * cancelled when released off it. */
+                    if (TouchState.backReleaseFires(stateBuf,
+                            toGameX(pCurX[i]), toGameY(pCurY[i]),
+                            stageScaleCss(), backSrcW(), backSrcH())) {
+                        cancelMenuWalk();
+                        pulseAction(TouchState.KEY_ESC, false);
+                    }
+                    releasePointerKey(i);
                 } else if (kind == HOT_ACTIVE
                         || (kind == HOT_TWIN && TouchState.twinRole(stateBuf) == TouchState.TWIN_FREEZE)) {
                     releasePointerKey(i);
                 } else if (pHeld[i] != 0) {
                     releasePointerKey(i);
                 } else if (TouchState.isTap(now - pDownTime[i], pMoved[i], pSwiped[i] != 0, false)) {
-                    /* Deferred to Task 2.3/2.4 (shared menu core): reference
-                     * BACK fires on any lift over the sticker and cancels
-                     * off-sticker; here BACK remains a quick-tap hotspot. */
                     hotTap(kind, pWho[i]);
                 } else {
                     releasePointerKey(i);
                 }
             } else if (role == ROLE_MENU) {
-                /* A lift only taps once no other pointer is still down. The
-                 * two-finger Escape itself is deferred to Task 2.3. */
-                if (!hasOtherPointers(i)
+                /* A lift only taps once no other pointer is still down; a
+                 * second pointer quick tap (< TWO_FINGER_MS) is an Escape. */
+                if (pSecond[i] && TouchState.twoFingerTap(now - pDownTime[i],
+                        pMoved[i], pSwiped[i] != 0)) {
+                    for (int j = 0; j < MAXP; j++) {
+                        if (j != i && pId[j] >= 0) pSwiped[j] = 1;
+                    }
+                    cancelMenuWalk();
+                    pulseAction(TouchState.KEY_ESC, false);
+                } else if (!hasOtherPointers(i)
                         && TouchState.isTap(now - pDownTime[i], pMoved[i], pSwiped[i] != 0, false)) {
+                    cancelMenuWalk();
                     menuTap(pStartX[i], pStartY[i]);
                 }
             }
             releasePointerKey(i);
             pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
-            pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pDownTime[i] = 0L;
+            pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pSecond[i] = false; pDownTime[i] = 0L;
             return;
         }
     }
@@ -639,7 +683,6 @@ public class ControlsView extends View {
                     pulseAction(TouchState.KEY_CTRL, false);
                 break;
             case HOT_PAUSE:
-            case HOT_BACK:
                 pulseAction(TouchState.KEY_ESC, false);
                 break;
             default:
@@ -710,11 +753,13 @@ public class ControlsView extends View {
 
     private void clearTouch() {
         handler.removeCallbacks(fadeRun);
+        cancelMenuWalk();
         for (int i = 0; i < MAXP; i++) {
             handler.removeCallbacks(holdRun[i]);
             releasePointerKey(i);
             pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
-            pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pDownTime[i] = 0L;
+            pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pSecond[i] = false;
+            pCurX[i] = 0f; pCurY[i] = 0f; pDownTime[i] = 0L;
         }
         if (mapLatch) {
             mapLatch = false;
@@ -765,9 +810,134 @@ public class ControlsView extends View {
                 && TouchState.backHit(gx, gy, stageScaleCss(), backSrcW(), backSrcH());
     }
 
+    /* ---------------- shared menu core wiring ---------------- */
+
+    private int menuCursorForScreen(int screen) {
+        if (TouchState.pauseMenuActive(stateBuf)) {
+            int ps = TouchState.pauseState(stateBuf);
+            return ps == 2 ? TouchState.pauseOptionsCursor(stateBuf)
+                    : TouchState.pauseCursor(stateBuf);
+        }
+        if (screen == 2) return TouchState.menuSaveCursor(stateBuf);
+        if (screen == 10) return TouchState.menuOptionsCursor(stateBuf);
+        if (screen == 5) return TouchState.charCursor(stateBuf);
+        return TouchState.menuGameCursor(stateBuf);
+    }
+
+    private void cancelMenuWalk() {
+        handler.removeCallbacks(menuWalkRun);
+        handler.removeCallbacks(menuConfirmRun);
+        menuWalk = null;
+        menuWalkConfirm = false;
+        menuWalkFrame = 0;
+    }
+
+    private void startMenuWalk(int target, boolean vertical, boolean confirmOnArrive) {
+        cancelMenuWalk();
+        int cursor = menuCursorForScreen(stScreen);
+        if (cursor < 0 || target < 0) return;
+        if (cursor == target) {
+            if (confirmOnArrive) requestMenuConfirm();
+            return;
+        }
+        menuWalk = new TouchState.MenuWalk(target, vertical);
+        menuWalkConfirm = confirmOnArrive;
+        menuWalkFrame = 0;
+        handler.postDelayed(menuWalkRun, TouchState.FRAME_MS);
+    }
+
+    private void stepMenuWalk() {
+        if (menuWalk == null) return;
+        int cursor = menuCursorForScreen(stScreen);
+        if (cursor < 0) {
+            cancelMenuWalk();
+            return;
+        }
+        int key = menuWalk.step(cursor, menuWalkFrame);
+        if (key != 0) {
+            int code = keyCodeFor(key);
+            if (code != 0) pulseKey(code);
+            menuCursorAt = SystemClock.uptimeMillis();
+        }
+        menuWalkFrame++;
+        if (menuWalk.done) {
+            boolean confirm = menuWalkConfirm;
+            cancelMenuWalk();
+            if (confirm) requestMenuConfirm();
+            return;
+        }
+        if (menuWalk.aborted) {
+            cancelMenuWalk();
+            return;
+        }
+        handler.postDelayed(menuWalkRun, TouchState.FRAME_MS);
+    }
+
+    private void requestMenuConfirm() {
+        long now = SystemClock.uptimeMillis();
+        int paperFrames = menuPaperAt == Long.MIN_VALUE ? TouchState.CONFIRM_SETTLE_FRAMES
+                : (int) ((now - menuPaperAt) / TouchState.FRAME_MS);
+        int cursorFrames = menuCursorAt == Long.MIN_VALUE ? TouchState.CURSOR_SETTLE_FRAMES
+                : (int) ((now - menuCursorAt) / TouchState.FRAME_MS);
+        if (TouchState.confirmReady(paperFrames, cursorFrames)) {
+            queueKey(KeyEvent.KEYCODE_ENTER);
+            return;
+        }
+        long wait = 0L;
+        if (paperFrames < TouchState.CONFIRM_SETTLE_FRAMES) {
+            wait = Math.max(wait,
+                    (long) (TouchState.CONFIRM_SETTLE_FRAMES - paperFrames) * TouchState.FRAME_MS);
+        }
+        if (cursorFrames < TouchState.CURSOR_SETTLE_FRAMES) {
+            wait = Math.max(wait,
+                    (long) (TouchState.CURSOR_SETTLE_FRAMES - cursorFrames) * TouchState.FRAME_MS);
+        }
+        handler.removeCallbacks(menuConfirmRun);
+        handler.postDelayed(menuConfirmRun, wait);
+    }
+
+    private void executeMenuAction(int[] act) {
+        if (act == null || act.length == 0) return;
+        switch (act[0]) {
+            case TouchState.MENU_KEY:
+                if (act.length > 1) {
+                    int code = keyCodeFor(act[1]);
+                    if (code != 0) queueKey(code);
+                }
+                break;
+            case TouchState.MENU_CONFIRM:
+                requestMenuConfirm();
+                break;
+            case TouchState.MENU_WALK:
+                if (act.length > 2) startMenuWalk(act[1], true, act[2] != 0);
+                break;
+            default:
+                break;
+        }
+    }
+
     private void menuTap(float x, float y) {
         float gx = toGameX(x), gy = toGameY(y);
         int screen = stScreen;
+        if (stCinematic) {
+            /* Cutscene tap skips (Enter) before page hooks / menu tap. */
+            cancelMenuWalk();
+            queueKey(KeyEvent.KEYCODE_ENTER);
+            return;
+        }
+        if (TouchState.pauseMenuActive(stateBuf)) {
+            /* Pause paper (state 1) and pause options (state 2); not gated by
+             * viewSettled per spec §3.5 transitions. */
+            executeMenuAction(TouchState.pauseTap(stateBuf, gx, gy, stageScaleCss()));
+            return;
+        }
+        if (!TouchState.viewSettled(stateBuf, lastMenuViewY)) {
+            /* menu.viewY moved since the last tap: swallow this tap and
+             * remember the new view position (reference viewSettled). */
+            lastMenuViewY = TouchState.menuViewY(stateBuf);
+            return;
+        }
+        lastMenuViewY = TouchState.menuViewY(stateBuf);
         if (screen < 2) {
             queueKey(KeyEvent.KEYCODE_ENTER);
             return;
@@ -1462,6 +1632,21 @@ final class TouchState {
     static final long RELAND_MS = 1200L;
     static final long FADE_MS = 120L;
 
+    /* Shared menu core constants (docs/touch-hud-spec.md §3.2/§3.4). */
+    static final int WALK_LIMIT = 14;           /* max row-walk presses */
+    static final int WALK_RETRY_FRAMES = 10;    /* retry wait while cursor unchanged */
+    static final int CONFIRM_SETTLE_FRAMES = 32; /* paper-change confirm guard */
+    static final int CURSOR_SETTLE_FRAMES = 12;  /* cursor-move confirm guard */
+    static final long TWO_FINGER_MS = 400L;     /* two-finger tap window */
+    static final long FRAME_MS = 33L;           /* reference 30 logic frames/s */
+    static final float PAUSE_PITCH = 19f;       /* pause-paper row pitch (game px) */
+    static final float PAUSE_OPTIONS_TOP = 72f, PAUSE_OPTIONS_PITCH = 23f;
+    static final float[] PAUSE_ROWS = {188f, 208f, 226f, 245f};
+    static final float PAUSE_REACH = 13f;
+
+    /* Menu action encoding returned by pure geometry helpers. */
+    static final int MENU_NONE = 0, MENU_KEY = 1, MENU_CONFIRM = 2, MENU_WALK = 3;
+
     static final int MOVE_SECTORS = 8;
     static final int FIRE_SECTORS = 4;
     static final float MOVE_ENTER = 0.25f;
@@ -1504,13 +1689,20 @@ final class TouchState {
         }
     }
 
-    /* Logical keys used by the twin action table (mapped to Android keycodes). */
+    /* Logical keys used by the twin action table and menu core (mapped to Android keycodes). */
     static final int KEY_SPACE = 1, KEY_Q = 2, KEY_CTRL = 3, KEY_E = 4, KEY_TAB = 5, KEY_ESC = 6;
+    static final int KEY_UP = 7, KEY_DOWN = 8, KEY_LEFT = 9, KEY_RIGHT = 10, KEY_ENTER = 11;
     static final int ACTION_ITEM = 0, ACTION_POCKET = 1;
 
     /* Mirrored 142-int state schema (keep lockstep with NativeBridge). */
     static final int ST_STATE_LEN = 142;
     static final int ST_IN_RUN = 0, ST_MENU_SCREEN = 1, ST_PLAYER_COUNT = 2, ST_PLAYER_PTR = 3, ST_CAPS = 7;
+    /* Gated cursor/scroll slots (docs/touch-hud.md): never read until CAP_MENU /
+     * CAP_PAUSE receive 1.9.7.20.J514 evidence; helpers below fail closed. */
+    static final int ST_MENU_VIEW_Y = 8, ST_MENU_SAVE_CURSOR = 9, ST_MENU_GAME_CURSOR = 10,
+            ST_MENU_OPTIONS_CURSOR = 11, ST_CHAR_SEED_ENTRY = 12, ST_CHAR_DIFFICULTY = 13,
+            ST_CHAR_CURSOR = 14, ST_PAUSE_STATE = 15, ST_PAUSE_CURSOR = 16,
+            ST_PAUSE_OPTIONS_CURSOR = 17, ST_PAUSE_OPTIONS_SCROLL = 18;
     static final int ST_HUD_OFFSET = 19, ST_BETTER_TWINS = 21;
     static final int ST_PLAYER_BASE = 22, ST_PLAYER_STRIDE = 30;
     static final int ST_PLAYER_TYPE = 0, ST_DEAD = 1;
@@ -1520,6 +1712,7 @@ final class TouchState {
     static final int ST_TRINKET = 26, ST_BOMBS = 28, ST_GOLDEN = 29;
     static final int MAX_PLAYERS = 4;
     static final int CAP_PLAYERS = 1 << 1, CAP_INVENTORY = 1 << 2;
+    static final int CAP_PAUSE = 1 << 3, CAP_MENU = 1 << 4;
     static final int CAP_MGR_OPTIONS = 1 << 5, CAP_PLAYER_TYPE = 1 << 6, CAP_ACTIVE_FLAGS = 1 << 7;
     /* Placeholder bit meanings; only consulted when CAP_ACTIVE_FLAGS is set. */
     static final int ACTIVE_FLAG_TIMED = 1, ACTIVE_FLAG_SPECIAL = 2;
@@ -1550,6 +1743,85 @@ final class TouchState {
 
     static int caps(int[] state) {
         return stGet(state, ST_CAPS);
+    }
+
+    /* ---- Cursor/scroll read layer (schema v1 fixed slots) ----
+     * Verified 1.9.7.20.J514 reads: ST_IN_RUN / ST_MENU_SCREEN (+0x40) /
+     * players vector / inventory (see docs/touch-hud.md). The menu cursor,
+     * character and pause fields have NO verified 1.9.7.20.J514 offset yet,
+     * so they are gated behind CAP_MENU / CAP_PAUSE (never set in native code,
+     * listed in CAP_GATED_MASK). While gated they fail closed to 0 or -1
+     * (UNAVAILABLE) and callers use the documented fallback. Do not populate
+     * these from the 1.9.7.17 reference addresses (§7.2). */
+    static boolean menuCapsAvailable(int[] state) {
+        return (caps(state) & CAP_MENU) != 0;
+    }
+
+    static boolean pauseCapsAvailable(int[] state) {
+        return (caps(state) & CAP_PAUSE) != 0;
+    }
+
+    static boolean pauseStateAvailable(int[] state) {
+        return pauseCapsAvailable(state);
+    }
+
+    static int menuViewY(int[] state) {
+        if (!menuCapsAvailable(state)) return 0;
+        return stGet(state, ST_MENU_VIEW_Y);
+    }
+
+    static int menuSaveCursor(int[] state) {
+        if (!menuCapsAvailable(state)) return -1;
+        return stGet(state, ST_MENU_SAVE_CURSOR);
+    }
+
+    static int menuGameCursor(int[] state) {
+        if (!menuCapsAvailable(state)) return -1;
+        return stGet(state, ST_MENU_GAME_CURSOR);
+    }
+
+    static int menuOptionsCursor(int[] state) {
+        if (!menuCapsAvailable(state)) return -1;
+        return stGet(state, ST_MENU_OPTIONS_CURSOR);
+    }
+
+    static int charSeedEntry(int[] state) {
+        if (!menuCapsAvailable(state)) return 0;
+        return stGet(state, ST_CHAR_SEED_ENTRY);
+    }
+
+    static int charDifficulty(int[] state) {
+        if (!menuCapsAvailable(state)) return -1;
+        return stGet(state, ST_CHAR_DIFFICULTY);
+    }
+
+    static int charCursor(int[] state) {
+        if (!menuCapsAvailable(state)) return -1;
+        return stGet(state, ST_CHAR_CURSOR);
+    }
+
+    static int pauseState(int[] state) {
+        if (!pauseCapsAvailable(state)) return 0;
+        return stGet(state, ST_PAUSE_STATE);
+    }
+
+    static int pauseCursor(int[] state) {
+        if (!pauseCapsAvailable(state)) return -1;
+        return stGet(state, ST_PAUSE_CURSOR);
+    }
+
+    static int pauseOptionsCursor(int[] state) {
+        if (!pauseCapsAvailable(state)) return -1;
+        return stGet(state, ST_PAUSE_OPTIONS_CURSOR);
+    }
+
+    static int pauseOptionsScroll(int[] state) {
+        if (!pauseCapsAvailable(state)) return 0;
+        return stGet(state, ST_PAUSE_OPTIONS_SCROLL);
+    }
+
+    static boolean pauseMenuActive(int[] state) {
+        return pauseStateAvailable(state) && pauseState(state) != 0;
     }
 
     static int playerType(int[] state, int player) {
@@ -1958,6 +2230,174 @@ final class TouchState {
 
     static boolean isTap(long durationMs, boolean moved, boolean swiped, boolean held) {
         return durationMs >= 0L && durationMs < HOLD_MS && !moved && !swiped && !held;
+    }
+
+    /* ---- Shared menu core (§3.2-§3.5) ---- */
+
+    /** Row tap confirm rule: same row always confirms; a different row confirms
+     * only when the stage-scaled row pitch is at least FINGER (40 css px). */
+    static boolean rowTapConfirms(int target, int cursor, float pitchCss) {
+        return target >= 0 && (target == cursor || pitchCss >= FINGER);
+    }
+
+    /** Movement key toward target, or 0 when already there / unavailable. */
+    static int walkKeyFor(int cursor, int target, boolean vertical) {
+        if (cursor < 0 || target < 0 || cursor == target) return 0;
+        if (vertical) return target > cursor ? KEY_DOWN : KEY_UP;
+        return target > cursor ? KEY_RIGHT : KEY_LEFT;
+    }
+
+    static boolean walkOpposite(int a, int b) {
+        if (a == KEY_UP && b == KEY_DOWN) return true;
+        if (a == KEY_DOWN && b == KEY_UP) return true;
+        if (a == KEY_LEFT && b == KEY_RIGHT) return true;
+        return a == KEY_RIGHT && b == KEY_LEFT;
+    }
+
+    /** Map a swipeDirection() result to the logical direction key it emits. */
+    static int swipeKeyLogical(int dir) {
+        switch (dir) {
+            case SWIPE_RIGHT: return KEY_RIGHT;
+            case SWIPE_DOWN: return KEY_DOWN;
+            case SWIPE_LEFT: return KEY_LEFT;
+            case SWIPE_UP: return KEY_UP;
+            default: return 0;
+        }
+    }
+
+    /** Two-finger tap (§3.4): second pointer < 400 ms, no move/swipe -> Escape. */
+    static boolean twoFingerTap(long durationMs, boolean moved, boolean swiped) {
+        return durationMs >= 0L && durationMs < TWO_FINGER_MS && !moved && !swiped;
+    }
+
+    /** BACK sticker lift: only fires Escape while the lift point is on the sticker. */
+    static boolean backReleaseFires(int[] state, float gx, float gy, float scaleCss,
+                                    float srcW, float srcH) {
+        return backShown(state) && backHit(gx, gy, scaleCss, srcW, srcH);
+    }
+
+    /** Settle guards for confirm: 32 frames after paper change, 12 after cursor move. */
+    static boolean confirmReady(int paperFrames, int cursorFrames) {
+        return paperFrames >= CONFIRM_SETTLE_FRAMES
+                && cursorFrames >= CURSOR_SETTLE_FRAMES;
+    }
+
+    /** Reference viewSettled (menu.viewY === lastViewY). When CAP_MENU is
+     * unavailable the view position cannot be read, so taps are not swallowed
+     * (documented gated fallback) and the guard reports settled. */
+    static boolean viewSettled(int[] state, int lastViewY) {
+        if (!menuCapsAvailable(state)) return true;
+        return menuViewY(state) == lastViewY;
+    }
+
+    static int nearestRow(float[] rows, float gy, float reach) {
+        if (rows == null) return -1;
+        int best = -1;
+        float bestDist = 0f;
+        for (int i = 0; i < rows.length; i++) {
+            float d = Math.abs(gy - rows[i]);
+            if (d <= reach && (best < 0 || d < bestDist)) {
+                best = i;
+                bestDist = d;
+            }
+        }
+        return best;
+    }
+
+    /** Row index from a scrolled list: round((gy - top - scroll) / pitch). */
+    static int rowFromScroll(float gy, int scroll, float top, float pitch) {
+        if (pitch <= 0f) return -1;
+        return (int) Math.floor((gy - top - (float) scroll) / pitch + 0.5f);
+    }
+
+    /**
+     * Pause paper tap geometry (§3.5) for pause state 1 (pause paper) and
+     * state 2 (pause options). Returns an action encoded as
+     * {MENU_NONE}, {MENU_KEY, logicalKey}, {MENU_CONFIRM},
+     * {MENU_WALK, targetRow, confirmOnArrive}. Pause state is a gated
+     * 1.9.7.20.J514 field: when CAP_PAUSE is clear the documented reference
+     * fallback confirm() is returned. With CAP_PAUSE set, states other than
+     * 1/2 send Escape.
+     */
+    static int[] pauseTap(int[] state, float gx, float gy, float scaleCss) {
+        if (!pauseCapsAvailable(state)) return new int[]{MENU_CONFIRM};
+        int ps = pauseState(state);
+        if (ps == 1) {
+            if (gx < 140f || gx >= 365f || gy < 150f) return new int[]{MENU_KEY, KEY_ESC};
+            if (gx < 165f || gx >= 340f) return new int[]{MENU_NONE};
+            int row = nearestRow(PAUSE_ROWS, gy, PAUSE_REACH);
+            if (row < 0) return new int[]{MENU_NONE};
+            int cursor = pauseCursor(state);
+            if (cursor < 0) return new int[]{MENU_NONE};
+            float scale = scaleCss > 0f ? scaleCss : 1f;
+            if (!rowTapConfirms(row, cursor, PAUSE_PITCH * scale))
+                return new int[]{MENU_WALK, row, 0};
+            if (row == cursor) return new int[]{MENU_CONFIRM};
+            return new int[]{MENU_WALK, row, 1};
+        }
+        if (ps == 2) {
+            if (gx < 105f || gx >= 380f) return new int[]{MENU_KEY, KEY_ESC};
+            if (gx < 135f || gx >= 350f) return new int[]{MENU_NONE};
+            int scroll = pauseOptionsScroll(state);
+            int row = rowFromScroll(gy, scroll, PAUSE_OPTIONS_TOP, PAUSE_OPTIONS_PITCH);
+            if (row < 0) return new int[]{MENU_NONE};
+            int cursor = pauseOptionsCursor(state);
+            if (cursor < 0) return new int[]{MENU_NONE};
+            if (row != cursor) return new int[]{MENU_WALK, row, 0};
+            if (row == 0) return new int[]{MENU_CONFIRM};
+            return new int[]{MENU_KEY, gx < 262f ? KEY_LEFT : KEY_RIGHT};
+        }
+        return new int[]{MENU_KEY, KEY_ESC};
+    }
+
+    /**
+     * Frame-stepped row walker (§3.2): sends the movement key toward target,
+     * retries every WALK_RETRY_FRAMES while the game cursor stays unchanged,
+     * stops after WALK_LIMIT presses, and aborts when the next key would be
+     * the opposite of the last key (the cursor skipped the target, e.g. a
+     * disabled row) so the walker stops where the game put the cursor.
+     */
+    static final class MenuWalk {
+        final int target;
+        final boolean vertical;
+        int lastKey;
+        int presses;
+        int lastCursor = -1;
+        int waitFrame;
+        boolean done;
+        boolean aborted;
+
+        MenuWalk(int target, boolean vertical) {
+            this.target = target;
+            this.vertical = vertical;
+        }
+
+        int step(int cursor, int frame) {
+            if (done || aborted) return 0;
+            if (cursor < 0 || target < 0) {
+                aborted = true;
+                return 0;
+            }
+            if (cursor == target) {
+                done = true;
+                return 0;
+            }
+            if (presses >= WALK_LIMIT) {
+                aborted = true;
+                return 0;
+            }
+            if (lastKey != 0 && cursor == lastCursor && frame < waitFrame) return 0;
+            int next = walkKeyFor(cursor, target, vertical);
+            if (next == 0 || (lastKey != 0 && walkOpposite(lastKey, next))) {
+                aborted = true;
+                return 0;
+            }
+            lastKey = next;
+            lastCursor = cursor;
+            presses++;
+            waitFrame = frame + WALK_RETRY_FRAMES;
+            return next;
+        }
     }
 
     static boolean canReland(long lastLiftTime, long now, float lastX, float lastY,
