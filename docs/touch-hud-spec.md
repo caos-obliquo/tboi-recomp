@@ -108,9 +108,9 @@ does not flick between neighbours.
   brought back near centre stops Isaac rather than walking slowly.
 - Fire has exactly four directions (`right/down/left/up`): never two fire keys
   at once, and a diagonal thumb fires the nearest quarter sector.
-- The older `stickKeys()` helper (0.18 deadzone, cube-shaped diagonal split) is
-  not used by `createTouchControls`; parity should use the latched sector
-  tables above.
+- The older `stickKeys()` helper (0.18 deadzone, `Math.SQRT2 − 1` axis-ratio
+  test for 22.5° diagonal boundaries) is not used by `createTouchControls`;
+  parity should use the latched sector tables above.
 - **Icon press to stick:** if a touch that hit a tap/hold-only HUD/bar item
   moves beyond `TAP_SLOP` before its hold timer fires and has no `down`
   behaviour, the pending press is cancelled and converted into a stick started
@@ -248,13 +248,17 @@ found):**
   `6→[48,0]`, `8→[64,32]`, `12→[32,0]`. Special/timed items with no max hide
   the bar.
 - **Pocket slot:** if the pocket slot holds a pocket active (kind 2), draw
-  the collectible from `player.actives[2]` (or `[3]` for pocket slot 1) at
-  32×32. Otherwise:
+  the collectible from `player.actives[2]` at 32×32. This is the only 32×32
+  pocket slot: `player.actives[3]` is drawn only in the 16×16 swap-pocket
+  badge below, and `pockets[1]` is the 16×16 swap-pocket badge, not a second
+  32×32 slot. Otherwise:
   - held **card face** when `size ≥ 24`, kind ≠ pill, and `fronts.cards[id]`
     exists: crop from `hud-cardfronts.png` at 1.5× its 16×24 crop (→ 24×36),
     centred in the slot;
   - otherwise use the pocket table: pills table for kind pill (0), cards table
-    for card/rune (1), fallback `cards['1']` ("?" card), drawn at 32×32.
+    for card/rune (1), fallback `cards['1']` (card id 1, THE_FOOL — the shared
+    card-back HUD frame, not a "?" card; the `"?"`/`qcard` alias refers to id
+    48 `Q_CARD` → Mystery Card face, `page_assets.py:291`), drawn at 32×32.
 - **Bomb slot:** use `goldenBomb` cell when `player.goldenBomb` and the
   spec provides it, else the normal bomb pickup cell. Draw the pickup frame
   centred at `x = item.x + (44 − sw) / 2`, same `cy`. Count string is
@@ -302,7 +306,7 @@ Source files copied/generated (never committed):
 
 | Output | Source in payload | Format/geometry |
 |---|---|---|
-| `hud-actives.png` | `items.xml` `<active gfx=...>` under `(gfxroot or gfx/items/)/collectibles/` | 16 columns × 32×32 cells; rows = ceil(n/16); each icon cropped to first 32×32; cells keyed by item id; `hud.json` cell `32` and per-id `{at, max}` where `max` comes from `maxcharges` (informational; live HUD reads active desc charge/max) |
+| `hud-actives.png` | `items.xml` `<active gfx=...>` under `(gfxroot or gfx/items/)/collectibles/` | 16 columns × 32×32 cells; rows = ceil(n/16); each icon cropped to first 32×32; cells keyed by item id; `hud.json` cell `32` and per-id `{at, max}` where `max` comes from `maxcharges` (informational only). The web reference reads live max/timed/special charge info from its 1.9.7.17 ItemConfig (`touch_game.mjs:84-98`), not from ActiveItemDesc; the Android 1.9.7.20 target reads max charge from ActiveItemDesc `+0x1c` per §7.1 |
 | `hud-pocket.png` | `resources/gfx/ui/ui_cardspills.png` | raw sheet; frames are `[x,y,w,h]` from each pocket item's `HUD` animation on that sheet |
 | `hud-bombs.png` | entities `5.40.1` (bomb) and `5.40.4` (golden bomb), `Idle` frame sheet | 64×32: bomb cell `[0,0,min(w,32),min(h,32)]`, golden cell `[32,0,...]` |
 | `hud-chargebar.png` | `resources/gfx/ui/ui_chargebar.png` | raw charge-bar sheet; spec cells below |
@@ -326,16 +330,20 @@ Data details:
     `the_`/`a_`, remove underscores, alias `qcard → mysterycard`;
   - animation key: lowercase, strip leading digits + underscore, strip leading
     `the`.
-  When no exact key matches, a prefix-match fallback applies for keys of length
-  ≥ 6. Cards with no face are omitted (runes, souls, some late cards have no
-  front).
+  When no exact key matches, a prefix-match fallback applies; the `len(f) >= 6`
+  predicate applies to the animation key only, not the card-name key
+  (`page_assets.py:304`). Cards with no face are omitted (runes, souls, some
+  late cards have no front).
 - **Bombs:** read entity variants `5.40.1` and `5.40.4`, first visible `Idle`
   frame, crop the top-left 32×32.
 - **Marks:** `PAPER_MARKS`: `pause` crop `(245, 168, 52, 49)` (KICK) and
   `twin` crop `(245, 103, 52, 49)` (INVITE) from `pausescreen.png`. Check the
   paper face colour `(199,178,154)` at `(w//2, h//3)`; erase the word pixels
-  (rows 4..39, columns 5..w−6; Python `range(5, w - 5)`) to paper; draw a
-  replace glyph in ink
+  (rows 4..39, columns 5..w−6; Python `range(5, w - 5)`) by replacing only
+  fully opaque pixels (`alpha == 255`) whose RGB != `(0,0,0)` with paper
+  (`page_assets.py:258-262`); pure-black and non-opaque pixels are preserved
+  (the reference cleanup keeps 23 opaque pure-black border pixels at x 45–46,
+  y 4–19). Draw a replace glyph in ink
   `(54,47,45)`: pause = two vertical bars spanning x 16..21 and 28..33,
   y 11..29 (6 px wide each, face centre 25,20); twin = two ellipses spanning
   (12,14)–(24,26) and (26,14)–(38,26).
@@ -354,7 +362,13 @@ Data details:
 build or run time into an ephemeral/app cache location; never commit or pack
 them. If sheets are absent or decoding fails, keep the game playable with the
 vector fallback (panels/labels for slots and HUD controls, no crash), and log
-once. `TODO(Task-1.2):` verify the 1.9.7.20 payload archive names/resource keys
+once. In particular, the reference's `backOn()` requires `art.ready &&
+hud.marks.back`, so with missing payload art the reference shows **no** BACK
+sticker; when art is unavailable, Android's vector fallback draws a corner
+`< BACK` sticker with the same placement, hit box and Escape action as §3.4
+(an Android vector-fallback divergence from the art-dependent reference),
+while two-finger tap and Android back remain active.
+`TODO(Task-1.2):` verify the 1.9.7.20 payload archive names/resource keys
 and choose the extraction timing; do not copy any art into the repo for tests.
 
 ---
@@ -379,8 +393,8 @@ and choose the extraction timing; do not copy any art into the repo for tests.
 
 ### 3.2 Row tap rules: select vs confirm
 
-Constants: `FINGER = 40` css px; row-walk `limit = 14` presses; walk key
-spacing = 10 native frames; confirm guard after paper appears = 32 frames; after
+Constants: `FINGER = 40` css px; row-walk `limit = 14` presses; walk retry wait
+= 10 native frames; confirm guard after paper appears = 32 frames; after
 cursor moved = 12 frames.
 
 - `rowTapConfirms(target, cursor, pitchCss)` is true when
@@ -389,11 +403,14 @@ cursor moved = 12 frames.
 - Rows with pitch **closer than 40 css px**: first tap selects/lands the cursor
   on the row (no confirm), a second tap on the already-selected row confirms.
 - Rows at least 40 css px apart: one tap walks to the row and confirms.
-- Walk sequence: send the movement key needed (up/down/left/right), one key
-  per 10 frames, reading the game's cursor after each press. Abort when
-  `keyFor` returns nothing, or when the next key is the opposite of the last
-  key (cursor skipped the target, e.g. disabled `CONTINUE`) — stop where the
-  game put the cursor. Confirm once cursor === target after settle guards.
+- Walk sequence: send the movement key needed (up/down/left/right), reading
+  the game's cursor after each press. The next key is sent as soon as the game
+  cursor changes; while the cursor is unchanged, the walker retries after
+  `nav.wait = frame + 10` (a 10-frame retry wait, `touch_controls.mjs:561`
+  `stepWalk`). Abort when `keyFor` returns nothing, or when the next key is the
+  opposite of the last key (cursor skipped the target, e.g. disabled
+  `CONTINUE`) — stop where the game put the cursor. Confirm once
+  cursor === target after settle guards.
 - A tap between rows does nothing where `nearestRow(rows, gy, reach)` returns
   `−1`; reach is in game px (15 for main menu, 13 for pause paper).
 - `confirm()` waits for paper settle then sends the confirm key (`enter`)
@@ -418,6 +435,12 @@ picture width vs drawable width; document the mapping in the harness.
   running, not a cutscene, and either `state.menu === 'edit-file'` or the
   screen is in `BACK_SCREENS` and `state.menu` is not a string. Not shown on
   TITLE (nowhere to go) or SAVES (the file screen draws its own BACK paper).
+- **Art dependency and Android fallback:** the reference's `backOn()` requires
+  `art.ready && hud.marks.back`; with missing payload art the reference shows
+  **no** sticker. When art is unavailable, Android's vector fallback draws a
+  corner `< BACK` sticker with the same placement, hit box and Escape action as
+  below (an Android vector-fallback divergence from the art-dependent
+  reference), while two-finger tap and Android back remain active.
 - Placement: landscape `x = stage.x + 6 × scale`, `y = stage.y + 6 × scale`,
   `w = max(52, (source width / 2) × scale)`, height preserves the trimmed
   aspect. Portrait: `w = clamp(60, innerWidth × 0.18, 84)` css px, `x = 12`,
@@ -441,9 +464,9 @@ CHALLENGES 7, STATS 9, OPTIONS 10, MODS 16, ONLINE 19.
 |---|---|
 | **Title (1)** | Any tap confirms (`enter`). No BACK. |
 | **File select / SAVES (2)** | Hit priority: BACK paper `{x:0,y:200,w:76,h:70}` → Escape; SELECT paper `{x:392,y:192,w:88,h:78}` → confirm (`enter`); file columns `[35..160)`, `[175..305)`, `[318..445)` for y `25..215`; EDIT FILE strip `x 110..360, y 222..268` → target 3. Walk cursor keys: target 3 → `down`; current cursor 3 → `up`; current < target → `right`; else `left`; confirm `enter`. |
-| **Main menu / GAME (3)** | Rows y = `68, 90, 113, 136, 158, 180` (22 px pitch; NEW RUN … OPTIONS) in x `120..345`, y `40..215`; nearest row within 15 px; `chooseRow` pitch 22 game px (confirm threshold via `22 × scale ≥ 40`); MODS paper `x 330..465, y 150..210` → `Tab`. |
+| **Main menu / GAME (3)** | Rows y = `68, 90, 113, 136, 158, 180` (22 px pitch; NEW RUN … OPTIONS) in x `120..345`, y `40..215`; nearest row within 15 px; `chooseRow` pitch 22 game px (confirm threshold via `22 × scale ≥ 40`); MODS paper `x 330..465, y 150..210` → `Tab`. **Precedence:** the MODS paper is checked **before** row walking, so the overlap x `330..345`, y `150..210` sends `Tab`, not a row walk (`touch_controls.mjs:598-599`). |
 | **Options (10)** | Only x `120..365`; scroll `= (menu.viewY finite ? viewY : −1080) + 1080`; row `= round((gy − 72 − scroll) / 20)`; valid rows `0..22` (23 rows, 20 px pitch). If row ≠ options cursor: walk up/down to row, no confirm. If row = cursor: row 0 (`CONTROLS`) confirms; other rows send `left` when `gx < 262`, else `right`. |
-| **MODS (16)** | Tab paper `x 270..415, gy < 80` → `Tab` (PRESS TAB TO ENABLE MODS). List paper `x 70..320, y 20..240` → confirm (`enter` on the game's current cursor, which swipe moves). No per-row direct hit geometry in the reference. |
+| **MODS (16)** | Tab paper `x 270..415, gy < 80` → `Tab` (PRESS TAB TO ENABLE MODS). List paper `x 70..320, y 20..240` → confirm (`enter` on the game's current cursor, which swipe moves). **Precedence:** the Tab paper is checked **before** the list paper, so the overlap x `270..320`, y `20..80` sends `Tab` (`touch_controls.mjs:616-617`). No per-row direct hit geometry in the reference. |
 | **Character select (5)** | Seed entry open: tap `x 140..320, gy < 140` re-summons keyboard, any other tap sends Escape. Seed name paper `x 340..475, y 30..105` → `Tab` then focus the hidden input (keyboard must open inside the user tap). Difficulty column `x 350..480, y 112..200`: `target = clamp(round((gy − 136) / 21), 0, 3)` (rows start y=136, 21 px pitch); walk difficulty up/down only, no confirm. Lower-left `gx < 120, gy ≥ 205` → Escape. Centre confirm `x 205..275, y 60..175` → confirm (`enter`). Left arrow `x 120..205, y 40..200` → `left`; right arrow `x 275..350, y 40..200` → `right`. |
 | **Challenges (7), Stats (9), Online (19)** | No specialised geometry in `touch_controls.mjs`: taps fall through to generic confirm (`enter`), swipes send arrows, BACK sticker is shown. `TODO(Task-1.2):` if parity demands row tapping on these papers, measure their row boxes and extend the harness; do not invent geometry. |
 | **Pause paper, state 1** | Rows (bottom-centre) y = `188, 208, 226, 245` (OPTIONS, MY STUFF!, RESUME GAME, EXIT GAME), 19 px pitch; nearest within 13 px; `chooseRow` pitch 19 game px. A tap well clear of the paper (`gx < 140` or `gx ≥ 365` or `gy < 150`) → Escape (resumes); near margin x `140..165` or `340..365` does nothing; rows live x `165..340`. If the pause state cannot be read, the tap sends confirm (reference fallback `confirm()`). |
@@ -611,7 +634,7 @@ Baseline inspected: `docs/touch-hud.md` and
 | Floating sticks | Appear under thumb; rim-drag base; sector-latched 8-way move / 4-way fire; fire reland 1.2 s / 65 px; fade on lift; portrait rest (§1) | Always-drawn circle only while a thumb is in the lower corners; base fixed at touch anchor, no rim drag, no reland; raw analog offsets, no sector latch; landscape-locked; no portrait rules | Implement pointer ownership, base clamping/drag, sector tables, reland, portrait/landscape visibility |
 | Item bar | 44×36 game-px slots at 4× art, 16 px corner badges; local game art icons, card fronts, bomb pickup + BMFont count, 16×32 charge bar/notches (§2.3–2.4) | Rounded vector panels with text: `ITEM`, `ITEM2`, `CARD`/`PILL`/`ACT`, `TRK`, `TRK2`, `BOMB`/`GOLD`, `#id`, `charge/max`, `xNN`; trinket/trinket2 and swap items consume full slots; no icon/atlas assets | Replace text layout with the slot/badge geometry, twin/shared-bomb ordering, atlas art from user payload, vector fallback |
 | HUD overlay | Invisible hit zones over real HUD; real pause/twin marks (half-size paper glyphs); map hold/latch, pocket/trinket hold semantics; twin mark (§2.1–2.2, §4) | Painted vector panels always drawn during a run: `MAP`, `II`, `ACT`, `TRK`, `CARD`/`PILL`; no twin mark/hotspot; no pause-paper or cutscene special cases; hit boxes hard-coded to old fixed rectangles | Draw only reference marks where needed; remove permanent panels; add twin mark and pause/options/cutscene routing |
-| Direct menus | Row-tap select vs confirm with 40 css px thumb threshold; cursor walk via game cursor reading (10-frame steps, 14 max, skip disabled rows); 34 css px swipe steps; BACK sticker art; two-finger tap; per-screen layouts incl. pause paper/options; seed keyboard focus (§3) | `menuTap` queues fixed D-pad/Enter pulses (`pulseKey` 45 ms, `queueStep` 95 ms, hard-coded repeats) for title/file/main/character/options only; no row-walk cursor read, no two-tap threshold, no swipe cursor loop, no BACK art (painted `< BACK`), no pause paper or pause options tap mapping, no seed keyboard, MODS/CHALLENGES/STATS/ONLINE fall to generic Enter | Implement direct tapping, row-walk, swipes, per-screen layouts, BACK sticker and back handling; match reference thresholds |
+| Direct menus | Row-tap select vs confirm with 40 css px thumb threshold; cursor walk via game cursor reading (10-frame retry wait, 14 max, skip disabled rows); 34 css px swipe steps; BACK sticker art; two-finger tap; per-screen layouts incl. pause paper/options; seed keyboard focus (§3) | `menuTap` queues fixed D-pad/Enter pulses (`pulseKey` 45 ms, `queueStep` 95 ms, hard-coded repeats) for title/file/main/character/options only; no row-walk cursor read, no two-tap threshold, no swipe cursor loop, no BACK art (painted `< BACK`), no pause paper or pause options tap mapping, no seed keyboard, MODS/CHALLENGES/STATS/ONLINE fall to generic Enter | Implement direct tapping, row-walk, swipes, per-screen layouts, BACK sticker and back handling; match reference thresholds |
 | Cutscene | Tap emits `enter` skip; no HUD/bar/hotspots during cinematic (§3.5) | Generic Enter path only where menuTap maps screen; no cinematic flag/HUD suppression | Add explicit cinematic gate for bar/hotspots/taps |
 | Portrait / menu pad | Resting sticks in deck, portrait menu pad with repeat and tap-confirm, deck bar layout (§1.2, §3.5) | Manifest locks sensor landscape; no deck layouts | Decide/support portrait; otherwise document landscape-only scope |
 | Controller coexistence | No on-screen buttons by default; optional pad is a separate opt-in (§5.2) | 10 labeled circles (A/B/X/Y/L1/R1/STR/SEL/R/CTL) always drawn; R sends a key at any time; no pad toggle | Default to touch-only; optional pad toggle default off; gate R to in-run and CTL/STR/SEL to the optional pad; keep physical pad/keyboard coexistence |
