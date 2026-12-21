@@ -136,6 +136,17 @@ public final class NativeBridge {
         return playerBase(player) + ST_GOLDEN;
     }
 
+    /** Bounds-safe state read (schema length 142, never past the array). */
+    public static int get(int[] state, int index) {
+        if (state == null || index < 0 || index >= STATE_LEN || index >= state.length) return 0;
+        return state[index];
+    }
+
+    /** Capability query over the schema capability mask. */
+    public static boolean hasCap(int[] state, int cap) {
+        return (get(state, ST_CAPS) & cap) != 0;
+    }
+
     /**
      * Read-only snapshot of the 1.9.7.20.J514 run state used by the browsing-style
      * touch HUD. Returns 1 when a run is active, 0 otherwise. The array must hold

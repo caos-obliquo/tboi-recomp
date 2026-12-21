@@ -1,9 +1,16 @@
 package org.tboi.recomp;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +20,16 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * On-screen touch controls + physical gamepad/keyboard routing.
@@ -44,7 +61,18 @@ public class ControlsView extends View {
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint creditStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint creditFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudBitmapPaint = new Paint();
+    private final Rect hudSrc = new Rect();
+    private final RectF hudDst = new RectF();
+    private final Path hudPath = new Path();
     private IsaacFont creditFont;
+
+    private HudAssets hudAssets;
+    private boolean hudAssetsTried;
+    private boolean hudAssetsLogged;
 
     private float creditX, creditY, creditSize, creditScale;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -53,9 +81,7 @@ public class ControlsView extends View {
     /* Read-only run state from NativeBridge.readGameState (schema v1). */
     private final int[] stateBuf = new int[NativeBridge.STATE_LEN];
     private int stInRun, stScreen = -1;
-    private int stActiveId, stActiveCharge, stActiveMax, stActive2Id, stActive2Charge, stActive2Max;
-    private int stPocketId, stPocketKind, stPocket2Id, stPocket2Kind;
-    private int stTrinket0, stTrinket1, stBombs, stGolden;
+    private boolean stCinematic; /* hook for Task 2.3+ cutscene/menu routing */
     private long stateFingerprint = Long.MIN_VALUE;
 
     private final Runnable statePoll = new Runnable() {
@@ -73,13 +99,25 @@ public class ControlsView extends View {
     private static final int MAXP = 12;
     private static final int ROLE_FREE = 0, ROLE_LEFT = 1, ROLE_RIGHT = 2,
                              ROLE_HOT = 4, ROLE_MENU = 5;
-    private static final int HOT_NONE = 0, HOT_ACTIVE = 1, HOT_POCKET = 2, HOT_TRINKET = 3,
-                             HOT_BOMB = 4, HOT_MAP = 5, HOT_PAUSE = 6, HOT_SWAP_A = 7,
-                             HOT_SWAP_P = 8, HOT_BACK = 9, HOT_TRINKET2 = 10;
+    private static final int HOT_NONE = TouchState.HOT_NONE,
+                             HOT_ACTIVE = TouchState.HOT_ACTIVE,
+                             HOT_POCKET = TouchState.HOT_POCKET,
+                             HOT_TRINKET = TouchState.HOT_TRINKET,
+                             HOT_BOMB = TouchState.HOT_BOMB,
+                             HOT_MAP = TouchState.HOT_MAP,
+                             HOT_PAUSE = TouchState.HOT_PAUSE,
+                             HOT_SWAP_A = TouchState.HOT_SWAP_A,
+                             HOT_SWAP_P = TouchState.HOT_SWAP_P,
+                             HOT_BACK = TouchState.HOT_BACK,
+                             HOT_TRINKET2 = TouchState.HOT_TRINKET2,
+                             HOT_TWIN = TouchState.HOT_TWIN;
     private final int[] pId = new int[MAXP];
     private final int[] pRole = new int[MAXP];   /* 0 free, 1 left stick, 2 right stick, 4 hot, 5 menu */
     private final int[] pHot = new int[MAXP];
+    private final int[] pWho = new int[MAXP];
     private final int[] pHeld = new int[MAXP];
+    private final int[] pKeyCode = new int[MAXP];
+    private final int[] pModCode = new int[MAXP];
     private final int[] pSwiped = new int[MAXP];
     private final long[] pDownTime = new long[MAXP];
     private final float[] pStartX = new float[MAXP], pStartY = new float[MAXP];
@@ -89,6 +127,7 @@ public class ControlsView extends View {
     private final TouchState.Stick rightStick = new TouchState.Stick(true);
     private final int[] stickPid = {-1, -1};
     private boolean quitSent;
+    private boolean mapLatch;
 
     /* one pending hold per pointer slot so simultaneous holds fire and cancel
      * independently (reference keeps a per-pointer holdTimer) */
@@ -142,6 +181,15 @@ public class ControlsView extends View {
         creditFill.setStyle(Paint.Style.FILL);
         creditFill.setTypeface(creditFace);
         creditFill.setTextAlign(Paint.Align.LEFT);
+        hudFill.setStyle(Paint.Style.FILL);
+        hudStroke.setStyle(Paint.Style.STROKE);
+        hudStroke.setStrokeJoin(Paint.Join.ROUND);
+        hudStroke.setStrokeCap(Paint.Cap.ROUND);
+        hudText.setTypeface(Typeface.DEFAULT_BOLD);
+        hudText.setTextAlign(Paint.Align.CENTER);
+        hudBitmapPaint.setAntiAlias(false);
+        hudBitmapPaint.setFilterBitmap(false);
+        hudBitmapPaint.setDither(false);
         float d = c.getResources().getDisplayMetrics().density;
         if (d > 0f) density = d;
         for (int i = 0; i < MAXP; i++) {
@@ -155,14 +203,34 @@ public class ControlsView extends View {
                     int kind = pHot[slot];
                     if (kind == HOT_POCKET || kind == HOT_TRINKET || kind == HOT_TRINKET2) {
                         pHeld[slot] = 1;
-                        NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
+                        if (pModCode[slot] == 0) {
+                            NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
+                            pModCode[slot] = KeyEvent.KEYCODE_CTRL_LEFT;
+                        }
                     } else if (kind == HOT_MAP) {
                         pHeld[slot] = 1;
-                        NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 1);
+                        if (mapLatch) {
+                            mapLatch = false;
+                            if (pKeyCode[slot] == KeyEvent.KEYCODE_TAB) {
+                                NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 0);
+                                pKeyCode[slot] = 0;
+                            }
+                        }
                     }
                     invalidate();
                 }
             };
+        }
+        ensureHudAssets();
+    }
+
+    private void ensureHudAssets() {
+        if (hudAssetsTried) return;
+        hudAssetsTried = true;
+        hudAssets = HudAssets.load(getContext());
+        if (hudAssets == null && !hudAssetsLogged) {
+            hudAssetsLogged = true;
+            Log.i("IsaacRecomp", "[touch] HUD asset pack unavailable at files/game/hud-assets; using vector fallback");
         }
     }
 
@@ -206,46 +274,13 @@ public class ControlsView extends View {
     private void pollState() {
         int inRun = NativeBridge.readGameState(stateBuf);
         int screen = stateBuf[NativeBridge.ST_MENU_SCREEN];
-        int a0 = NativeBridge.activeSlotBase(0, 0);
-        int a1 = NativeBridge.activeSlotBase(0, 1);
-        int p0 = NativeBridge.pocketSlotBase(0, 0);
-        int p1 = NativeBridge.pocketSlotBase(0, 1);
-        int aId = stateBuf[a0 + NativeBridge.ST_ACTIVE_ID];
-        int aCh = stateBuf[a0 + NativeBridge.ST_ACTIVE_CHARGE];
-        int aMax = stateBuf[a0 + NativeBridge.ST_ACTIVE_MAX];
-        int a2Id = stateBuf[a1 + NativeBridge.ST_ACTIVE_ID];
-        int a2Ch = stateBuf[a1 + NativeBridge.ST_ACTIVE_CHARGE];
-        int a2Max = stateBuf[a1 + NativeBridge.ST_ACTIVE_MAX];
-        int pId0 = stateBuf[p0 + NativeBridge.ST_POCKET_ID];
-        int pKind0 = stateBuf[p0 + NativeBridge.ST_POCKET_KIND];
-        int pId1 = stateBuf[p1 + NativeBridge.ST_POCKET_ID];
-        int pKind1 = stateBuf[p1 + NativeBridge.ST_POCKET_KIND];
-        int t0 = stateBuf[NativeBridge.trinketIndex(0, 0)];
-        int t1 = stateBuf[NativeBridge.trinketIndex(0, 1)];
-        int bombs = stateBuf[NativeBridge.bombsIndex(0)];
-        int golden = stateBuf[NativeBridge.goldenIndex(0)];
-        long fp = inRun;
-        fp = fp * 31 + screen;
-        fp = fp * 31 + aId;
-        fp = fp * 31 + aCh;
-        fp = fp * 31 + aMax;
-        fp = fp * 31 + a2Id;
-        fp = fp * 31 + pId0;
-        fp = fp * 31 + pKind0;
-        fp = fp * 31 + pId1;
-        fp = fp * 31 + pKind1;
-        fp = fp * 31 + t0;
-        fp = fp * 31 + t1;
-        fp = fp * 31 + bombs;
-        fp = fp * 31 + golden;
+        long fp = 1125899906842597L;
+        for (int i = 0; i < NativeBridge.STATE_LEN; i++) {
+            fp = fp * 31L + (long) stateBuf[i];
+        }
         int prevRun = stInRun, prevScreen = stScreen;
         stInRun = inRun;
         stScreen = screen;
-        stActiveId = aId; stActiveCharge = aCh; stActiveMax = aMax;
-        stActive2Id = a2Id; stActive2Charge = a2Ch; stActive2Max = a2Max;
-        stPocketId = pId0; stPocketKind = pKind0;
-        stPocket2Id = pId1; stPocket2Kind = pKind1;
-        stTrinket0 = t0; stTrinket1 = t1; stBombs = bombs; stGolden = golden;
         if (inRun != prevRun || screen != prevScreen) {
             Log.i("IsaacRecomp", "[touch] run=" + inRun + " screen=" + screen);
             if (prevRun != inRun) clearTouch();
@@ -260,8 +295,25 @@ public class ControlsView extends View {
 
     private float toGameX(float x) { return viewW > 0f ? (x - viewX) / viewW * 480f : 0f; }
     private float toGameY(float y) { return viewH > 0f ? (y - viewY) / viewH * 270f : 0f; }
-    private boolean inGameBox(float gx, float gy, float x, float y, float w, float h) {
-        return gx >= x && gx < x + w && gy >= y && gy < y + h;
+    private float gameToScreenX(float gx) { return viewX + gx * viewW / 480f; }
+    private float gameToScreenY(float gy) { return viewY + gy * viewH / 270f; }
+    private float gameScaleScreen() { return viewW > 0f ? viewW / 480f : 1f; }
+    private float stageScaleCss() {
+        float px = viewW > 0f ? viewW : 480f;
+        float d = density > 0f ? density : 1f;
+        return (px / d) / 480f;
+    }
+    private boolean hudShown() { return stInRun != 0 && !stCinematic; }
+    private float hudOffset() { return TouchState.hudOffset(stateBuf); }
+    private int backSrcW() {
+        if (hudAssets != null && hudAssets.manifest.backCell != null && hudAssets.manifest.backCell[2] > 0)
+            return hudAssets.manifest.backCell[2];
+        return 96;
+    }
+    private int backSrcH() {
+        if (hudAssets != null && hudAssets.manifest.backCell != null && hudAssets.manifest.backCell[3] > 0)
+            return hudAssets.manifest.backCell[3];
+        return 48;
     }
 
     /* ---------------- touch ---------------- */
@@ -269,23 +321,58 @@ public class ControlsView extends View {
     private int slotFor(int id) {
         for (int i = 0; i < MAXP; i++) if (pId[i] == id) return i;
         for (int i = 0; i < MAXP; i++) if (pId[i] < 0) {
-            pId[i] = id; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE;
-            pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pDownTime[i] = 0L;
+            pId[i] = id; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pWho[i] = 0;
+            pHeld[i] = 0; pWipePointerKeys(i); pSwiped[i] = 0; pMoved[i] = false;
+            pDownTime[i] = 0L;
             return i;
         }
         return -1;
     }
 
-    private int hudHit(float gx, float gy) {
-        if (stInRun == 0) return HOT_NONE;
-        if (inGameBox(gx, gy, 362f, 4f, 36f, 40f)) return HOT_PAUSE;
-        if (inGameBox(gx, gy, 400f, 4f, 76f, 48f)) return HOT_MAP;
-        if (stActiveId > 0 && inGameBox(gx, gy, 4f, 4f, 62f, 44f)) return HOT_ACTIVE;
-        if ((stTrinket0 > 0 || stTrinket1 > 0) && inGameBox(gx, gy, 4f, 224f, 62f, 42f))
-            return HOT_TRINKET;
-        if ((stPocketId > 0 || stPocketKind == 2) && inGameBox(gx, gy, 414f, 224f, 62f, 42f))
-            return HOT_POCKET;
-        return HOT_NONE;
+    private void pWipePointerKeys(int i) {
+        pKeyCode[i] = 0; pModCode[i] = 0;
+    }
+
+    private void releasePointerKey(int i) {
+        if (pKeyCode[i] != 0) {
+            NativeBridge.keyEvent(pKeyCode[i], 0);
+            pKeyCode[i] = 0;
+        }
+        if (pModCode[i] != 0) {
+            NativeBridge.keyEvent(pModCode[i], 0);
+            pModCode[i] = 0;
+        }
+    }
+
+    private static int keyCodeFor(int logical) {
+        switch (logical) {
+            case TouchState.KEY_SPACE: return KeyEvent.KEYCODE_SPACE;
+            case TouchState.KEY_Q: return KeyEvent.KEYCODE_Q;
+            case TouchState.KEY_CTRL: return KeyEvent.KEYCODE_CTRL_LEFT;
+            case TouchState.KEY_E: return KeyEvent.KEYCODE_E;
+            case TouchState.KEY_TAB: return KeyEvent.KEYCODE_TAB;
+            case TouchState.KEY_ESC: return KeyEvent.KEYCODE_ESCAPE;
+            default: return 0;
+        }
+    }
+
+    private int startStick(int id, float startX, float startY, float curX, float curY, long now) {
+        /* Floating sticks: left half selects move, right half selects fire;
+         * if that stick is owned, try the other, else ignore. */
+        int first = startX < getWidth() * 0.5f ? 0 : 1;
+        int chosen = -1;
+        if (stickPid[first] < 0) chosen = first;
+        else if (stickPid[1 - first] < 0) chosen = 1 - first;
+        if (chosen < 0) return -1;
+        TouchState.Stick s = chosen == 0 ? leftStick : rightStick;
+        float inv = 1f / density;   /* CSS px; view bounds are the safe viewport */
+        float cssW = getWidth() * inv, cssH = getHeight() * inv;
+        s.down(startX * inv, startY * inv, cssW, cssH, now);
+        /* Reference startStick places the base then immediately calls
+         * moveStick: re-landing/edge-clamped touches get a live vector. */
+        s.move(curX * inv, curY * inv, cssW, cssH);
+        stickPid[chosen] = id;
+        return chosen;
     }
 
     private void pointerDown(int id, float x, float y) {
@@ -293,47 +380,112 @@ public class ControlsView extends View {
         if (i < 0) return;
         long now = SystemClock.uptimeMillis();
         pStartX[i] = x; pStartY[i] = y; pAnchorX[i] = x; pAnchorY[i] = y;
-        pMoved[i] = false; pSwiped[i] = 0; pHeld[i] = 0; pHot[i] = HOT_NONE;
+        pMoved[i] = false; pSwiped[i] = 0; pHeld[i] = 0; pHot[i] = HOT_NONE; pWho[i] = 0;
+        pWipePointerKeys(i);
         pDownTime[i] = now;
-        if (stInRun != 0) {
-            int hot = hudHit(toGameX(x), toGameY(y));
+        if (hudShown()) {
+            float gx = toGameX(x), gy = toGameY(y);
+            float sc = stageScaleCss();
+            int[] bar = TouchState.barHit(stateBuf, gx, gy, sc);
+            if (bar != null) {
+                pRole[i] = ROLE_HOT;
+                pHot[i] = bar[0];
+                pWho[i] = bar[3];
+                hotDown(i, bar[0], bar[3]);
+                return;
+            }
+            int hot = TouchState.hudHit(stateBuf, gx, gy, sc);
             if (hot != HOT_NONE) {
                 pRole[i] = ROLE_HOT;
                 pHot[i] = hot;
-                if (hot == HOT_POCKET || hot == HOT_TRINKET || hot == HOT_TRINKET2 || hot == HOT_MAP) {
-                    handler.removeCallbacks(holdRun[i]);
-                    handler.postDelayed(holdRun[i], TouchState.HOLD_MS);
-                }
+                pWho[i] = 0;
+                hotDown(i, hot, 0);
                 return;
             }
-            /* Floating sticks: left half selects move, right half selects
-             * fire; if that stick is owned, try the other, else ignore.
-             * IsaacActivity locks sensor landscape, so the portrait rest
-             * sticks from reference §1.2 are intentionally omitted. */
-            int first = x < getWidth() * 0.5f ? 0 : 1;
-            int chosen = -1;
-            if (stickPid[first] < 0) chosen = first;
-            else if (stickPid[1 - first] < 0) chosen = 1 - first;
+            int chosen = startStick(id, x, y, x, y, now);
             if (chosen < 0) {
                 /* both sticks owned by other pointers: ignore (no click-through) */
                 pRole[i] = ROLE_FREE;
                 return;
             }
-            TouchState.Stick s = chosen == 0 ? leftStick : rightStick;
-            float inv = 1f / density;   /* CSS px; view bounds are the safe viewport */
-            float cssX = x * inv, cssY = y * inv;
-            float cssW = getWidth() * inv, cssH = getHeight() * inv;
-            s.down(cssX, cssY, cssW, cssH, now);
-            /* Reference startStick places the base then immediately calls
-             * moveStick with the touch point: re-landing and edge-clamped
-             * touches get their vector/sector without waiting for a move. */
-            s.move(cssX, cssY, cssW, cssH);
-            stickPid[chosen] = id;
             pRole[i] = chosen == 0 ? ROLE_LEFT : ROLE_RIGHT;
             return;
         }
-        /* menus: direct tap or swipe, no sticks */
+        /* Menus: BACK sticker first (only for the first pointer), then menu
+         * pointers. The full direct menu core is Task 2.3/2.4. */
+        if (TouchState.backShown(stateBuf) && !hasOtherPointers(i)) {
+            float gx = toGameX(x), gy = toGameY(y);
+            if (TouchState.backHit(gx, gy, stageScaleCss(), backSrcW(), backSrcH())) {
+                pRole[i] = ROLE_HOT;
+                pHot[i] = HOT_BACK;
+                pWho[i] = 0;
+                return;
+            }
+        }
         pRole[i] = ROLE_MENU;
+    }
+
+    private void hotDown(int slot, int kind, int who) {
+        switch (kind) {
+            case HOT_ACTIVE: {
+                boolean twins = TouchState.isTwinPair(stateBuf);
+                int logical = TouchState.KEY_SPACE;
+                int control = 0;
+                if (twins) {
+                    int[] act = TouchState.twinAction(TouchState.betterTwins(stateBuf),
+                            who == 1, TouchState.ACTION_ITEM);
+                    logical = act[0];
+                    control = act[1];
+                }
+                int code = keyCodeFor(logical);
+                if (control != 0) {
+                    NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
+                    pModCode[slot] = KeyEvent.KEYCODE_CTRL_LEFT;
+                }
+                if (code != 0) {
+                    NativeBridge.keyEvent(code, 1);
+                    pKeyCode[slot] = code;
+                }
+                break;
+            }
+            case HOT_BOMB:
+                pulseAction(TouchState.KEY_E, false);
+                break;
+            case HOT_MAP:
+                NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 1);
+                pKeyCode[slot] = KeyEvent.KEYCODE_TAB;
+                break;
+            case HOT_TWIN:
+                if (TouchState.twinRole(stateBuf) == TouchState.TWIN_FREEZE) {
+                    NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
+                    pKeyCode[slot] = KeyEvent.KEYCODE_CTRL_LEFT;
+                }
+                break;
+            case HOT_POCKET:
+            case HOT_TRINKET:
+            case HOT_TRINKET2:
+                handler.removeCallbacks(holdRun[slot]);
+                handler.postDelayed(holdRun[slot], TouchState.HOLD_MS);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void convertHotToStick(int i, float x, float y) {
+        handler.removeCallbacks(holdRun[i]);
+        releasePointerKey(i);
+        long now = SystemClock.uptimeMillis();
+        int chosen = startStick(pId[i], pStartX[i], pStartY[i], x, y, now);
+        if (chosen < 0) {
+            pRole[i] = ROLE_FREE;
+            pHot[i] = HOT_NONE;
+            pWho[i] = 0;
+            return;
+        }
+        pRole[i] = chosen == 0 ? ROLE_LEFT : ROLE_RIGHT;
+        pHot[i] = HOT_NONE;
+        pWho[i] = 0;
     }
 
     private void pointerMove(int id, float x, float y) {
@@ -346,21 +498,30 @@ public class ControlsView extends View {
             s.move(x * inv, y * inv, getWidth() * inv, getHeight() * inv);
             return;
         }
-        if (role == ROLE_HOT || role == ROLE_MENU) {
+        if (role == ROLE_HOT) {
             float inv = 1f / density;
             if (!pMoved[i]
                     && TouchState.movedBeyondSlop((x - pStartX[i]) * inv, (y - pStartY[i]) * inv))
                 pMoved[i] = true;
-            if (role == ROLE_MENU) {
-                int dir = TouchState.swipeDirection(
-                        (x - pAnchorX[i]) * inv, (y - pAnchorY[i]) * inv);
-                if (dir != TouchState.SWIPE_NONE) {
-                    pSwiped[i] = 1;
-                    pulseKey(swipeKey(dir));
-                    /* reset the anchor so another SWIPE_STEP steps again */
-                    pAnchorX[i] = x;
-                    pAnchorY[i] = y;
-                }
+            if (pMoved[i] && pHeld[i] == 0 && pKeyCode[i] == 0 && pModCode[i] == 0
+                    && TouchState.hotConverts(pHot[i], TouchState.twinRole(stateBuf))) {
+                convertHotToStick(i, x, y);
+            }
+            return;
+        }
+        if (role == ROLE_MENU) {
+            float inv = 1f / density;
+            if (!pMoved[i]
+                    && TouchState.movedBeyondSlop((x - pStartX[i]) * inv, (y - pStartY[i]) * inv))
+                pMoved[i] = true;
+            int dir = TouchState.swipeDirection(
+                    (x - pAnchorX[i]) * inv, (y - pAnchorY[i]) * inv);
+            if (dir != TouchState.SWIPE_NONE) {
+                pSwiped[i] = 1;
+                pulseKey(swipeKey(dir));
+                /* reset the anchor so another SWIPE_STEP steps again */
+                pAnchorX[i] = x;
+                pAnchorY[i] = y;
             }
         }
     }
@@ -398,13 +559,31 @@ public class ControlsView extends View {
                 }
             } else if (role == ROLE_HOT) {
                 int kind = pHot[i];
-                if (pHeld[i] != 0) {
-                    if (kind == HOT_POCKET || kind == HOT_TRINKET || kind == HOT_TRINKET2)
-                        NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 0);
-                    else if (kind == HOT_MAP)
-                        NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 0);
+                if (kind == HOT_MAP) {
+                    if (pKeyCode[i] == KeyEvent.KEYCODE_TAB) {
+                        if (pHeld[i] == 0) {
+                            if (mapLatch) {
+                                mapLatch = false;
+                                NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 0);
+                                pKeyCode[i] = 0;
+                            } else {
+                                mapLatch = true;
+                                pKeyCode[i] = 0;
+                            }
+                        } else {
+                            NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 0);
+                            pKeyCode[i] = 0;
+                        }
+                    }
+                } else if (kind == HOT_ACTIVE
+                        || (kind == HOT_TWIN && TouchState.twinRole(stateBuf) == TouchState.TWIN_FREEZE)) {
+                    releasePointerKey(i);
+                } else if (pHeld[i] != 0) {
+                    releasePointerKey(i);
                 } else if (TouchState.isTap(now - pDownTime[i], pMoved[i], pSwiped[i] != 0, false)) {
-                    hotTap(kind);
+                    hotTap(kind, pWho[i]);
+                } else {
+                    releasePointerKey(i);
                 }
             } else if (role == ROLE_MENU) {
                 /* A lift only taps once no other pointer is still down. The
@@ -414,7 +593,8 @@ public class ControlsView extends View {
                     menuTap(pStartX[i], pStartY[i]);
                 }
             }
-            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE;
+            releasePointerKey(i);
+            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pWho[i] = 0;
             pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pDownTime[i] = 0L;
             return;
         }
@@ -426,19 +606,37 @@ public class ControlsView extends View {
         invalidate();
     }
 
-    private void hotTap(int kind) {
+    private void hotTap(int kind, int who) {
         switch (kind) {
-            case HOT_ACTIVE: pulseKey(KeyEvent.KEYCODE_SPACE); break;
-            case HOT_POCKET: pulseKey(KeyEvent.KEYCODE_Q); break;
+            case HOT_ACTIVE:
+            case HOT_BOMB:
+                /* immediate `down` behaviors already fired on press */
+                break;
+            case HOT_POCKET:
+                if (TouchState.isTwinPair(stateBuf)) {
+                    int[] act = TouchState.twinAction(TouchState.betterTwins(stateBuf),
+                            who == 1, TouchState.ACTION_POCKET);
+                    pulseAction(act[0], act[1] != 0);
+                } else {
+                    pulseAction(TouchState.KEY_Q, false);
+                }
+                break;
             case HOT_TRINKET:
             case HOT_TRINKET2:
             case HOT_SWAP_A:
-            case HOT_SWAP_P: pulseKey(KeyEvent.KEYCODE_CTRL_LEFT); break;
-            case HOT_BOMB: pulseKey(KeyEvent.KEYCODE_E); break;
-            case HOT_MAP: pulseKey(KeyEvent.KEYCODE_TAB); break;
+            case HOT_SWAP_P:
+                pulseAction(TouchState.KEY_CTRL, false);
+                break;
+            case HOT_TWIN:
+                if (TouchState.twinRole(stateBuf) == TouchState.TWIN_SWITCH)
+                    pulseAction(TouchState.KEY_CTRL, false);
+                break;
             case HOT_PAUSE:
-            case HOT_BACK: pulseKey(KeyEvent.KEYCODE_ESCAPE); break;
-            default: break;
+            case HOT_BACK:
+                pulseAction(TouchState.KEY_ESC, false);
+                break;
+            default:
+                break;
         }
     }
 
@@ -507,15 +705,13 @@ public class ControlsView extends View {
         handler.removeCallbacks(fadeRun);
         for (int i = 0; i < MAXP; i++) {
             handler.removeCallbacks(holdRun[i]);
-            if (pId[i] >= 0 && pRole[i] == ROLE_HOT && pHeld[i] != 0) {
-                int kind = pHot[i];
-                if (kind == HOT_POCKET || kind == HOT_TRINKET || kind == HOT_TRINKET2)
-                    NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 0);
-                else if (kind == HOT_MAP)
-                    NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 0);
-            }
-            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE;
+            releasePointerKey(i);
+            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pWho[i] = 0;
             pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pDownTime[i] = 0L;
+        }
+        if (mapLatch) {
+            mapLatch = false;
+            NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 0);
         }
         leftStick.reset();
         rightStick.reset();
@@ -532,6 +728,19 @@ public class ControlsView extends View {
         }, 45L);
     }
 
+    private void pulseAction(int logical, boolean control) {
+        final int code = keyCodeFor(logical);
+        if (code == 0) return;
+        if (control) NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
+        NativeBridge.keyEvent(code, 1);
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                NativeBridge.keyEvent(code, 0);
+                if (control) NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 0);
+            }
+        }, 45L);
+    }
+
     private void queueKey(int code) {
         keyQueue.add(Integer.valueOf(code));
         if (!queueRunning) {
@@ -545,7 +754,8 @@ public class ControlsView extends View {
     }
 
     private boolean menuBackHit(float gx, float gy) {
-        return stScreen >= 2 && gx >= 0f && gx < 62f && gy >= 0f && gy < 42f;
+        return TouchState.backShown(stateBuf)
+                && TouchState.backHit(gx, gy, stageScaleCss(), backSrcW(), backSrcH());
     }
 
     private void menuTap(float x, float y) {
@@ -745,6 +955,13 @@ public class ControlsView extends View {
             if (alpha > 0f) drawStick(c, s, alpha);
         }
 
+        if (hudShown()) {
+            drawHudMarks(c);
+            drawItemBar(c);
+        } else if (TouchState.backShown(stateBuf)) {
+            drawBackSticker(c);
+        }
+
         /* Port credit, bottom-left of the picture (like browsing-of-isaac's
          * "ported by xreamm"): on the title screen (screen 1) and main menu
          * paper (screen 3), dark outline first, then white fill. */
@@ -759,6 +976,419 @@ public class ControlsView extends View {
                 c.drawText(CREDIT_TEXT, creditX, creditY + creditSize * 0.8f, creditFill);
             }
         }
+    }
+
+    private void setGameRect(float gx, float gy, float gw, float gh) {
+        float l = gameToScreenX(gx);
+        float t = gameToScreenY(gy);
+        hudDst.set(l, t, l + gw * viewW / 480f, t + gh * viewH / 270f);
+    }
+
+    private void drawSheet(Canvas c, Bitmap sheet, int sx, int sy, int sw, int sh,
+                           float gx, float gy, float gw, float gh) {
+        if (sheet == null || sw <= 0 || sh <= 0 || gw <= 0f || gh <= 0f) return;
+        int bw = sheet.getWidth(), bh = sheet.getHeight();
+        int x0 = Math.max(0, sx), y0 = Math.max(0, sy);
+        int x1 = Math.min(bw, sx + sw), y1 = Math.min(bh, sy + sh);
+        if (x1 <= x0 || y1 <= y0) return;
+        hudSrc.set(x0, y0, x1, y1);
+        setGameRect(gx, gy, gw, gh);
+        c.drawBitmap(sheet, hudSrc, hudDst, hudBitmapPaint);
+    }
+
+    private boolean hotPressed(int kind, int who) {
+        for (int i = 0; i < MAXP; i++) {
+            if (pId[i] >= 0 && pRole[i] == ROLE_HOT && pHot[i] == kind
+                    && (who < 0 || pWho[i] == who)) return true;
+        }
+        return false;
+    }
+
+    private int activeId(int p, int slot) {
+        return NativeBridge.get(stateBuf,
+                NativeBridge.activeSlotBase(p, slot) + NativeBridge.ST_ACTIVE_ID);
+    }
+
+    private int activeCharge(int p, int slot) {
+        return NativeBridge.get(stateBuf,
+                NativeBridge.activeSlotBase(p, slot) + NativeBridge.ST_ACTIVE_CHARGE);
+    }
+
+    private int activeMax(int p, int slot) {
+        return NativeBridge.get(stateBuf,
+                NativeBridge.activeSlotBase(p, slot) + NativeBridge.ST_ACTIVE_MAX);
+    }
+
+    private int pocketId(int p, int slot) {
+        return NativeBridge.get(stateBuf,
+                NativeBridge.pocketSlotBase(p, slot) + NativeBridge.ST_POCKET_ID);
+    }
+
+    private int pocketKind(int p, int slot) {
+        return NativeBridge.get(stateBuf,
+                NativeBridge.pocketSlotBase(p, slot) + NativeBridge.ST_POCKET_KIND);
+    }
+
+    /* ---------------- HUD + item bar drawing ---------------- */
+
+    private void drawHudMarks(Canvas c) {
+        float[] L = TouchState.hudLayout(hudOffset());
+        float downP = hotPressed(HOT_PAUSE, -1) ? 1f : 0f;
+        drawMark(c, HOT_PAUSE, L[4], L[5] + downP, L[6], L[7]);
+        if (TouchState.twinRole(stateBuf) != TouchState.TWIN_NONE) {
+            float downT = hotPressed(HOT_TWIN, -1) ? 1f : 0f;
+            drawMark(c, HOT_TWIN, L[8], L[9] + downT, L[10], L[11]);
+        }
+    }
+
+    private void drawMark(Canvas c, int kind, float gx, float gy, float gw, float gh) {
+        if (hudAssets != null && hudAssets.marks != null) {
+            int[] cell = kind == HOT_TWIN ? hudAssets.manifest.twinCell : hudAssets.manifest.pauseCell;
+            if (cell != null && cell.length >= 4) {
+                drawSheet(c, hudAssets.marks, cell[0], cell[1], cell[2], cell[3], gx, gy, gw, gh);
+                return;
+            }
+        }
+        float ss = gameScaleScreen();
+        setGameRect(gx, gy, gw, gh);
+        hudFill.setColor(0xFFC7B29A);
+        hudStroke.setColor(0xFF362F2D);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        float r = Math.max(1f, 2f * ss);
+        c.drawRoundRect(hudDst, r, r, hudFill);
+        c.drawRoundRect(hudDst, r, r, hudStroke);
+        hudFill.setColor(0xFF362F2D);
+        if (kind == HOT_PAUSE) {
+            setGameRect(gx + gw * 0.30f, gy + gh * 0.22f, gw * 0.11f, gh * 0.38f);
+            c.drawRect(hudDst, hudFill);
+            setGameRect(gx + gw * 0.56f, gy + gh * 0.22f, gw * 0.11f, gh * 0.38f);
+            c.drawRect(hudDst, hudFill);
+        } else {
+            setGameRect(gx + gw * 0.22f, gy + gh * 0.27f, gw * 0.26f, gh * 0.32f);
+            c.drawOval(hudDst, hudFill);
+            setGameRect(gx + gw * 0.52f, gy + gh * 0.27f, gw * 0.26f, gh * 0.32f);
+            c.drawOval(hudDst, hudFill);
+        }
+    }
+
+    private void drawBackSticker(Canvas c) {
+        float sc = stageScaleCss();
+        float[] br = TouchState.backLayout(sc, backSrcW(), backSrcH());
+        float dy = hotPressed(HOT_BACK, -1) ? 2f / sc : 0f;
+        float gx = br[0], gy = br[1] + dy, gw = br[2], gh = br[3];
+        if (hudAssets != null && hudAssets.marks != null && hudAssets.manifest.backCell != null
+                && hudAssets.manifest.backCell.length >= 4) {
+            int[] b = hudAssets.manifest.backCell;
+            drawSheet(c, hudAssets.marks, b[0], b[1], b[2], b[3], gx, gy, gw, gh);
+            return;
+        }
+        drawVectorBack(c, gx, gy, gw, gh);
+    }
+
+    private void drawVectorBack(Canvas c, float gx, float gy, float gw, float gh) {
+        float ss = gameScaleScreen();
+        setGameRect(gx, gy, gw, gh);
+        hudFill.setColor(0xFFC7B29A);
+        hudStroke.setColor(0xFF362F2D);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        float r = Math.max(1f, 2f * ss);
+        c.drawRoundRect(hudDst, r, r, hudFill);
+        c.drawRoundRect(hudDst, r, r, hudStroke);
+        hudPath.reset();
+        float cx = gx + gw * 0.18f;
+        hudPath.moveTo(gameToScreenX(cx + gw * 0.10f), gameToScreenY(gy + gh * 0.28f));
+        hudPath.lineTo(gameToScreenX(cx), gameToScreenY(gy + gh * 0.50f));
+        hudPath.lineTo(gameToScreenX(cx + gw * 0.10f), gameToScreenY(gy + gh * 0.72f));
+        hudStroke.setStrokeWidth(Math.max(1.5f, 2f * ss));
+        c.drawPath(hudPath, hudStroke);
+        hudText.setColor(0xFF362F2D);
+        hudText.setTextAlign(Paint.Align.CENTER);
+        hudText.setTextSize(Math.max(6f, gh * 0.42f * viewH / 270f));
+        c.drawText("BACK", gameToScreenX(gx + gw * 0.62f), gameToScreenY(gy + gh * 0.62f), hudText);
+    }
+
+    private void drawItemBar(Canvas c) {
+        int[] plan = TouchState.barPlan(stateBuf);
+        if (plan.length == 0) return;
+        int slots = TouchState.barSlotCount(plan);
+        float[] bar = TouchState.barLayout(slots);
+        float bx = bar[0], by = bar[1];
+        for (int n = 0; n + 3 < plan.length; n += 4) {
+            int kind = plan[n], player = plan[n + 1], slot = plan[n + 2], who = plan[n + 3];
+            float down = hotPressed(kind, who) ? 1f : 0f;
+            float baseX = bx + slot * TouchState.BAR_SLOT;
+            float itemY = by;
+            float iconY = itemY + down + 2f;
+            if (kind == TouchState.BAR_ACTIVE) {
+                int id = activeId(player, 0);
+                if (id <= 0) continue;
+                boolean special = TouchState.activeSpecial(stateBuf, player, 0);
+                boolean timed = TouchState.activeTimed(stateBuf, player, 0);
+                float frac = TouchState.chargeFraction(activeCharge(player, 0), activeMax(player, 0));
+                boolean charged = frac >= 0f && !special;
+                float iconX = baseX + (44f - (charged ? 42f : 32f)) / 2f;
+                drawActiveIcon(c, id, iconX, iconY, 32f);
+                if (charged) {
+                    drawChargeBar(c, iconX + 30f, iconY, frac,
+                            activeMax(player, 0), timed);
+                }
+            } else if (kind == TouchState.BAR_POCKET) {
+                int pk = pocketKind(player, 0);
+                int id = pocketId(player, 0);
+                if (pk == TouchState.POCKET_ACTIVE) {
+                    int aid = activeId(player, 2);
+                    if (aid > 0) drawActiveIcon(c, aid, baseX + 6f, iconY, 32f);
+                } else {
+                    drawPocketSlot(c, pk, id, baseX, itemY + down, iconY);
+                }
+            } else if (kind == TouchState.BAR_BOMB) {
+                int bombs = NativeBridge.get(stateBuf, NativeBridge.bombsIndex(player));
+                boolean golden = NativeBridge.get(stateBuf, NativeBridge.goldenIndex(player)) != 0;
+                drawBombSlot(c, baseX, iconY, bombs, golden);
+            } else if (kind == TouchState.BAR_SWAP_A) {
+                int id = activeId(player, 1);
+                if (id > 0) drawActiveIcon(c, id, baseX + 1f, itemY + down, 16f);
+            } else if (kind == TouchState.BAR_SWAP_P) {
+                int pk = pocketKind(player, 1);
+                int id = pocketId(player, 1);
+                if (pk == TouchState.POCKET_ACTIVE) {
+                    int aid = activeId(player, 3);
+                    if (aid > 0) drawActiveIcon(c, aid, baseX + 27f, itemY + down, 16f);
+                } else {
+                    drawPocketBadge(c, pk, id, baseX + 27f, itemY + down, 16f);
+                }
+            }
+        }
+    }
+
+    private int[] pocketFrame(HudManifest m, int kind, int id) {
+        String key = Integer.toString(id);
+        int[] frame = kind == TouchState.POCKET_PILL
+                ? m.pocketPills.get(key) : m.pocketCards.get(key);
+        if (frame == null && kind != TouchState.POCKET_PILL) frame = m.pocketCards.get("1");
+        return frame;
+    }
+
+    private void drawPocketSlot(Canvas c, int kind, int id, float baseX, float slotY, float iconY) {
+        if (hudAssets != null) {
+            HudManifest m = hudAssets.manifest;
+            if (kind != TouchState.POCKET_PILL) {
+                int[] cr = m.frontsCards.get(Integer.toString(id));
+                if (cr != null && cr.length >= 4 && hudAssets.fronts != null) {
+                    drawSheet(c, hudAssets.fronts, cr[0], cr[1], cr[2], cr[3],
+                            baseX + 10f, slotY, 24f, 36f);
+                    return;
+                }
+            }
+            int[] frame = pocketFrame(m, kind, id);
+            if (frame != null && frame.length >= 4 && hudAssets.pocket != null) {
+                drawSheet(c, hudAssets.pocket, frame[0], frame[1], frame[2], frame[3],
+                        baseX + 6f, iconY, 32f, 32f);
+                return;
+            }
+        }
+        drawVectorPocket(c, kind, baseX + 6f, iconY, 32f);
+    }
+
+    private void drawPocketBadge(Canvas c, int kind, int id, float gx, float gy, float size) {
+        if (hudAssets != null) {
+            int[] frame = pocketFrame(hudAssets.manifest, kind, id);
+            if (frame != null && frame.length >= 4 && hudAssets.pocket != null) {
+                drawSheet(c, hudAssets.pocket, frame[0], frame[1], frame[2], frame[3],
+                        gx, gy, size, size);
+                return;
+            }
+        }
+        drawVectorPocket(c, kind, gx, gy, size);
+    }
+
+    private void drawActiveIcon(Canvas c, int id, float gx, float gy, float size) {
+        if (hudAssets != null && hudAssets.actives != null) {
+            int[] at = hudAssets.manifest.activeAt(Integer.toString(id));
+            int cell = hudAssets.manifest.activeCell;
+            if (at != null && at.length >= 2) {
+                drawSheet(c, hudAssets.actives, at[0], at[1], cell, cell, gx, gy, size, size);
+                return;
+            }
+        }
+        drawVectorActive(c, gx, gy, size);
+    }
+
+    private void drawVectorActive(Canvas c, float gx, float gy, float size) {
+        float ss = gameScaleScreen();
+        setGameRect(gx, gy, size, size);
+        hudFill.setColor(0xFFF2C14E);
+        hudStroke.setColor(0xFF3A2E20);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        float r = Math.max(1f, size * (viewW / 480f) * 0.16f);
+        c.drawRoundRect(hudDst, r, r, hudFill);
+        c.drawRoundRect(hudDst, r, r, hudStroke);
+        hudPath.reset();
+        float cx = gx + size * 0.5f, cy = gy + size * 0.5f;
+        float d = size * 0.26f;
+        hudPath.moveTo(gameToScreenX(cx), gameToScreenY(cy - d));
+        hudPath.lineTo(gameToScreenX(cx + d), gameToScreenY(cy));
+        hudPath.lineTo(gameToScreenX(cx), gameToScreenY(cy + d));
+        hudPath.lineTo(gameToScreenX(cx - d), gameToScreenY(cy));
+        hudPath.close();
+        hudFill.setColor(0xFF7A4E12);
+        c.drawPath(hudPath, hudFill);
+    }
+
+    private void drawVectorPocket(Canvas c, int kind, float gx, float gy, float size) {
+        float ss = gameScaleScreen();
+        if (kind == TouchState.POCKET_ACTIVE) {
+            drawVectorActive(c, gx, gy, size);
+            return;
+        }
+        if (kind == TouchState.POCKET_PILL) {
+            setGameRect(gx + size * 0.14f, gy + size * 0.34f, size * 0.72f, size * 0.32f);
+            hudFill.setColor(0xFFE58C8C);
+            hudStroke.setColor(0xFF4A2020);
+            hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+            float r = Math.max(2f, size * (viewW / 480f) * 0.16f);
+            c.drawRoundRect(hudDst, r, r, hudFill);
+            c.drawRoundRect(hudDst, r, r, hudStroke);
+            c.drawLine(gameToScreenX(gx + size * 0.5f), gameToScreenY(gy + size * 0.35f),
+                    gameToScreenX(gx + size * 0.5f), gameToScreenY(gy + size * 0.65f), hudStroke);
+            return;
+        }
+        setGameRect(gx + size * 0.18f, gy + size * 0.10f, size * 0.64f, size * 0.80f);
+        hudFill.setColor(0xFFF2EAD3);
+        hudStroke.setColor(0xFF3A2E20);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        c.drawRoundRect(hudDst, Math.max(1f, 2f * ss), Math.max(1f, 2f * ss), hudFill);
+        c.drawRoundRect(hudDst, Math.max(1f, 2f * ss), Math.max(1f, 2f * ss), hudStroke);
+        hudFill.setColor(0xFFB04A3A);
+        float cx = gx + size * 0.5f, cy = gy + size * 0.5f;
+        float d = size * 0.16f;
+        hudPath.reset();
+        hudPath.moveTo(gameToScreenX(cx), gameToScreenY(cy - d));
+        hudPath.lineTo(gameToScreenX(cx + d), gameToScreenY(cy));
+        hudPath.lineTo(gameToScreenX(cx), gameToScreenY(cy + d));
+        hudPath.lineTo(gameToScreenX(cx - d), gameToScreenY(cy));
+        hudPath.close();
+        c.drawPath(hudPath, hudFill);
+    }
+
+    private void drawBombSlot(Canvas c, float baseX, float iconY, int bombs, boolean golden) {
+        float ss = gameScaleScreen();
+        if (hudAssets != null && hudAssets.bombs != null) {
+            int[] cell = golden ? hudAssets.manifest.goldenBombCell : hudAssets.manifest.bombCell;
+            if (cell != null && cell.length >= 4) {
+                float sw = cell[2], sh = cell[3];
+                drawSheet(c, hudAssets.bombs, cell[0], cell[1], cell[2], cell[3],
+                        baseX + (44f - sw) / 2f, iconY, sw, sh);
+            } else {
+                drawVectorBomb(c, baseX + 6f, iconY, 32f, golden);
+            }
+        } else {
+            drawVectorBomb(c, baseX + 6f, iconY, 32f, golden);
+        }
+        String count = TouchState.bombCountText(bombs);
+        float countX = baseX + 26f;
+        float countY = iconY + 17f;
+        if (hudAssets != null && hudAssets.font != null) {
+            float tw = hudAssets.font.measure(count);
+            hudAssets.font.draw(c, count,
+                    gameToScreenX(countX - Math.round(tw * 0.5f)),
+                    gameToScreenY(countY), ss, 0xFFFFFFFF);
+        } else {
+            hudText.setColor(0xFFFFFFFF);
+            hudText.setTextAlign(Paint.Align.CENTER);
+            hudText.setTextSize(Math.max(6f, 12f * ss));
+            float px = gameToScreenX(countX);
+            float py = gameToScreenY(countY + 11f);
+            hudStroke.setColor(0xFF000000);
+            hudStroke.setStyle(Paint.Style.STROKE);
+            hudStroke.setStrokeWidth(Math.max(1.5f, 2f * ss));
+            hudStroke.setTextAlign(Paint.Align.CENTER);
+            hudStroke.setTextSize(Math.max(6f, 12f * ss));
+            c.drawText(count, px, py, hudStroke);
+            hudStroke.setStyle(Paint.Style.STROKE);
+            c.drawText(count, px, py, hudText);
+        }
+    }
+
+    private void drawVectorBomb(Canvas c, float gx, float gy, float size, boolean golden) {
+        float ss = gameScaleScreen();
+        float cx = gx + size * 0.5f;
+        float cy = gy + size * 0.56f;
+        float r = size * 0.34f;
+        setGameRect(cx - r, cy - r, r * 2f, r * 2f);
+        hudFill.setColor(golden ? 0xFFE0B040 : 0xFF1A1A1A);
+        hudStroke.setColor(golden ? 0xFF6A4A10 : 0xFF4A4A4A);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        c.drawOval(hudDst, hudFill);
+        c.drawOval(hudDst, hudStroke);
+        hudFill.setColor(golden ? 0xFFFFE9A0 : 0xFF8A8A8A);
+        setGameRect(cx - r * 0.45f, cy - r * 0.5f, r * 0.4f, r * 0.4f);
+        c.drawOval(hudDst, hudFill);
+        hudStroke.setColor(golden ? 0xFF6A4A10 : 0xFF3A3A3A);
+        hudStroke.setStrokeWidth(Math.max(1.5f, 2f * ss));
+        c.drawLine(gameToScreenX(cx + r * 0.35f), gameToScreenY(cy - r * 0.85f),
+                gameToScreenX(cx + r * 0.75f), gameToScreenY(cy - r * 1.35f), hudStroke);
+        hudFill.setColor(0xFFFF8C1A);
+        setGameRect(cx + r * 0.65f, cy - r * 1.55f, r * 0.45f, r * 0.45f);
+        c.drawOval(hudDst, hudFill);
+    }
+
+    private void drawChargeBar(Canvas c, float gx, float gy, float fraction, int max, boolean timed) {
+        if (hudAssets != null && hudAssets.chargebar != null) {
+            HudManifest m = hudAssets.manifest;
+            int[] size = m.chargeSize;
+            if (size != null && size.length >= 2) {
+                int w = size[0], h = size[1];
+                if (m.chargeEmpty != null && m.chargeEmpty.length >= 2) {
+                    drawSheet(c, hudAssets.chargebar, m.chargeEmpty[0], m.chargeEmpty[1], w, h,
+                            gx, gy, w, h);
+                }
+                int fill = TouchState.chargeFill(fraction);
+                if (fill > 0 && m.chargeFull != null && m.chargeFull.length >= 2) {
+                    int sy = m.chargeFull[1] + h - fill;
+                    drawSheet(c, hudAssets.chargebar, m.chargeFull[0], sy, w, fill,
+                            gx, gy + 29f - fill, w, fill);
+                }
+                int[] ov = timed ? null : m.chargeOverlay(max);
+                if (ov == null && !timed) ov = TouchState.chargeOverlayCell(max, false);
+                if (ov != null && ov.length >= 2) {
+                    drawSheet(c, hudAssets.chargebar, ov[0], ov[1], w, h, gx, gy, w, h);
+                }
+                return;
+            }
+        }
+        drawVectorChargeBar(c, gx, gy, fraction, max, timed);
+    }
+
+    private void drawVectorChargeBar(Canvas c, float gx, float gy, float fraction, int max, boolean timed) {
+        float ss = gameScaleScreen();
+        setGameRect(gx, gy, 16f, 32f);
+        hudFill.setColor(0xCC1A1A1A);
+        c.drawRect(hudDst, hudFill);
+        int fill = TouchState.chargeFill(fraction);
+        if (fill > 0) {
+            setGameRect(gx + 2f, gy + 29f - fill, 12f, fill);
+            hudFill.setColor(0xFFF2C94C);
+            c.drawRect(hudDst, hudFill);
+        }
+        setGameRect(gx, gy, 16f, 32f);
+        hudStroke.setColor(0xFF33291F);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        c.drawRect(hudDst, hudStroke);
+        if (!timed && isChargeNotchMax(max)) {
+            hudStroke.setColor(0xFF6B5B4A);
+            hudStroke.setStrokeWidth(Math.max(1f, 1f * ss));
+            for (int i = 1; i < max; i++) {
+                float y = gy + 29f - Math.round(26f * i / (float) max);
+                c.drawLine(gameToScreenX(gx + 2f), gameToScreenY(y),
+                        gameToScreenX(gx + 14f), gameToScreenY(y), hudStroke);
+            }
+        }
+    }
+
+    private static boolean isChargeNotchMax(int max) {
+        return max == 1 || max == 2 || max == 3 || max == 4 || max == 5
+                || max == 6 || max == 8 || max == 12;
     }
 
     private void drawStick(Canvas c, TouchState.Stick s, float alpha) {
@@ -829,7 +1459,385 @@ final class TouchState {
 
     static final int SWIPE_NONE = 0, SWIPE_RIGHT = 1, SWIPE_DOWN = 2, SWIPE_LEFT = 3, SWIPE_UP = 4;
 
+    /* Hotspot ids (shared with ControlsView). */
+    static final int HOT_NONE = 0, HOT_ACTIVE = 1, HOT_POCKET = 2, HOT_TRINKET = 3,
+            HOT_BOMB = 4, HOT_MAP = 5, HOT_PAUSE = 6, HOT_SWAP_A = 7,
+            HOT_SWAP_P = 8, HOT_BACK = 9, HOT_TRINKET2 = 10, HOT_TWIN = 11;
+
+    /* Reference enum ids; player type is capability-gated (CAP_PLAYER_TYPE). */
+    static final int PLAYER_FORGOTTEN = 16, PLAYER_SOUL = 17, PLAYER_JACOB = 19, PLAYER_ESAU = 20;
+    static final int POCKET_PILL = 0, POCKET_CARD = 1, POCKET_ACTIVE = 2;
+    static final int TWIN_NONE = 0, TWIN_FREEZE = 1, TWIN_SWITCH = 2;
+
+    /* Item-bar slot kinds and geometry (game px). */
+    static final int BAR_ACTIVE = 1, BAR_POCKET = 2, BAR_BOMB = 3, BAR_SWAP_A = 4, BAR_SWAP_P = 5;
+    static final float BAR_SLOT = 44f, BAR_SLOT_H = 36f, BAR_BADGE = 16f;
+
+    /* Logical keys used by the twin action table (mapped to Android keycodes). */
+    static final int KEY_SPACE = 1, KEY_Q = 2, KEY_CTRL = 3, KEY_E = 4, KEY_TAB = 5, KEY_ESC = 6;
+    static final int ACTION_ITEM = 0, ACTION_POCKET = 1;
+
+    /* Mirrored 142-int state schema (keep lockstep with NativeBridge). */
+    static final int ST_STATE_LEN = 142;
+    static final int ST_IN_RUN = 0, ST_MENU_SCREEN = 1, ST_PLAYER_COUNT = 2, ST_PLAYER_PTR = 3, ST_CAPS = 7;
+    static final int ST_HUD_OFFSET = 19, ST_BETTER_TWINS = 21;
+    static final int ST_PLAYER_BASE = 22, ST_PLAYER_STRIDE = 30;
+    static final int ST_PLAYER_TYPE = 0, ST_DEAD = 1;
+    static final int ST_ACTIVE = 2, ST_ACTIVE_STRIDE = 4;
+    static final int ST_ACTIVE_ID = 0, ST_ACTIVE_CHARGE = 1, ST_ACTIVE_MAX = 2, ST_ACTIVE_FLAGS = 3;
+    static final int ST_POCKET = 18, ST_POCKET_STRIDE = 2, ST_POCKET_ID = 0, ST_POCKET_KIND = 1;
+    static final int ST_TRINKET = 26, ST_BOMBS = 28, ST_GOLDEN = 29;
+    static final int MAX_PLAYERS = 4;
+    static final int CAP_PLAYERS = 1 << 1, CAP_INVENTORY = 1 << 2;
+    static final int CAP_MGR_OPTIONS = 1 << 5, CAP_PLAYER_TYPE = 1 << 6, CAP_ACTIVE_FLAGS = 1 << 7;
+    /* Placeholder bit meanings; only consulted when CAP_ACTIVE_FLAGS is set. */
+    static final int ACTIVE_FLAG_TIMED = 1, ACTIVE_FLAG_SPECIAL = 2;
+
     private TouchState() {}
+
+    static int stGet(int[] state, int idx) {
+        if (state == null || idx < 0 || idx >= ST_STATE_LEN || idx >= state.length) return 0;
+        return state[idx];
+    }
+
+    static int pBase(int player) {
+        return ST_PLAYER_BASE + player * ST_PLAYER_STRIDE;
+    }
+
+    static int activeIdx(int player, int slot, int field) {
+        return pBase(player) + ST_ACTIVE + slot * ST_ACTIVE_STRIDE + field;
+    }
+
+    static int pocketIdx(int player, int slot, int field) {
+        return pBase(player) + ST_POCKET + slot * ST_POCKET_STRIDE + field;
+    }
+
+    static int playerCount(int[] state) {
+        int n = stGet(state, ST_PLAYER_COUNT);
+        return n < 0 ? 0 : (n > MAX_PLAYERS ? MAX_PLAYERS : n);
+    }
+
+    static int caps(int[] state) {
+        return stGet(state, ST_CAPS);
+    }
+
+    static int playerType(int[] state, int player) {
+        if ((caps(state) & CAP_PLAYER_TYPE) == 0) return 0;
+        return stGet(state, pBase(player) + ST_PLAYER_TYPE);
+    }
+
+    static int twinRole(int[] state) {
+        if ((caps(state) & CAP_PLAYER_TYPE) == 0) return TWIN_NONE;
+        int t = playerType(state, 0);
+        if (t == PLAYER_JACOB) return TWIN_FREEZE;
+        if (t == PLAYER_FORGOTTEN || t == PLAYER_SOUL) return TWIN_SWITCH;
+        return TWIN_NONE;
+    }
+
+    static int esauIndex(int[] state) {
+        if ((caps(state) & CAP_PLAYER_TYPE) == 0) return -1;
+        int n = playerCount(state);
+        if (n < 1 || playerType(state, 0) != PLAYER_JACOB) return -1;
+        for (int p = 1; p < n; p++) {
+            if (playerType(state, p) == PLAYER_ESAU) return p;
+        }
+        return -1;
+    }
+
+    static boolean isTwinPair(int[] state) {
+        return esauIndex(state) >= 0;
+    }
+
+    static float hudOffset(int[] state) {
+        /* Gated field: reference default 1 until CAP_MGR_OPTIONS is verified. */
+        if ((caps(state) & CAP_MGR_OPTIONS) == 0) return 1f;
+        return clampRange(stGet(state, ST_HUD_OFFSET) / 100f, 0f, 1f);
+    }
+
+    static boolean betterTwins(int[] state) {
+        return (caps(state) & CAP_MGR_OPTIONS) != 0 && stGet(state, ST_BETTER_TWINS) != 0;
+    }
+
+    static boolean activeSpecial(int[] state, int player, int slot) {
+        if ((caps(state) & CAP_ACTIVE_FLAGS) == 0) return false;
+        return (stGet(state, activeIdx(player, slot, ST_ACTIVE_FLAGS)) & ACTIVE_FLAG_SPECIAL) != 0;
+    }
+
+    static boolean activeTimed(int[] state, int player, int slot) {
+        if ((caps(state) & CAP_ACTIVE_FLAGS) == 0) return false;
+        return (stGet(state, activeIdx(player, slot, ST_ACTIVE_FLAGS)) & ACTIVE_FLAG_TIMED) != 0;
+    }
+
+    /** Reference hudLayout(o): map, pause, twin, active, trinket, pocket (24 floats). */
+    static float[] hudLayout(float offset) {
+        float o = clampRange(offset, 0f, 1f);
+        float right = 480f - 20f * o;
+        float top = 12f * o;
+        float left = 20f * o;
+        float mapX = right - 66f;
+        float[] out = new float[24];
+        out[0] = mapX; out[1] = top; out[2] = 66f + 20f * o; out[3] = 56f;
+        out[4] = mapX - 29f; out[5] = top + 1f; out[6] = 26f; out[7] = 25f;
+        out[8] = mapX - 57f; out[9] = top + 1f; out[10] = 26f; out[11] = 25f;
+        out[12] = Math.max(0f, left - 12f); out[13] = top; out[14] = 52f; out[15] = 40f;
+        out[16] = left + 4f; out[17] = 270f - 16f * o - 44f; out[18] = 56f; out[19] = 44f + 16f * o;
+        out[20] = 480f - 16f * o - 56f; out[21] = 270f - 6f * o - 50f;
+        out[22] = 56f + 16f * o; out[23] = 50f + 6f * o;
+        return out;
+    }
+
+    static float markGrow(float w, float h, float scaleCss) {
+        float scale = scaleCss > 0f ? scaleCss : 1f;
+        float minSide = Math.min(w, h);
+        float grow = (44f / scale - minSide) * 0.5f;
+        return grow > 4f ? grow : 4f;
+    }
+
+    private static boolean inside(float gx, float gy, float x, float y, float w, float h) {
+        return gx >= x && gx < x + w && gy >= y && gy < y + h;
+    }
+
+    static boolean hasActiveSlot(int[] state, int player, int slot) {
+        return stGet(state, activeIdx(player, slot, ST_ACTIVE_ID)) > 0;
+    }
+
+    static boolean pocketShown(int[] state, int player, int slot) {
+        int kind = stGet(state, pocketIdx(player, slot, ST_POCKET_KIND));
+        if (kind == POCKET_ACTIVE) {
+            return hasActiveSlot(state, player, 2 + slot);
+        }
+        return stGet(state, pocketIdx(player, slot, ST_POCKET_ID)) > 0;
+    }
+
+    static int[] barPlan(int[] state) {
+        int[] out = new int[32];
+        int n = 0;
+        int slot = 0;
+        int esau = esauIndex(state);
+        boolean twins = esau >= 0;
+        int jacobActiveSlot = (hasActiveSlot(state, 0, 0) ? slot : 0);
+        if (hasActiveSlot(state, 0, 0)) {
+            out[n++] = BAR_ACTIVE; out[n++] = 0; out[n++] = slot; out[n++] = 0;
+            slot++;
+        }
+        if (!twins && hasActiveSlot(state, 0, 1)) {
+            out[n++] = BAR_SWAP_A; out[n++] = 0; out[n++] = jacobActiveSlot; out[n++] = 0;
+        }
+        int jacobPocketSlot = (pocketShown(state, 0, 0) ? slot : 0);
+        if (pocketShown(state, 0, 0)) {
+            out[n++] = BAR_POCKET; out[n++] = 0; out[n++] = slot; out[n++] = 0;
+            slot++;
+        }
+        if (!twins && pocketShown(state, 0, 1)) {
+            out[n++] = BAR_SWAP_P; out[n++] = 0; out[n++] = jacobPocketSlot; out[n++] = 0;
+        }
+        if (twins) {
+            if (bombsShown(state, 0)) {
+                out[n++] = BAR_BOMB; out[n++] = 0; out[n++] = slot; out[n++] = 0;
+                slot++;
+            }
+            if (hasActiveSlot(state, esau, 0)) {
+                out[n++] = BAR_ACTIVE; out[n++] = esau; out[n++] = slot; out[n++] = 1;
+                slot++;
+            }
+            if (pocketShown(state, esau, 0)) {
+                out[n++] = BAR_POCKET; out[n++] = esau; out[n++] = slot; out[n++] = 1;
+                slot++;
+            }
+        } else if (bombsShown(state, 0)) {
+            out[n++] = BAR_BOMB; out[n++] = 0; out[n++] = slot; out[n++] = 0;
+            slot++;
+        }
+        int[] result = new int[n];
+        for (int i = 0; i < n; i++) result[i] = out[i];
+        return result;
+    }
+
+    static boolean bombsShown(int[] state, int player) {
+        return stGet(state, pBase(player) + ST_BOMBS) > 0
+                || stGet(state, pBase(player) + ST_GOLDEN) != 0;
+    }
+
+    static int barSlotCount(int[] plan) {
+        int max = -1;
+        for (int i = 0; i + 3 < plan.length; i += 4) {
+            int s = plan[i + 2];
+            if (s > max) max = s;
+        }
+        return max + 1;
+    }
+
+    static float[] barLayout(int normalSlots) {
+        int n = normalSlots < 0 ? 0 : normalSlots;
+        float w = n * BAR_SLOT;
+        return new float[]{(480f - w) * 0.5f, 270f - (BAR_SLOT_H + 2f), w, BAR_SLOT_H};
+    }
+
+    static float[] barEntryRect(int kind, int slot) {
+        float x = slot * BAR_SLOT;
+        if (kind == BAR_SWAP_A) return new float[]{x + 1f, 0f, BAR_BADGE, BAR_BADGE};
+        if (kind == BAR_SWAP_P) return new float[]{x + 27f, 0f, BAR_BADGE, BAR_BADGE};
+        return new float[]{x, 0f, BAR_SLOT, BAR_SLOT_H};
+    }
+
+    static float barBadgePadGame(float scaleCss) {
+        float scale = scaleCss > 0f ? scaleCss : 1f;
+        float padCss = 16f - 4f * scale;
+        if (padCss < 4f) padCss = 4f;
+        return padCss * 0.5f / scale;
+    }
+
+    static float barSlotPadGame(float scaleCss) {
+        float scale = scaleCss > 0f ? scaleCss : 1f;
+        float padCss = 16f - 4f * scale;
+        if (padCss < 4f) padCss = 4f;
+        return padCss / scale;
+    }
+
+    static int[] barHit(int[] state, float gx, float gy, float scaleCss) {
+        int[] plan = barPlan(state);
+        if (plan.length == 0) return null;
+        int slots = barSlotCount(plan);
+        float[] bar = barLayout(slots);
+        float lx = gx - bar[0];
+        float ly = gy - bar[1];
+        float badgePad = barBadgePadGame(scaleCss);
+        float slotPad = barSlotPadGame(scaleCss);
+        for (int phase = 0; phase < 2; phase++) {
+            for (int i = 0; i + 3 < plan.length; i += 4) {
+                int kind = plan[i];
+                boolean badge = kind == BAR_SWAP_A || kind == BAR_SWAP_P;
+                if ((phase == 0) != badge) continue;
+                float[] r = barEntryRect(kind, plan[i + 2]);
+                float pad = badge ? badgePad : slotPad;
+                if (inside(lx, ly, r[0] - pad, r[1] - pad, r[2] + 2f * pad, r[3] + 2f * pad)) {
+                    return new int[]{plan[i], plan[i + 1], plan[i + 2], plan[i + 3]};
+                }
+            }
+        }
+        return null;
+    }
+
+    static int hudHit(int[] state, float gx, float gy, float scaleCss) {
+        float[] L = hudLayout(hudOffset(state));
+        float grow = markGrow(26f, 25f, scaleCss);
+        float px = L[4], py = L[5], pw = L[6], ph = L[7];
+        float tx = L[8], ty = L[9], tw = L[10], th = L[11];
+        boolean twinMark = twinRole(state) != TWIN_NONE;
+        boolean pauseHit = inside(gx, gy, px - grow, py - grow, pw + 2f * grow, ph + 2f * grow);
+        boolean twinHit = twinMark
+                && inside(gx, gy, tx - grow, ty - grow, tw + 2f * grow, th + 2f * grow);
+        if (pauseHit && twinHit) {
+            float pdx = gx - (px + pw * 0.5f), pdy = gy - (py + ph * 0.5f);
+            float tdx = gx - (tx + tw * 0.5f), tdy = gy - (ty + th * 0.5f);
+            if (tdx * tdx + tdy * tdy < pdx * pdx + pdy * pdy) return HOT_TWIN;
+            return HOT_PAUSE;
+        }
+        if (pauseHit) return HOT_PAUSE;
+        if (twinHit) return HOT_TWIN;
+        if (inside(gx, gy, L[0] - 4f, L[1] - 4f, L[2] + 8f, L[3] + 8f)) return HOT_MAP;
+        boolean twins = isTwinPair(state);
+        if (!twins && hasActiveSlot(state, 0, 0)
+                && inside(gx, gy, L[12], L[13], L[14], L[15])) return HOT_ACTIVE;
+        boolean trinket = stGet(state, pBase(0) + ST_TRINKET) > 0
+                || stGet(state, pBase(0) + ST_TRINKET + 1) > 0;
+        if (trinket && inside(gx, gy, L[16], L[17], L[18], L[19])) return HOT_TRINKET;
+        if (!twins && pocketShown(state, 0, 0)
+                && inside(gx, gy, L[20], L[21], L[22], L[23])) return HOT_POCKET;
+        return HOT_NONE;
+    }
+
+    static float chargeFraction(int charge, int max) {
+        if (max <= 0) return -1f;
+        float f = (float) charge / (float) max;
+        return f < 0f ? 0f : (f > 1f ? 1f : f);
+    }
+
+    static boolean chargeShown(int charge, int max, boolean special) {
+        return chargeFraction(charge, max) >= 0f && !special;
+    }
+
+    static int chargeFill(float fraction) {
+        float f = fraction < 0f ? 0f : (fraction > 1f ? 1f : fraction);
+        return Math.round(26f * f);
+    }
+
+    static int[] chargeOverlayCell(int max, boolean timed) {
+        if (timed) return null;
+        switch (max) {
+            case 1: return new int[]{48, 32};
+            case 2: return new int[]{32, 32};
+            case 3: return new int[]{16, 32};
+            case 4: return new int[]{0, 32};
+            case 5: return new int[]{64, 0};
+            case 6: return new int[]{48, 0};
+            case 8: return new int[]{64, 32};
+            case 12: return new int[]{32, 0};
+            default: return null;
+        }
+    }
+
+    /** Twin action bindings per §4.3: returns {logical key, control flag}. */
+    static int[] twinAction(boolean better, boolean esau, int action) {
+        if (action == ACTION_ITEM) {
+            if (!esau) return new int[]{KEY_SPACE, 0};
+            if (better) return new int[]{KEY_SPACE, 1};
+            return new int[]{KEY_Q, 0};
+        }
+        if (!esau) {
+            if (better) return new int[]{KEY_Q, 0};
+            return new int[]{KEY_SPACE, 1};
+        }
+        return new int[]{KEY_Q, 1};
+    }
+
+    static String bombCountText(int bombs) {
+        int b = bombs < 0 ? 0 : (bombs > 99 ? 99 : bombs);
+        return b < 10 ? "0" + b : Integer.toString(b);
+    }
+
+    static boolean hotConverts(int hot, int twinRole) {
+        switch (hot) {
+            case HOT_NONE:
+            case HOT_ACTIVE:
+            case HOT_BOMB:
+            case HOT_MAP:
+            case HOT_BACK:
+                return false;
+            case HOT_TWIN:
+                return twinRole == TWIN_SWITCH;
+            default:
+                return true;
+        }
+    }
+
+    static int[] sourceRect(int atX, int atY, int cell) {
+        if (cell <= 0) return null;
+        return new int[]{atX, atY, cell, cell};
+    }
+
+    static boolean backShown(int[] state) {
+        if (stGet(state, ST_IN_RUN) != 0) return false;
+        int screen = stGet(state, ST_MENU_SCREEN);
+        return screen == 3 || screen == 5 || screen == 7 || screen == 9
+                || screen == 10 || screen == 16 || screen == 19;
+    }
+
+    static float[] backLayout(float scaleCss, float srcW, float srcH) {
+        float scale = scaleCss > 0f ? scaleCss : 1f;
+        float wCss = (srcW > 0f ? srcW * 0.5f : 0f) * scale;
+        if (wCss < 52f) wCss = 52f;
+        float w = wCss / scale;
+        float aspect = (srcW > 0f && srcH > 0f) ? srcH / srcW : 0.5f;
+        return new float[]{6f, 6f, w, w * aspect};
+    }
+
+    static boolean backHit(float gx, float gy, float scaleCss, float srcW, float srcH) {
+        float scale = scaleCss > 0f ? scaleCss : 1f;
+        float[] r = backLayout(scale, srcW, srcH);
+        float pad = 10f / scale;
+        return inside(gx, gy, r[0] - pad, r[1] - pad, r[2] + 2f * pad, r[3] + 2f * pad);
+    }
 
     static float clamp(float v) {
         return v > 1f ? 1f : (v < -1f ? -1f : v);
@@ -1016,6 +2024,518 @@ final class TouchState {
 
         float alpha(long now) {
             return active ? 1f : fadeAlpha(fadeStart, now);
+        }
+    }
+}
+
+/** Minimal JSON reader for the local HUD manifest (Android-free, testable). */
+final class HudJson {
+    private final String s;
+    private int i;
+
+    private HudJson(String s) { this.s = s; }
+
+    static Object parse(String text) {
+        if (text == null) return null;
+        HudJson p = new HudJson(text);
+        try {
+            p.ws();
+            Object v = p.value(0);
+            p.ws();
+            if (p.i != text.length()) return null;
+            return v;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void ws() {
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') i++;
+            else break;
+        }
+    }
+
+    private void expect(String lit) {
+        if (!s.startsWith(lit, i)) throw new RuntimeException("bad literal");
+        i += lit.length();
+    }
+
+    private Object value(int depth) {
+        if (depth > 64) throw new RuntimeException("too deep");
+        ws();
+        if (i >= s.length()) throw new RuntimeException("eof");
+        char c = s.charAt(i);
+        if (c == '{') return obj(depth + 1);
+        if (c == '[') return arr(depth + 1);
+        if (c == '"') return str();
+        if (c == 't') { expect("true"); return Boolean.TRUE; }
+        if (c == 'f') { expect("false"); return Boolean.FALSE; }
+        if (c == 'n') { expect("null"); return null; }
+        return num();
+    }
+
+    private Map<String, Object> obj(int depth) {
+        i++;
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        ws();
+        if (i < s.length() && s.charAt(i) == '}') { i++; return m; }
+        while (true) {
+            ws();
+            if (i >= s.length() || s.charAt(i) != '"') throw new RuntimeException("key");
+            String k = str();
+            ws();
+            if (i >= s.length() || s.charAt(i) != ':') throw new RuntimeException("colon");
+            i++;
+            m.put(k, value(depth));
+            ws();
+            if (i >= s.length()) throw new RuntimeException("eof");
+            char c = s.charAt(i++);
+            if (c == '}') break;
+            if (c != ',') throw new RuntimeException("comma");
+        }
+        return m;
+    }
+
+    private List<Object> arr(int depth) {
+        i++;
+        List<Object> out = new ArrayList<Object>();
+        ws();
+        if (i < s.length() && s.charAt(i) == ']') { i++; return out; }
+        while (true) {
+            out.add(value(depth));
+            ws();
+            if (i >= s.length()) throw new RuntimeException("eof");
+            char c = s.charAt(i++);
+            if (c == ']') break;
+            if (c != ',') throw new RuntimeException("comma");
+        }
+        return out;
+    }
+
+    private String str() {
+        if (i >= s.length() || s.charAt(i) != '"') throw new RuntimeException("str");
+        i++;
+        StringBuilder sb = new StringBuilder();
+        while (i < s.length()) {
+            char c = s.charAt(i++);
+            if (c == '"') return sb.toString();
+            if (c != '\\') { sb.append(c); continue; }
+            if (i >= s.length()) throw new RuntimeException("esc");
+            char e = s.charAt(i++);
+            if (e == '"' || e == '\\' || e == '/') sb.append(e);
+            else if (e == 'b') sb.append('\b');
+            else if (e == 'f') sb.append('\f');
+            else if (e == 'n') sb.append('\n');
+            else if (e == 'r') sb.append('\r');
+            else if (e == 't') sb.append('\t');
+            else if (e == 'u') {
+                if (i + 4 > s.length()) throw new RuntimeException("unicode");
+                int v = Integer.parseInt(s.substring(i, i + 4), 16);
+                sb.append((char) v);
+                i += 4;
+            } else throw new RuntimeException("esc");
+        }
+        throw new RuntimeException("unterminated");
+    }
+
+    private Object num() {
+        int start = i;
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') i++;
+            else break;
+        }
+        if (i == start) throw new RuntimeException("num");
+        String tok = s.substring(start, i);
+        try {
+            if (tok.indexOf('.') >= 0 || tok.indexOf('e') >= 0 || tok.indexOf('E') >= 0)
+                return Double.valueOf(tok);
+            return Long.valueOf(tok);
+        } catch (NumberFormatException ex) {
+            throw new RuntimeException("num");
+        }
+    }
+}
+
+/** Parsed isaac-touch-hud-2 manifest (pure Java; no Android types). */
+final class HudManifest {
+    static final String FORMAT = "isaac-touch-hud-2";
+
+    String activesSheet;
+    int activeCell = 32;
+    final Map<String, int[]> activeAt = new HashMap<String, int[]>();
+    final Map<String, Integer> activeMax = new HashMap<String, Integer>();
+
+    String pocketSheet;
+    final Map<String, int[]> pocketCards = new HashMap<String, int[]>();
+    final Map<String, int[]> pocketPills = new HashMap<String, int[]>();
+
+    String frontsSheet;
+    final Map<String, int[]> frontsCards = new HashMap<String, int[]>();
+
+    String bombsSheet;
+    int[] bombCell;
+    int[] goldenBombCell;
+
+    String marksSheet;
+    int[] pauseCell;
+    int[] twinCell;
+    int[] backCell;
+
+    String chargeSheet;
+    int[] chargeSize;
+    int[] chargePivot;
+    int[] chargeEmpty;
+    int[] chargeFull;
+    final Map<String, int[]> chargeOverlays = new HashMap<String, int[]>();
+
+    String fontFnt;
+    String fontPng;
+
+    int[] activeAt(String id) { return activeAt.get(id); }
+    int activeMax(String id) {
+        Integer v = activeMax.get(id);
+        return v == null ? 0 : v.intValue();
+    }
+    int[] chargeOverlay(int max) { return chargeOverlays.get(Integer.toString(max)); }
+
+    @SuppressWarnings("unchecked")
+    static HudManifest parse(String json) {
+        Object rootObj = HudJson.parse(json);
+        if (!(rootObj instanceof Map)) return null;
+        Map<String, Object> root = (Map<String, Object>) rootObj;
+        if (!FORMAT.equals(root.get("format"))) return null;
+        try {
+            HudManifest m = new HudManifest();
+            Map<String, Object> actives = asMap(root.get("actives"));
+            if (actives == null) return null;
+            m.activesSheet = asString(actives.get("sheet"));
+            int cell = intOr(actives.get("cell"), -1);
+            if (m.activesSheet == null || cell <= 0) return null;
+            m.activeCell = cell;
+            Map<String, Object> items = asMap(actives.get("items"));
+            if (items == null || items.isEmpty()) return null;
+            for (Map.Entry<String, Object> e : items.entrySet()) {
+                Map<String, Object> item = asMap(e.getValue());
+                if (item == null) return null;
+                int[] at = asInts(item.get("at"), 2);
+                if (at == null) return null;
+                m.activeAt.put(e.getKey(), at);
+                m.activeMax.put(e.getKey(), Integer.valueOf(intOr(item.get("max"), 0)));
+            }
+
+            Map<String, Object> pocket = asMap(root.get("pocket"));
+            if (pocket == null) return null;
+            m.pocketSheet = asString(pocket.get("sheet"));
+            if (m.pocketSheet == null) return null;
+            Map<String, Object> cards = asMap(pocket.get("cards"));
+            Map<String, Object> pills = asMap(pocket.get("pills"));
+            Map<String, Object> fronts = asMap(pocket.get("fronts"));
+            if (cards == null || pills == null || fronts == null) return null;
+            if (cards.isEmpty() || pills.isEmpty()) return null;
+            if (!fillFrames(cards, m.pocketCards)) return null;
+            if (!fillFrames(pills, m.pocketPills)) return null;
+            m.frontsSheet = asString(fronts.get("sheet"));
+            Map<String, Object> frontCards = asMap(fronts.get("cards"));
+            if (m.frontsSheet == null || frontCards == null || frontCards.isEmpty()) return null;
+            if (!fillFrames(frontCards, m.frontsCards)) return null;
+
+            Map<String, Object> bombs = asMap(root.get("bombs"));
+            if (bombs == null) return null;
+            m.bombsSheet = asString(bombs.get("sheet"));
+            m.bombCell = asInts(bombs.get("bomb"), 4);
+            m.goldenBombCell = asInts(bombs.get("goldenBomb"), 4);
+            if (m.bombsSheet == null || m.bombCell == null || m.goldenBombCell == null) return null;
+
+            Map<String, Object> marks = asMap(root.get("marks"));
+            if (marks == null) return null;
+            m.marksSheet = asString(marks.get("sheet"));
+            m.pauseCell = asInts(marks.get("pause"), 4);
+            m.twinCell = asInts(marks.get("twin"), 4);
+            m.backCell = asInts(marks.get("back"), 4);
+            if (m.marksSheet == null || m.pauseCell == null || m.twinCell == null
+                    || m.backCell == null) return null;
+
+            Map<String, Object> bar = asMap(root.get("chargebar"));
+            if (bar == null) return null;
+            m.chargeSheet = asString(bar.get("sheet"));
+            m.chargeSize = asInts(bar.get("size"), 2);
+            m.chargePivot = asInts(bar.get("pivot"), 2);
+            m.chargeEmpty = asInts(bar.get("empty"), 2);
+            m.chargeFull = asInts(bar.get("full"), 2);
+            Map<String, Object> overlay = asMap(bar.get("overlay"));
+            if (m.chargeSheet == null || m.chargeSize == null || m.chargePivot == null
+                    || m.chargeEmpty == null || m.chargeFull == null || overlay == null) return null;
+            for (Map.Entry<String, Object> e : overlay.entrySet()) {
+                int[] cell = asInts(e.getValue(), 2);
+                if (cell == null) return null;
+                m.chargeOverlays.put(e.getKey(), cell);
+            }
+
+            Map<String, Object> font = asMap(root.get("font"));
+            if (font == null) return null;
+            m.fontFnt = asString(font.get("fnt"));
+            m.fontPng = asString(font.get("png"));
+            if (m.fontFnt == null || m.fontPng == null) return null;
+            return m;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMap(Object o) {
+        if (!(o instanceof Map)) return null;
+        return (Map<String, Object>) o;
+    }
+
+    private static String asString(Object o) {
+        if (!(o instanceof String)) return null;
+        String s = (String) o;
+        return s.length() == 0 ? null : s;
+    }
+
+    private static int intOr(Object o, int def) {
+        if (!(o instanceof Number)) return def;
+        return ((Number) o).intValue();
+    }
+
+    private static int[] asInts(Object o, int minLen) {
+        if (!(o instanceof List)) return null;
+        List<?> list = (List<?>) o;
+        if (list.size() < minLen) return null;
+        int[] out = new int[list.size()];
+        for (int i = 0; i < out.length; i++) {
+            Object v = list.get(i);
+            if (!(v instanceof Number)) return null;
+            out[i] = ((Number) v).intValue();
+        }
+        return out;
+    }
+
+    private static boolean fillFrames(Map<String, Object> src, Map<String, int[]> dst) {
+        for (Map.Entry<String, Object> e : src.entrySet()) {
+            int[] frame = asInts(e.getValue(), 4);
+            if (frame == null) return false;
+            dst.put(e.getKey(), frame);
+        }
+        return true;
+    }
+}
+
+/** Runtime loader for files/game/hud-assets (game-derived art, never in APK/git). */
+final class HudAssets {
+    final HudManifest manifest;
+    final Bitmap actives;
+    final Bitmap pocket;
+    final Bitmap fronts;
+    final Bitmap bombs;
+    final Bitmap marks;
+    final Bitmap chargebar;
+    final HudFont font;
+
+    private HudAssets(HudManifest manifest, Bitmap actives, Bitmap pocket, Bitmap fronts,
+                      Bitmap bombs, Bitmap marks, Bitmap chargebar, HudFont font) {
+        this.manifest = manifest;
+        this.actives = actives;
+        this.pocket = pocket;
+        this.fronts = fronts;
+        this.bombs = bombs;
+        this.marks = marks;
+        this.chargebar = chargebar;
+        this.font = font;
+    }
+
+    static HudAssets load(Context context) {
+        try {
+            File files = context.getFilesDir();
+            if (files == null) return null;
+            File dir = new File(new File(files, "game"), "hud-assets");
+            File manifestFile = new File(dir, "hud.json");
+            if (!manifestFile.isFile()) return null;
+            HudManifest m = HudManifest.parse(readText(manifestFile));
+            if (m == null) return null;
+            Bitmap actives = decode(new File(dir, m.activesSheet));
+            Bitmap pocket = decode(new File(dir, m.pocketSheet));
+            Bitmap fronts = decode(new File(dir, m.frontsSheet));
+            Bitmap bombs = decode(new File(dir, m.bombsSheet));
+            Bitmap marks = decode(new File(dir, m.marksSheet));
+            Bitmap chargebar = decode(new File(dir, m.chargeSheet));
+            Bitmap fontBmp = decode(new File(dir, m.fontPng));
+            if (actives == null || pocket == null || fronts == null || bombs == null
+                    || marks == null || chargebar == null || fontBmp == null) return null;
+            HudFont font = HudFont.load(new File(dir, m.fontFnt), fontBmp);
+            if (font == null) return null;
+            return new HudAssets(m, actives, pocket, fronts, bombs, marks, chargebar, font);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Bitmap decode(File file) {
+        if (file == null || !file.isFile()) return null;
+        return BitmapFactory.decodeFile(file.getAbsolutePath());
+    }
+
+    private static String readText(File file) throws IOException {
+        FileInputStream in = new FileInputStream(file);
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return new String(bo.toByteArray(), "UTF-8");
+        } finally {
+            in.close();
+        }
+    }
+}
+
+/** BMFont v3 reader for the local HUD pack font files. */
+final class HudFont {
+    private static final class Glyph {
+        int x, y, w, h;
+        int xo, yo, xa;
+    }
+
+    private final Map<Integer, Glyph> glyphs = new HashMap<Integer, Glyph>();
+    private final Map<Long, Integer> kern = new HashMap<Long, Integer>();
+    private final Bitmap atlas;
+    private int lineHeight;
+    private final Paint paint = new Paint();
+    private final Rect src = new Rect();
+    private final RectF dst = new RectF();
+
+    private HudFont(Bitmap atlas, int lineHeight) {
+        this.atlas = atlas;
+        this.lineHeight = lineHeight;
+        paint.setAntiAlias(false);
+        paint.setFilterBitmap(false);
+        paint.setDither(false);
+    }
+
+    static HudFont load(File fntFile, Bitmap atlas) {
+        if (file(fntFile) == null || atlas == null) return null;
+        try {
+            byte[] b = read(fntFile);
+            HudFont font = new HudFont(atlas, 16);
+            return font.parse(b) ? font : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static File file(File f) {
+        return (f != null && f.isFile()) ? f : null;
+    }
+
+    private static byte[] read(File f) throws IOException {
+        FileInputStream in = new FileInputStream(f);
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return bo.toByteArray();
+        } finally {
+            in.close();
+        }
+    }
+
+    private static int u8(byte[] b, int p) { return b[p] & 0xff; }
+    private static int u16(byte[] b, int p) {
+        return (b[p] & 0xff) | ((b[p + 1] & 0xff) << 8);
+    }
+    private static int s16(byte[] b, int p) { return (short) u16(b, p); }
+    private static long u32(byte[] b, int p) {
+        return (long) (b[p] & 0xff)
+                | ((long) (b[p + 1] & 0xff) << 8)
+                | ((long) (b[p + 2] & 0xff) << 16)
+                | ((long) (b[p + 3] & 0xff) << 24);
+    }
+
+    private boolean parse(byte[] b) {
+        if (b == null || b.length < 4 || b[0] != 'B' || b[1] != 'M' || b[2] != 'F' || b[3] != 3)
+            return false;
+        int p = 4;
+        while (p + 5 <= b.length) {
+            int type = u8(b, p);
+            int size = (int) u32(b, p + 1);
+            p += 5;
+            if (size < 0 || p + size > b.length) return false;
+            if (type == 2 && size >= 6) {
+                lineHeight = u16(b, p);
+            } else if (type == 4) {
+                int n = size / 20;
+                for (int k = 0; k < n; k++) {
+                    int q = p + k * 20;
+                    Glyph g = new Glyph();
+                    int id = (int) u32(b, q);
+                    g.x = u16(b, q + 4);
+                    g.y = u16(b, q + 6);
+                    g.w = u16(b, q + 8);
+                    g.h = u16(b, q + 10);
+                    g.xo = s16(b, q + 12);
+                    g.yo = s16(b, q + 14);
+                    g.xa = s16(b, q + 16);
+                    glyphs.put(Integer.valueOf(id), g);
+                }
+            } else if (type == 5) {
+                int n = size / 10;
+                for (int k = 0; k < n; k++) {
+                    int q = p + k * 10;
+                    long a = u32(b, q);
+                    long c = u32(b, q + 4);
+                    int amount = s16(b, q + 8);
+                    kern.put(Long.valueOf((a << 32) | c), Integer.valueOf(amount));
+                }
+            }
+            p += size;
+        }
+        return !glyphs.isEmpty();
+    }
+
+    int lineHeight() { return lineHeight; }
+
+    float measure(String text) {
+        float w = 0f;
+        int prev = -1;
+        for (int i = 0; i < text.length(); i++) {
+            int cp = text.charAt(i);
+            Glyph g = glyphs.get(Integer.valueOf(cp));
+            if (g == null) { w += 4f; prev = -1; continue; }
+            if (prev >= 0) {
+                Integer k = kern.get(Long.valueOf(((long) prev << 32) | (long) cp));
+                if (k != null) w += k.intValue();
+            }
+            w += g.xa;
+            prev = cp;
+        }
+        return w;
+    }
+
+    void draw(Canvas c, String text, float x, float y, float scale, int color) {
+        paint.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
+        float cx = 0f;
+        int prev = -1;
+        for (int i = 0; i < text.length(); i++) {
+            int cp = text.charAt(i);
+            Glyph g = glyphs.get(Integer.valueOf(cp));
+            if (g == null) { cx += 4f; prev = -1; continue; }
+            if (prev >= 0) {
+                Integer k = kern.get(Long.valueOf(((long) prev << 32) | (long) cp));
+                if (k != null) cx += k.intValue();
+            }
+            if (g.w > 0 && g.h > 0) {
+                src.set(g.x, g.y, g.x + g.w, g.y + g.h);
+                dst.set(x + (cx + g.xo) * scale, y + g.yo * scale,
+                        x + (cx + g.xo + g.w) * scale, y + (g.yo + g.h) * scale);
+                c.drawBitmap(atlas, src, dst, paint);
+            }
+            cx += g.xa;
+            prev = cp;
         }
     }
 }

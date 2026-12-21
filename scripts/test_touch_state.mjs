@@ -205,6 +205,473 @@ function mFadeAlpha(fadeStart, now) {
   return f(1 - f(f(dt) / f(M.FADE_MS)));
 }
 
+// ============================================================================
+// FALLBACK JS MIRROR of the reference HUD/item-bar model in TouchState.
+// ============================================================================
+const H = {
+  HOT_NONE: 0, HOT_ACTIVE: 1, HOT_POCKET: 2, HOT_TRINKET: 3, HOT_BOMB: 4,
+  HOT_MAP: 5, HOT_PAUSE: 6, HOT_SWAP_A: 7, HOT_SWAP_P: 8, HOT_BACK: 9,
+  HOT_TRINKET2: 10, HOT_TWIN: 11,
+  PLAYER_FORGOTTEN: 16, PLAYER_SOUL: 17, PLAYER_JACOB: 19, PLAYER_ESAU: 20,
+  POCKET_PILL: 0, POCKET_CARD: 1, POCKET_ACTIVE: 2,
+  TWIN_NONE: 0, TWIN_FREEZE: 1, TWIN_SWITCH: 2,
+  BAR_ACTIVE: 1, BAR_POCKET: 2, BAR_BOMB: 3, BAR_SWAP_A: 4, BAR_SWAP_P: 5,
+  BAR_SLOT: 44, BAR_SLOT_H: 36, BAR_BADGE: 16,
+  KEY_SPACE: 1, KEY_Q: 2, KEY_CTRL: 3, KEY_E: 4, KEY_TAB: 5, KEY_ESC: 6,
+  ACTION_ITEM: 0, ACTION_POCKET: 1,
+  ST_STATE_LEN: 142, ST_IN_RUN: 0, ST_MENU_SCREEN: 1, ST_PLAYER_COUNT: 2,
+  ST_PLAYER_PTR: 3, ST_CAPS: 7, ST_HUD_OFFSET: 19, ST_BETTER_TWINS: 21,
+  ST_PLAYER_BASE: 22, ST_PLAYER_STRIDE: 30, ST_PLAYER_TYPE: 0, ST_DEAD: 1,
+  ST_ACTIVE: 2, ST_ACTIVE_STRIDE: 4, ST_ACTIVE_ID: 0, ST_ACTIVE_CHARGE: 1,
+  ST_ACTIVE_MAX: 2, ST_ACTIVE_FLAGS: 3, ST_POCKET: 18, ST_POCKET_STRIDE: 2,
+  ST_POCKET_ID: 0, ST_POCKET_KIND: 1, ST_TRINKET: 26, ST_BOMBS: 28, ST_GOLDEN: 29,
+  MAX_PLAYERS: 4, CAP_PLAYERS: 1 << 1, CAP_INVENTORY: 1 << 2,
+  CAP_MGR_OPTIONS: 1 << 5, CAP_PLAYER_TYPE: 1 << 6, CAP_ACTIVE_FLAGS: 1 << 7,
+  ACTIVE_FLAG_TIMED: 1, ACTIVE_FLAG_SPECIAL: 2,
+};
+
+function schemaConstsMirror() {
+  return [
+    'STATE_LEN=' + H.ST_STATE_LEN,
+    'IN_RUN=' + H.ST_IN_RUN,
+    'MENU_SCREEN=' + H.ST_MENU_SCREEN,
+    'PLAYER_COUNT=' + H.ST_PLAYER_COUNT,
+    'CAPS=' + H.ST_CAPS,
+    'HUD_OFFSET=' + H.ST_HUD_OFFSET,
+    'BETTER_TWINS=' + H.ST_BETTER_TWINS,
+    'PLAYER_BASE=' + H.ST_PLAYER_BASE,
+    'PLAYER_STRIDE=' + H.ST_PLAYER_STRIDE,
+    'ACTIVE=' + H.ST_ACTIVE,
+    'ACTIVE_STRIDE=' + H.ST_ACTIVE_STRIDE,
+    'POCKET=' + H.ST_POCKET,
+    'POCKET_STRIDE=' + H.ST_POCKET_STRIDE,
+    'TRINKET=' + H.ST_TRINKET,
+    'BOMBS=' + H.ST_BOMBS,
+    'GOLDEN=' + H.ST_GOLDEN,
+    'MAX_PLAYERS=' + H.MAX_PLAYERS,
+    'CAP_PLAYERS=' + H.CAP_PLAYERS,
+    'CAP_INVENTORY=' + H.CAP_INVENTORY,
+    'CAP_MGR_OPTIONS=' + H.CAP_MGR_OPTIONS,
+    'CAP_PLAYER_TYPE=' + H.CAP_PLAYER_TYPE,
+    'CAP_ACTIVE_FLAGS=' + H.CAP_ACTIVE_FLAGS,
+  ].join('|');
+}
+
+function mStGet(state, idx) {
+  if (!state || idx < 0 || idx >= H.ST_STATE_LEN || idx >= state.length) return 0;
+  return state[idx] | 0;
+}
+function mPBase(p) { return H.ST_PLAYER_BASE + p * H.ST_PLAYER_STRIDE; }
+function mActiveIdx(p, slot, field) {
+  return mPBase(p) + H.ST_ACTIVE + slot * H.ST_ACTIVE_STRIDE + field;
+}
+function mPocketIdx(p, slot, field) {
+  return mPBase(p) + H.ST_POCKET + slot * H.ST_POCKET_STRIDE + field;
+}
+function mPlayerCount(state) {
+  const n = mStGet(state, H.ST_PLAYER_COUNT);
+  return n < 0 ? 0 : (n > H.MAX_PLAYERS ? H.MAX_PLAYERS : n);
+}
+function mCaps(state) { return mStGet(state, H.ST_CAPS); }
+function mPlayerType(state, p) {
+  if ((mCaps(state) & H.CAP_PLAYER_TYPE) === 0) return 0;
+  return mStGet(state, mPBase(p) + H.ST_PLAYER_TYPE);
+}
+function mTwinRole(state) {
+  if ((mCaps(state) & H.CAP_PLAYER_TYPE) === 0) return H.TWIN_NONE;
+  const t = mPlayerType(state, 0);
+  if (t === H.PLAYER_JACOB) return H.TWIN_FREEZE;
+  if (t === H.PLAYER_FORGOTTEN || t === H.PLAYER_SOUL) return H.TWIN_SWITCH;
+  return H.TWIN_NONE;
+}
+function mEsauIndex(state) {
+  if ((mCaps(state) & H.CAP_PLAYER_TYPE) === 0) return -1;
+  const n = mPlayerCount(state);
+  if (n < 1 || mPlayerType(state, 0) !== H.PLAYER_JACOB) return -1;
+  for (let p = 1; p < n; p++) {
+    if (mPlayerType(state, p) === H.PLAYER_ESAU) return p;
+  }
+  return -1;
+}
+function mHudOffset(state) {
+  if ((mCaps(state) & H.CAP_MGR_OPTIONS) === 0) return 1;
+  return mClampRange(f(mStGet(state, H.ST_HUD_OFFSET) / 100), 0, 1);
+}
+function mBetterTwins(state) {
+  return (mCaps(state) & H.CAP_MGR_OPTIONS) !== 0 && mStGet(state, H.ST_BETTER_TWINS) !== 0;
+}
+function mActiveFlag(state, p, slot, cap, bit) {
+  if ((mCaps(state) & cap) === 0) return false;
+  return (mStGet(state, mActiveIdx(p, slot, H.ST_ACTIVE_FLAGS)) & bit) !== 0;
+}
+function mActiveSpecial(state, p, slot) {
+  return mActiveFlag(state, p, slot, H.CAP_ACTIVE_FLAGS, H.ACTIVE_FLAG_SPECIAL);
+}
+function mActiveTimed(state, p, slot) {
+  return mActiveFlag(state, p, slot, H.CAP_ACTIVE_FLAGS, H.ACTIVE_FLAG_TIMED);
+}
+function mHasActiveSlot(state, p, slot) {
+  return mStGet(state, mActiveIdx(p, slot, H.ST_ACTIVE_ID)) > 0;
+}
+function mPocketShown(state, p, slot) {
+  const kind = mStGet(state, mPocketIdx(p, slot, H.ST_POCKET_KIND));
+  if (kind === H.POCKET_ACTIVE) return mHasActiveSlot(state, p, 2 + slot);
+  return mStGet(state, mPocketIdx(p, slot, H.ST_POCKET_ID)) > 0;
+}
+function mBombsShown(state, p) {
+  return mStGet(state, mPBase(p) + H.ST_BOMBS) > 0
+    || mStGet(state, mPBase(p) + H.ST_GOLDEN) !== 0;
+}
+function mHudLayout(offset) {
+  const o = f(mClampRange(offset, 0, 1));
+  const right = f(480 - f(20 * o));
+  const top = f(12 * o);
+  const left = f(20 * o);
+  const mapX = f(right - 66);
+  return [
+    mapX, top, f(66 + f(20 * o)), 56,
+    f(mapX - 29), f(top + 1), 26, 25,
+    f(mapX - 57), f(top + 1), 26, 25,
+    Math.max(0, f(left - 12)), top, 52, 40,
+    f(left + 4), f(f(270 - f(16 * o)) - 44), 56, f(44 + f(16 * o)),
+    f(f(480 - f(16 * o)) - 56), f(f(270 - f(6 * o)) - 50), f(56 + f(16 * o)), f(50 + f(6 * o)),
+  ];
+}
+function mMarkGrow(w, h, scaleCss) {
+  const scale = scaleCss > 0 ? f(scaleCss) : 1;
+  const minSide = Math.min(f(w), f(h));
+  const grow = f(f(f(44 / scale) - minSide) * 0.5);
+  return grow > 4 ? grow : 4;
+}
+function mInside(gx, gy, x, y, w, h) {
+  return gx >= x && gx < x + w && gy >= y && gy < y + h;
+}
+function mBarPlan(state) {
+  const out = [];
+  let slot = 0;
+  const esau = mEsauIndex(state);
+  const twins = esau >= 0;
+  const hasA0 = mHasActiveSlot(state, 0, 0);
+  const jacobActiveSlot = hasA0 ? slot : 0;
+  if (hasA0) { out.push(H.BAR_ACTIVE, 0, slot, 0); slot++; }
+  if (!twins && mHasActiveSlot(state, 0, 1)) out.push(H.BAR_SWAP_A, 0, jacobActiveSlot, 0);
+  const pocket0 = mPocketShown(state, 0, 0);
+  const jacobPocketSlot = pocket0 ? slot : 0;
+  if (pocket0) { out.push(H.BAR_POCKET, 0, slot, 0); slot++; }
+  if (!twins && mPocketShown(state, 0, 1)) out.push(H.BAR_SWAP_P, 0, jacobPocketSlot, 0);
+  if (twins) {
+    if (mBombsShown(state, 0)) { out.push(H.BAR_BOMB, 0, slot, 0); slot++; }
+    if (mHasActiveSlot(state, esau, 0)) { out.push(H.BAR_ACTIVE, esau, slot, 1); slot++; }
+    if (mPocketShown(state, esau, 0)) { out.push(H.BAR_POCKET, esau, slot, 1); slot++; }
+  } else if (mBombsShown(state, 0)) {
+    out.push(H.BAR_BOMB, 0, slot, 0); slot++;
+  }
+  return out;
+}
+function mBarSlotCount(plan) {
+  let max = -1;
+  for (let i = 0; i + 3 < plan.length; i += 4) {
+    const s = plan[i + 2];
+    if (s > max) max = s;
+  }
+  return max + 1;
+}
+function mBarLayout(normalSlots) {
+  const n = normalSlots < 0 ? 0 : normalSlots;
+  const w = f(n * H.BAR_SLOT);
+  return [f((480 - w) * 0.5), f(270 - (H.BAR_SLOT_H + 2)), w, H.BAR_SLOT_H];
+}
+function mBarEntryRect(kind, slot) {
+  const x = f(slot * H.BAR_SLOT);
+  if (kind === H.BAR_SWAP_A) return [f(x + 1), 0, H.BAR_BADGE, H.BAR_BADGE];
+  if (kind === H.BAR_SWAP_P) return [f(x + 27), 0, H.BAR_BADGE, H.BAR_BADGE];
+  return [x, 0, H.BAR_SLOT, H.BAR_SLOT_H];
+}
+function mBarBadgePadGame(scaleCss) {
+  const scale = scaleCss > 0 ? f(scaleCss) : 1;
+  let padCss = f(16 - f(4 * scale));
+  if (padCss < 4) padCss = 4;
+  return f(f(padCss * 0.5) / scale);
+}
+function mBarSlotPadGame(scaleCss) {
+  const scale = scaleCss > 0 ? f(scaleCss) : 1;
+  let padCss = f(16 - f(4 * scale));
+  if (padCss < 4) padCss = 4;
+  return f(padCss / scale);
+}
+function mBarHit(state, gx, gy, scaleCss) {
+  const plan = mBarPlan(state);
+  if (plan.length === 0) return null;
+  const slots = mBarSlotCount(plan);
+  const bar = mBarLayout(slots);
+  const lx = f(gx - bar[0]), ly = f(gy - bar[1]);
+  const badgePad = mBarBadgePadGame(scaleCss);
+  const slotPad = mBarSlotPadGame(scaleCss);
+  for (let phase = 0; phase < 2; phase++) {
+    for (let i = 0; i + 3 < plan.length; i += 4) {
+      const kind = plan[i];
+      const badge = kind === H.BAR_SWAP_A || kind === H.BAR_SWAP_P;
+      if ((phase === 0) !== badge) continue;
+      const r = mBarEntryRect(kind, plan[i + 2]);
+      const pad = badge ? badgePad : slotPad;
+      if (mInside(lx, ly, f(r[0] - pad), f(r[1] - pad), f(r[2] + 2 * pad), f(r[3] + 2 * pad))) {
+        return [plan[i], plan[i + 1], plan[i + 2], plan[i + 3]];
+      }
+    }
+  }
+  return null;
+}
+function mHudHit(state, gx, gy, scaleCss) {
+  const L = mHudLayout(mHudOffset(state));
+  const grow = mMarkGrow(26, 25, scaleCss);
+  const px = L[4], py = L[5], pw = L[6], ph = L[7];
+  const tx = L[8], ty = L[9], tw = L[10], th = L[11];
+  const twinMark = mTwinRole(state) !== H.TWIN_NONE;
+  const pauseHit = mInside(gx, gy, f(px - grow), f(py - grow), f(pw + 2 * grow), f(ph + 2 * grow));
+  const twinHit = twinMark
+    && mInside(gx, gy, f(tx - grow), f(ty - grow), f(tw + 2 * grow), f(th + 2 * grow));
+  if (pauseHit && twinHit) {
+    const pdx = f(gx - f(px + f(pw * 0.5))), pdy = f(gy - f(py + f(ph * 0.5)));
+    const tdx = f(gx - f(tx + f(tw * 0.5))), tdy = f(gy - f(ty + f(th * 0.5)));
+    if (f(f(tdx * tdx) + f(tdy * tdy)) < f(f(pdx * pdx) + f(pdy * pdy))) return H.HOT_TWIN;
+    return H.HOT_PAUSE;
+  }
+  if (pauseHit) return H.HOT_PAUSE;
+  if (twinHit) return H.HOT_TWIN;
+  if (mInside(gx, gy, f(L[0] - 4), f(L[1] - 4), f(L[2] + 8), f(L[3] + 8))) return H.HOT_MAP;
+  const twins = mEsauIndex(state) >= 0;
+  if (!twins && mHasActiveSlot(state, 0, 0)
+      && mInside(gx, gy, L[12], L[13], L[14], L[15])) return H.HOT_ACTIVE;
+  const trinket = mStGet(state, mPBase(0) + H.ST_TRINKET) > 0
+    || mStGet(state, mPBase(0) + H.ST_TRINKET + 1) > 0;
+  if (trinket && mInside(gx, gy, L[16], L[17], L[18], L[19])) return H.HOT_TRINKET;
+  if (!twins && mPocketShown(state, 0, 0)
+      && mInside(gx, gy, L[20], L[21], L[22], L[23])) return H.HOT_POCKET;
+  return H.HOT_NONE;
+}
+function mChargeFraction(charge, max) {
+  if (max <= 0) return -1;
+  let v = f(f(charge) / f(max));
+  if (v < 0) v = 0;
+  if (v > 1) v = 1;
+  return v;
+}
+function mChargeShown(charge, max, special) {
+  return mChargeFraction(charge, max) >= 0 && !special;
+}
+function mChargeFill(fraction) {
+  let v = f(fraction);
+  if (v < 0) v = 0;
+  if (v > 1) v = 1;
+  return Math.round(f(26 * v));
+}
+function mChargeOverlayCell(max, timed) {
+  if (timed) return null;
+  switch (max) {
+    case 1: return [48, 32];
+    case 2: return [32, 32];
+    case 3: return [16, 32];
+    case 4: return [0, 32];
+    case 5: return [64, 0];
+    case 6: return [48, 0];
+    case 8: return [64, 32];
+    case 12: return [32, 0];
+    default: return null;
+  }
+}
+function mTwinAction(better, esau, action) {
+  if (action === H.ACTION_ITEM) {
+    if (!esau) return [H.KEY_SPACE, 0];
+    if (better) return [H.KEY_SPACE, 1];
+    return [H.KEY_Q, 0];
+  }
+  if (!esau) {
+    if (better) return [H.KEY_Q, 0];
+    return [H.KEY_SPACE, 1];
+  }
+  return [H.KEY_Q, 1];
+}
+function mBombCountText(bombs) {
+  const b = bombs < 0 ? 0 : (bombs > 99 ? 99 : bombs);
+  return b < 10 ? '0' + b : String(b);
+}
+function mHotConverts(hot, role) {
+  switch (hot) {
+    case H.HOT_NONE:
+    case H.HOT_ACTIVE:
+    case H.HOT_BOMB:
+    case H.HOT_MAP:
+    case H.HOT_BACK:
+      return false;
+    case H.HOT_TWIN:
+      return role === H.TWIN_SWITCH;
+    default:
+      return true;
+  }
+}
+function mSourceRect(atX, atY, cell) {
+  if (cell <= 0) return null;
+  return [atX, atY, cell, cell];
+}
+function mBackShown(state) {
+  if (mStGet(state, H.ST_IN_RUN) !== 0) return false;
+  const s = mStGet(state, H.ST_MENU_SCREEN);
+  return s === 3 || s === 5 || s === 7 || s === 9 || s === 10 || s === 16 || s === 19;
+}
+function mBackLayout(scaleCss, srcW, srcH) {
+  const scale = scaleCss > 0 ? f(scaleCss) : 1;
+  let wCss = f(f(srcW > 0 ? f(srcW * 0.5) : 0) * scale);
+  if (wCss < 52) wCss = 52;
+  const w = f(wCss / scale);
+  const aspect = (srcW > 0 && srcH > 0) ? f(f(srcH) / f(srcW)) : 0.5;
+  return [6, 6, w, f(w * aspect)];
+}
+function mBackHit(gx, gy, scaleCss, srcW, srcH) {
+  const scale = scaleCss > 0 ? f(scaleCss) : 1;
+  const r = mBackLayout(scale, srcW, srcH);
+  const pad = f(10 / scale);
+  return mInside(gx, gy, f(r[0] - pad), f(r[1] - pad), f(r[2] + 2 * pad), f(r[3] + 2 * pad));
+}
+
+const MANIFEST_FIXTURE = {
+  format: 'isaac-touch-hud-2',
+  actives: {
+    sheet: 'a.png', cell: 32,
+    items: { 7: { at: [32, 0], max: 4 }, 9: { at: [0, 32], max: 12 } },
+  },
+  pocket: {
+    sheet: 'p.png',
+    cards: { 5: [8, 1, 16, 24, 8, 12, 6] },
+    pills: { 1: [0, 0, 16, 24, 8, 12, 6] },
+    fronts: { sheet: 'f.png', cards: { 5: [2, 2, 16, 24] } },
+  },
+  bombs: { sheet: 'b.png', bomb: [0, 0, 32, 32], goldenBomb: [32, 0, 32, 32] },
+  marks: { sheet: 'm.png', pause: [0, 0, 52, 49], twin: [56, 0, 52, 49], back: [112, 0, 30, 36] },
+  chargebar: {
+    sheet: 'c.png', size: [16, 32], pivot: [8, 16], empty: [0, 0], full: [16, 0],
+    overlay: { 4: [0, 32] },
+  },
+  font: { fnt: 'hud-font.fnt', png: 'hud-font_0.png' },
+};
+const MANIFEST_JSON = JSON.stringify(MANIFEST_FIXTURE);
+
+function mIsMap(o) {
+  return !!o && typeof o === 'object' && !Array.isArray(o);
+}
+function mIsStr(o) {
+  return typeof o === 'string' && o.length > 0;
+}
+function mInts(o, minLen) {
+  if (!Array.isArray(o) || o.length < minLen) return null;
+  const out = [];
+  for (const v of o) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+    out.push(Math.trunc(v));
+  }
+  return out;
+}
+function mFillFrames(src) {
+  if (!mIsMap(src)) return null;
+  const out = {};
+  for (const k of Object.keys(src)) {
+    const fv = mInts(src[k], 4);
+    if (!fv) return null;
+    out[k] = fv;
+  }
+  return out;
+}
+function mManifestParse(json) {
+  let root;
+  try { root = JSON.parse(json); } catch { return null; }
+  if (!mIsMap(root)) return null;
+  if (root.format !== 'isaac-touch-hud-2') return null;
+  const actives = mIsMap(root.actives) ? root.actives : null;
+  if (!actives || !mIsStr(actives.sheet)) return null;
+  const cell = typeof actives.cell === 'number' ? Math.trunc(actives.cell) : -1;
+  if (cell <= 0) return null;
+  const items = mIsMap(actives.items) ? actives.items : null;
+  if (!items || Object.keys(items).length === 0) return null;
+  const activeAt = {}, activeMax = {};
+  for (const k of Object.keys(items)) {
+    const item = mIsMap(items[k]) ? items[k] : null;
+    if (!item) return null;
+    const at = mInts(item.at, 2);
+    if (!at) return null;
+    activeAt[k] = at;
+    activeMax[k] = typeof item.max === 'number' ? Math.trunc(item.max) : 0;
+  }
+  const pocket = mIsMap(root.pocket) ? root.pocket : null;
+  if (!pocket || !mIsStr(pocket.sheet)) return null;
+  const pocketCards = mFillFrames(pocket.cards);
+  const pocketPills = mFillFrames(pocket.pills);
+  const fronts = mIsMap(pocket.fronts) ? pocket.fronts : null;
+  if (!pocketCards || Object.keys(pocketCards).length === 0
+      || !pocketPills || Object.keys(pocketPills).length === 0
+      || !fronts || !mIsStr(fronts.sheet)) return null;
+  const frontsCards = mFillFrames(fronts.cards);
+  if (!frontsCards || Object.keys(frontsCards).length === 0) return null;
+  const bombs = mIsMap(root.bombs) ? root.bombs : null;
+  if (!bombs || !mIsStr(bombs.sheet)) return null;
+  const bombCell = mInts(bombs.bomb, 4), goldenCell = mInts(bombs.goldenBomb, 4);
+  if (!bombCell || !goldenCell) return null;
+  const marks = mIsMap(root.marks) ? root.marks : null;
+  if (!marks || !mIsStr(marks.sheet)) return null;
+  const pauseCell = mInts(marks.pause, 4), twinCell = mInts(marks.twin, 4), backCell = mInts(marks.back, 4);
+  if (!pauseCell || !twinCell || !backCell) return null;
+  const bar = mIsMap(root.chargebar) ? root.chargebar : null;
+  if (!bar || !mIsStr(bar.sheet)) return null;
+  const size = mInts(bar.size, 2), pivot = mInts(bar.pivot, 2);
+  const empty = mInts(bar.empty, 2), full = mInts(bar.full, 2);
+  const overlay = mIsMap(bar.overlay) ? bar.overlay : null;
+  if (!size || !pivot || !empty || !full || !overlay) return null;
+  const overlays = {};
+  for (const k of Object.keys(overlay)) {
+    const cellv = mInts(overlay[k], 2);
+    if (!cellv) return null;
+    overlays[k] = cellv;
+  }
+  const font = mIsMap(root.font) ? root.font : null;
+  if (!font || !mIsStr(font.fnt) || !mIsStr(font.png)) return null;
+  return {
+    activesSheet: actives.sheet, activeCell: cell, activeAt, activeMax,
+    pocketSheet: pocket.sheet, pocketCards, pocketPills,
+    frontsSheet: fronts.sheet, frontsCards,
+    bombsSheet: bombs.sheet, bombCell, goldenBombCell: goldenCell,
+    marksSheet: marks.sheet, pauseCell, twinCell, backCell,
+    chargeSheet: bar.sheet, chargeSize: size, chargePivot: pivot,
+    chargeEmpty: empty, chargeFull: full, chargeOverlays: overlays,
+    fontFnt: font.fnt, fontPng: font.png,
+  };
+}
+function mManifestSummary(json) {
+  const m = mManifestParse(json);
+  if (!m) return 'fallback';
+  const at7 = m.activeAt['7'];
+  const first4 = (a) => a.slice(0, 4).join(',');
+  const ov4 = m.chargeOverlays['4'];
+  return [
+    'ok',
+    'cell=' + m.activeCell,
+    'act7=' + at7[0] + ',' + at7[1],
+    'max7=' + m.activeMax['7'],
+    'card5=' + first4(m.pocketCards['5']),
+    'pill1=' + first4(m.pocketPills['1']),
+    'front5=' + first4(m.frontsCards['5']),
+    'bomb=' + first4(m.bombCell),
+    'golden=' + first4(m.goldenBombCell),
+    'pause=' + first4(m.pauseCell),
+    'twin=' + first4(m.twinCell),
+    'back=' + first4(m.backCell),
+    'size=' + m.chargeSize.join(','),
+    'empty=' + m.chargeEmpty.join(','),
+    'full=' + m.chargeFull.join(','),
+    'ov4=' + ov4[0] + ',' + ov4[1],
+    'font=' + m.fontFnt + ',' + m.fontPng,
+    'sheets=' + [m.activesSheet, m.pocketSheet, m.frontsSheet, m.bombsSheet,
+      m.marksSheet, m.chargeSheet].join(','),
+  ].join('|');
+}
+
 function mirrorConsts() {
   return [
     'STICK_RADIUS=' + fmt(M.STICK_RADIUS),
@@ -451,6 +918,127 @@ class Recorder {
     const r = mirrorDump(this.sticks.get(key), now);
     this._add(['dump', key, now].join('\t'), r);
     return r;
+  }
+
+  _stateCmd(op, state, extra) {
+    return [op, ...(extra || []), state.join(',')].join('\t');
+  }
+
+  schema() { return this._add('schema', schemaConstsMirror()); }
+
+  hudLayout(o) {
+    const r = mHudLayout(o);
+    return this._add(['hudlayout', this._num(o)].join('\t'), r.map(fmt).join(','));
+  }
+
+  markGrow(w, h, scale) {
+    const r = mMarkGrow(w, h, scale);
+    this._add(['markgrow', this._num(w), this._num(h), this._num(scale)].join('\t'), fmt(r));
+    return r;
+  }
+
+  twinRole(state) {
+    const r = mTwinRole(state);
+    this._add(this._stateCmd('twinrole', state), String(r));
+    return r;
+  }
+  esauIndex(state) {
+    const r = mEsauIndex(state);
+    this._add(this._stateCmd('esauindex', state), String(r));
+    return r;
+  }
+  hudOffset(state) {
+    const r = mHudOffset(state);
+    this._add(this._stateCmd('hudoffset', state), fmt(r));
+    return r;
+  }
+  betterTwins(state) {
+    const r = mBetterTwins(state) ? 1 : 0;
+    this._add(this._stateCmd('bettertwins', state), r ? '1' : '0');
+    return r;
+  }
+  activeFlags(state, p, slot) {
+    const r = (mActiveSpecial(state, p, slot) ? '1' : '0') + ','
+      + (mActiveTimed(state, p, slot) ? '1' : '0');
+    return this._add(['activeflags', p, slot, state.join(',')].join('\t'), r);
+  }
+  hudHit(state, gx, gy, scale) {
+    const r = mHudHit(state, gx, gy, scale);
+    this._add(['hudhit', this._num(gx), this._num(gy), this._num(scale),
+      state.join(',')].join('\t'), String(r));
+    return r;
+  }
+  planBar(state) {
+    const flat = mBarPlan(state);
+    const entries = [];
+    for (let i = 0; i + 3 < flat.length; i += 4) {
+      entries.push([flat[i], flat[i + 1], flat[i + 2], flat[i + 3]].join(','));
+    }
+    return this._add(this._stateCmd('plan', state), entries.length ? entries.join(';') : 'NONE');
+  }
+  barHit(state, gx, gy, scale) {
+    const r = mBarHit(state, gx, gy, scale);
+    const out = r ? r.join(',') : 'NONE';
+    return this._add(['barhit', this._num(gx), this._num(gy), this._num(scale),
+      state.join(',')].join('\t'), out);
+  }
+  chargeFraction(charge, max) {
+    const r = mChargeFraction(charge, max);
+    this._add(['chargefrac', charge, max].join('\t'), fmt(r));
+    return r;
+  }
+  chargeFill(frac) {
+    const r = mChargeFill(frac);
+    this._add(['chargefill', this._num(frac)].join('\t'), String(r));
+    return r;
+  }
+  chargeOverlay(max, timed) {
+    const r = mChargeOverlayCell(max, timed);
+    return this._add(['chargeoverlay', max, timed ? '1' : '0'].join('\t'),
+      r ? r.join(',') : 'NONE');
+  }
+  chargeShown(charge, max, special) {
+    const r = mChargeShown(charge, max, special) ? 1 : 0;
+    this._add(['chargeshown', charge, max, special ? '1' : '0'].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  twinAction(better, esau, action) {
+    const r = mTwinAction(better, esau, action);
+    return this._add(['twinaction', better ? '1' : '0', esau ? '1' : '0', action].join('\t'),
+      r.join(','));
+  }
+  bombText(bombs) {
+    const r = mBombCountText(bombs);
+    return this._add(['bombtext', bombs].join('\t'), r);
+  }
+  hotConverts(hot, role) {
+    const r = mHotConverts(hot, role) ? 1 : 0;
+    this._add(['hotconverts', hot, role].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  sourceRect(atX, atY, cell) {
+    const r = mSourceRect(atX, atY, cell);
+    return this._add(['atlasrect', atX, atY, cell].join('\t'),
+      r ? r.join(',') : 'NONE');
+  }
+  backShown(state) {
+    const r = mBackShown(state) ? 1 : 0;
+    this._add(this._stateCmd('backshown', state), r ? '1' : '0');
+    return r;
+  }
+  backLayout(scale, srcW, srcH) {
+    const r = mBackLayout(scale, srcW, srcH);
+    return this._add(['backlayout', this._num(scale), this._num(srcW), this._num(srcH)].join('\t'),
+      r.map(fmt).join(','));
+  }
+  backHit(gx, gy, scale, srcW, srcH) {
+    const r = mBackHit(gx, gy, scale, srcW, srcH) ? 1 : 0;
+    this._add(['backhit', this._num(gx), this._num(gy), this._num(scale),
+      this._num(srcW), this._num(srcH)].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  manifest(json) {
+    return this._add(['manifest', json].join('\t'), mManifestSummary(json));
   }
 }
 
@@ -985,6 +1573,465 @@ function testPointerGestures(R) {
   eq(movedMenu.taps.length, 0, 'moved menu pointer never taps');
 }
 
+function newState() {
+  const s = new Array(H.ST_STATE_LEN).fill(0);
+  s[H.ST_MENU_SCREEN] = 1;
+  return s;
+}
+function setActive(state, p, slot, id, charge, max, flags = 0) {
+  state[mActiveIdx(p, slot, H.ST_ACTIVE_ID)] = id;
+  state[mActiveIdx(p, slot, H.ST_ACTIVE_CHARGE)] = charge;
+  state[mActiveIdx(p, slot, H.ST_ACTIVE_MAX)] = max;
+  state[mActiveIdx(p, slot, H.ST_ACTIVE_FLAGS)] = flags;
+}
+function setPocket(state, p, slot, id, kind) {
+  state[mPocketIdx(p, slot, H.ST_POCKET_ID)] = id;
+  state[mPocketIdx(p, slot, H.ST_POCKET_KIND)] = kind;
+}
+function setTrinket(state, p, slot, id) {
+  state[mPBase(p) + H.ST_TRINKET + slot] = id;
+}
+function setBombs(state, p, bombs, golden) {
+  state[mPBase(p) + H.ST_BOMBS] = bombs;
+  state[mPBase(p) + H.ST_GOLDEN] = golden;
+}
+function setType(state, p, type) {
+  state[mPBase(p) + H.ST_PLAYER_TYPE] = type;
+}
+function setCount(state, n) {
+  state[H.ST_PLAYER_COUNT] = n;
+  state[H.ST_CAPS] |= H.CAP_PLAYERS | H.CAP_INVENTORY;
+}
+function numsCsv(csv) {
+  return csv.split(',').map(Number);
+}
+
+function testHudSchema(R) {
+  eq(R.schema(),
+    'STATE_LEN=142|IN_RUN=0|MENU_SCREEN=1|PLAYER_COUNT=2|CAPS=7|HUD_OFFSET=19'
+    + '|BETTER_TWINS=21|PLAYER_BASE=22|PLAYER_STRIDE=30|ACTIVE=2|ACTIVE_STRIDE=4'
+    + '|POCKET=18|POCKET_STRIDE=2|TRINKET=26|BOMBS=28|GOLDEN=29|MAX_PLAYERS=4'
+    + '|CAP_PLAYERS=2|CAP_INVENTORY=4|CAP_MGR_OPTIONS=32|CAP_PLAYER_TYPE=64'
+    + '|CAP_ACTIVE_FLAGS=128', 'HUD schema constants mirror NativeBridge 142-int schema');
+}
+
+function testHudLayout(R) {
+  const l1 = numsCsv(R.hudLayout(1));
+  close(l1[0], 394, 1e-4, 'hudLayout o=1 map.x');
+  close(l1[1], 12, 1e-4, 'hudLayout o=1 map.y');
+  close(l1[2], 86, 1e-4, 'hudLayout o=1 map.w');
+  close(l1[3], 56, 1e-4, 'hudLayout o=1 map.h');
+  close(l1[4], 365, 1e-4, 'hudLayout o=1 pause.x');
+  close(l1[5], 13, 1e-4, 'hudLayout o=1 pause.y');
+  close(l1[6], 26, 1e-4, 'hudLayout o=1 pause.w');
+  close(l1[7], 25, 1e-4, 'hudLayout o=1 pause.h');
+  close(l1[8], 337, 1e-4, 'hudLayout o=1 twin.x');
+  close(l1[9], 13, 1e-4, 'hudLayout o=1 twin.y');
+  close(l1[10], 26, 1e-4, 'hudLayout o=1 twin.w');
+  close(l1[11], 25, 1e-4, 'hudLayout o=1 twin.h');
+  close(l1[12], 8, 1e-4, 'hudLayout o=1 active.x');
+  close(l1[13], 12, 1e-4, 'hudLayout o=1 active.y');
+  close(l1[14], 52, 1e-4, 'hudLayout o=1 active.w');
+  close(l1[15], 40, 1e-4, 'hudLayout o=1 active.h');
+  close(l1[16], 24, 1e-4, 'hudLayout o=1 trinket.x');
+  close(l1[17], 210, 1e-4, 'hudLayout o=1 trinket.y');
+  close(l1[18], 56, 1e-4, 'hudLayout o=1 trinket.w');
+  close(l1[19], 60, 1e-4, 'hudLayout o=1 trinket.h');
+  close(l1[20], 408, 1e-4, 'hudLayout o=1 pocket.x');
+  close(l1[21], 214, 1e-4, 'hudLayout o=1 pocket.y');
+  close(l1[22], 72, 1e-4, 'hudLayout o=1 pocket.w');
+  close(l1[23], 56, 1e-4, 'hudLayout o=1 pocket.h');
+
+  const l0 = numsCsv(R.hudLayout(0));
+  close(l0[0], 414, 1e-4, 'hudLayout o=0 map.x');
+  close(l0[1], 0, 1e-4, 'hudLayout o=0 map.y');
+  close(l0[2], 66, 1e-4, 'hudLayout o=0 map.w');
+  close(l0[4], 385, 1e-4, 'hudLayout o=0 pause.x');
+  close(l0[5], 1, 1e-4, 'hudLayout o=0 pause.y');
+  close(l0[8], 357, 1e-4, 'hudLayout o=0 twin.x');
+  close(l0[12], 0, 1e-4, 'hudLayout o=0 active.x');
+  close(l0[13], 0, 1e-4, 'hudLayout o=0 active.y');
+  close(l0[17], 226, 1e-4, 'hudLayout o=0 trinket.y');
+  close(l0[19], 44, 1e-4, 'hudLayout o=0 trinket.h');
+  close(l0[20], 424, 1e-4, 'hudLayout o=0 pocket.x');
+  close(l0[21], 220, 1e-4, 'hudLayout o=0 pocket.y');
+  close(l0[22], 56, 1e-4, 'hudLayout o=0 pocket.w');
+  close(l0[23], 50, 1e-4, 'hudLayout o=0 pocket.h');
+
+  const lh = numsCsv(R.hudLayout(0.5));
+  close(lh[0], 404, 1e-4, 'hudLayout o=0.5 map.x');
+  close(lh[1], 6, 1e-4, 'hudLayout o=0.5 map.y');
+  close(lh[2], 76, 1e-4, 'hudLayout o=0.5 map.w');
+  close(lh[4], 375, 1e-4, 'hudLayout o=0.5 pause.x');
+  close(lh[8], 347, 1e-4, 'hudLayout o=0.5 twin.x');
+  close(lh[12], 0, 1e-4, 'hudLayout o=0.5 active.x');
+  close(lh[16], 14, 1e-4, 'hudLayout o=0.5 trinket.x');
+  close(lh[17], 218, 1e-4, 'hudLayout o=0.5 trinket.y');
+  close(lh[19], 52, 1e-4, 'hudLayout o=0.5 trinket.h');
+  close(lh[20], 416, 1e-4, 'hudLayout o=0.5 pocket.x');
+  close(lh[21], 217, 1e-4, 'hudLayout o=0.5 pocket.y');
+  close(lh[22], 64, 1e-4, 'hudLayout o=0.5 pocket.w');
+  close(lh[23], 53, 1e-4, 'hudLayout o=0.5 pocket.h');
+
+  close(Number(R.markGrow(26, 25, 2)), 4, 1e-4, 'markGrow floor 4 at scale 2');
+  close(Number(R.markGrow(26, 25, 1)), 9.5, 1e-4, 'markGrow 44 css px at scale 1');
+  close(Number(R.markGrow(26, 25, 0.5)), 31.5, 1e-4, 'markGrow 44 css px at scale 0.5');
+}
+
+function testHudCapabilitiesAndRoles(R) {
+  let s = newState();
+  s[H.ST_HUD_OFFSET] = 50;
+  close(Number(R.hudOffset(s)), 1, 1e-6, 'hudOffset gated field ignored -> reference default 1');
+  s[H.ST_CAPS] |= H.CAP_MGR_OPTIONS;
+  close(Number(R.hudOffset(s)), 0.5, 1e-6, 'hudOffset reads when CAP_MGR_OPTIONS set');
+  s[H.ST_HUD_OFFSET] = -20;
+  close(Number(R.hudOffset(s)), 0, 1e-6, 'hudOffset clamps low to 0');
+  s[H.ST_HUD_OFFSET] = 250;
+  close(Number(R.hudOffset(s)), 1, 1e-6, 'hudOffset clamps high to 1');
+
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_MGR_OPTIONS;
+  s[H.ST_BETTER_TWINS] = 1;
+  eq(R.betterTwins(s), 1, 'betterTwins true with capability');
+  s[H.ST_CAPS] = 0;
+  eq(R.betterTwins(s), 0, 'betterTwins gated off without capability');
+
+  s = newState();
+  setActive(s, 0, 0, 1, 2, 4, 3);
+  eq(R.activeFlags(s, 0, 0), '0,0', 'active flags gated off without CAP_ACTIVE_FLAGS');
+  s[H.ST_CAPS] |= H.CAP_ACTIVE_FLAGS;
+  eq(R.activeFlags(s, 0, 0), '1,1', 'active flags read when CAP_ACTIVE_FLAGS set');
+
+  s = newState();
+  setCount(s, 1);
+  setType(s, 0, H.PLAYER_JACOB);
+  eq(R.twinRole(s), H.TWIN_NONE, 'player type gated -> no twin role');
+  s[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  eq(R.twinRole(s), H.TWIN_FREEZE, 'Jacob main player -> freeze role');
+  setType(s, 0, H.PLAYER_FORGOTTEN);
+  eq(R.twinRole(s), H.TWIN_SWITCH, 'Forgotten main player -> switch role');
+  setType(s, 0, H.PLAYER_SOUL);
+  eq(R.twinRole(s), H.TWIN_SWITCH, 'Soul main player -> switch role');
+  setType(s, 0, H.PLAYER_ESAU);
+  eq(R.twinRole(s), H.TWIN_NONE, 'Esau main player -> no role');
+
+  s = newState();
+  setCount(s, 2);
+  setType(s, 0, H.PLAYER_JACOB);
+  setType(s, 1, H.PLAYER_ESAU);
+  eq(R.esauIndex(s), -1, 'esau index gated without CAP_PLAYER_TYPE');
+  s[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  eq(R.esauIndex(s), 1, 'esau found at player 1');
+  setType(s, 1, H.PLAYER_JACOB);
+  setCount(s, 3);
+  setType(s, 2, H.PLAYER_ESAU);
+  eq(R.esauIndex(s), 2, 'esau found at player 2');
+  setType(s, 0, H.PLAYER_FORGOTTEN);
+  eq(R.esauIndex(s), -1, 'no twins pair unless main player is Jacob');
+
+  s = newState();
+  s[H.ST_MENU_SCREEN] = 3;
+  eq(R.backShown(s), 1, 'BACK shown on main menu screen');
+  s[H.ST_MENU_SCREEN] = 1;
+  eq(R.backShown(s), 0, 'BACK hidden on title');
+  s[H.ST_MENU_SCREEN] = 2;
+  eq(R.backShown(s), 0, 'BACK hidden on saves (owns its BACK paper)');
+  for (const screen of [5, 7, 9, 10, 16, 19]) {
+    s[H.ST_MENU_SCREEN] = screen;
+    eq(R.backShown(s), 1, `BACK shown on screen ${screen}`);
+  }
+  s[H.ST_MENU_SCREEN] = 3;
+  s[H.ST_IN_RUN] = 1;
+  eq(R.backShown(s), 0, 'BACK hidden while in run');
+}
+
+function testHudHitPriority(R) {
+  const s = newState();
+  setCount(s, 1);
+  setActive(s, 0, 0, 1, 2, 4);
+  setPocket(s, 0, 0, 6, H.POCKET_CARD);
+  setTrinket(s, 0, 0, 5);
+
+  eq(R.hudHit(s, 378, 25.5, 2), H.HOT_PAUSE, 'pause mark centre hit');
+  eq(R.hudHit(s, 350, 25.5, 2), H.HOT_NONE, 'twin area empty without twin role');
+  eq(R.hudHit(s, 430, 30, 2), H.HOT_MAP, 'minimap hit');
+  eq(R.hudHit(s, 391, 60, 2), H.HOT_MAP, 'minimap padding hit (4 game px)');
+  eq(R.hudHit(s, 389, 60, 2), H.HOT_NONE, 'outside map padding none');
+  eq(R.hudHit(s, 386, 80, 2), H.HOT_NONE, 'below map/pocket none');
+  eq(R.hudHit(s, 30, 30, 2), H.HOT_ACTIVE, 'active corner hit');
+  eq(R.hudHit(s, 52, 240, 2), H.HOT_TRINKET, 'trinket corner hit');
+  eq(R.hudHit(s, 444, 242, 2), H.HOT_POCKET, 'pocket corner hit');
+
+  // marks growth: scale 1 grows hit region to 44 css px, scale 4 floors at 4
+  eq(R.hudHit(s, 356, 25, 4), H.HOT_NONE, 'scale 4 mark grown 4 -> 356 outside');
+  eq(R.hudHit(s, 356, 25, 1), H.HOT_PAUSE, 'scale 1 mark grow 9.5 -> 356 inside');
+  eq(R.hudHit(s, 366, 25.5, 4), H.HOT_PAUSE, 'overlap of grown marks resolves nearest pause');
+
+  // twin mark shown when player type capability is set
+  const tw = newState();
+  setCount(tw, 2);
+  tw[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  setType(tw, 0, H.PLAYER_JACOB);
+  setType(tw, 1, H.PLAYER_ESAU);
+  setActive(tw, 0, 0, 1, 0, 0);
+  setPocket(tw, 0, 0, 6, H.POCKET_CARD);
+  setActive(tw, 1, 0, 2, 0, 0);
+  eq(R.hudHit(tw, 350, 25.5, 2), H.HOT_TWIN, 'twin mark hit when twins present');
+  eq(R.hudHit(tw, 362, 25.5, 2), H.HOT_TWIN, 'nearest mark centre wins near twin');
+  eq(R.hudHit(tw, 366, 25.5, 2), H.HOT_PAUSE, 'nearest mark centre wins near pause');
+  eq(R.hudHit(tw, 30, 30, 2), H.HOT_NONE, 'active corner disabled for twins');
+  eq(R.hudHit(tw, 444, 242, 2), H.HOT_NONE, 'pocket corner disabled for twins');
+  setTrinket(tw, 0, 1, 8);
+  eq(R.hudHit(tw, 52, 240, 2), H.HOT_TRINKET, 'trinket corner still works for twins');
+
+  // HUD offset from gated capability changes layout
+  const os = newState();
+  setCount(os, 1);
+  setActive(os, 0, 0, 1, 0, 0);
+  os[H.ST_CAPS] |= H.CAP_MGR_OPTIONS;
+  os[H.ST_HUD_OFFSET] = 0;
+  eq(R.hudHit(os, 2, 2, 2), H.HOT_ACTIVE, 'o=0 active corner hit at 2,2');
+  eq(R.hudHit(os, 3, 30, 2), H.HOT_ACTIVE, 'o=0 active corner reaches x=3');
+  eq(R.hudHit(os, 398, 13.5, 2), H.HOT_PAUSE, 'o=0 pause mark shifted');
+  os[H.ST_HUD_OFFSET] = 100;
+  eq(R.hudHit(os, 3, 30, 2), H.HOT_NONE, 'o=1 active corner starts at x=8');
+}
+
+function testBarPlan(R) {
+  let s = newState();
+  setCount(s, 1);
+  setActive(s, 0, 0, 10, 2, 4);
+  setActive(s, 0, 1, 11, 0, 0);
+  setPocket(s, 0, 0, 5, H.POCKET_CARD);
+  setPocket(s, 0, 1, 6, H.POCKET_CARD);
+  setBombs(s, 0, 3, 0);
+  eq(R.planBar(s), '1,0,0,0;4,0,0,0;2,0,1,0;5,0,1,0;3,0,2,0',
+    'single bar order: active, swapA, pocket, swapP, bomb');
+
+  // pocket active placeholder maps to actives[2]; swap badge maps to actives[3]
+  s = newState();
+  setCount(s, 1);
+  setActive(s, 0, 0, 10, 0, 0);
+  setActive(s, 0, 2, 21, 0, 0);
+  setPocket(s, 0, 0, 0, H.POCKET_ACTIVE);
+  setPocket(s, 0, 1, 0, H.POCKET_ACTIVE);
+  eq(R.planBar(s), '1,0,0,0;2,0,1,0',
+    'pocket active shown only with matching actives; swap-pocket requires actives[3]');
+  setActive(s, 0, 3, 23, 0, 0);
+  eq(R.planBar(s), '1,0,0,0;2,0,1,0;5,0,1,0',
+    'swap-pocket active badge shown when actives[3] exists');
+  setActive(s, 0, 2, 0, 0, 0);
+  eq(R.planBar(s), '1,0,0,0;5,0,0,0',
+    'pocket slot hidden when matching active slot missing');
+
+  // golden bomb lights the bomb slot
+  s = newState();
+  setCount(s, 1);
+  setActive(s, 0, 0, 10, 0, 0);
+  setBombs(s, 0, 0, 1);
+  eq(R.planBar(s), '1,0,0,0;3,0,1,0', 'golden bomb shows bomb slot');
+  setBombs(s, 0, 0, 0);
+  eq(R.planBar(s), '1,0,0,0', 'bomb slot hidden with no bombs/golden');
+
+  // twins: Jacob active/pocket, shared bomb, Esau active/pocket; no badges
+  s = newState();
+  setCount(s, 2);
+  s[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  setType(s, 0, H.PLAYER_JACOB);
+  setType(s, 1, H.PLAYER_ESAU);
+  setActive(s, 0, 0, 10, 0, 0);
+  setActive(s, 0, 1, 11, 0, 0);
+  setPocket(s, 0, 0, 5, H.POCKET_CARD);
+  setPocket(s, 0, 1, 7, H.POCKET_CARD);
+  setBombs(s, 0, 2, 0);
+  setActive(s, 1, 0, 20, 0, 0);
+  setPocket(s, 1, 0, 6, H.POCKET_PILL);
+  eq(R.planBar(s), '1,0,0,0;2,0,1,0;3,0,2,0;1,1,3,1;2,1,4,1',
+    'twins order: Jacob active/pocket, shared bomb, Esau active/pocket; no badges');
+  eq(R.esauIndex(s), 1, 'twins esau is player 1');
+
+  // LITERAL reference quirk: shared bomb uses players[0] counters only
+  setBombs(s, 0, 0, 0);
+  setBombs(s, 1, 5, 1);
+  eq(R.planBar(s), '1,0,0,0;2,0,1,0;1,1,2,1;2,1,3,1',
+    'shared bomb checks Jacob counters only (reference literal quirk)');
+
+  // Esau can be later in the player list
+  s = newState();
+  setCount(s, 3);
+  s[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  setType(s, 0, H.PLAYER_JACOB);
+  setType(s, 1, H.PLAYER_FORGOTTEN);
+  setType(s, 2, H.PLAYER_ESAU);
+  setActive(s, 1, 0, 33, 0, 0);
+  setActive(s, 2, 0, 30, 0, 0);
+  eq(R.planBar(s), '1,2,0,1', 'Esau slot uses found Esau player index, not player 1');
+
+  // empty bar
+  s = newState();
+  setCount(s, 1);
+  eq(R.planBar(s), 'NONE', 'empty plan yields none');
+}
+
+function testBarHitAndBadges(R) {
+  const s = newState();
+  setCount(s, 1);
+  setActive(s, 0, 0, 10, 2, 4);
+  setActive(s, 0, 1, 11, 0, 0);
+  setPocket(s, 0, 0, 5, H.POCKET_CARD);
+  setPocket(s, 0, 1, 6, H.POCKET_CARD);
+  setBombs(s, 0, 3, 0);
+  // 3 slots -> width 132, x=174, y=232
+  eq(R.barHit(s, 196, 250, 2), '1,0,0,0', 'bar active slot center hit');
+  eq(R.barHit(s, 183, 240, 2), '4,0,0,0',
+    'swap-active badge tested before overlapping active slot');
+  eq(R.barHit(s, 173.5, 240, 2), '4,0,0,0',
+    'swap-active badge padding accepted at scale 2');
+  eq(R.barHit(s, 172, 240, 2), '1,0,0,0',
+    'outside badge padding falls through to active slot padding');
+  eq(R.barHit(s, 253, 240, 2), '5,0,1,0',
+    'swap-pocket badge tested before overlapping pocket slot');
+  eq(R.barHit(s, 228, 255, 2), '2,0,1,0', 'pocket slot hit away from badge');
+  eq(R.barHit(s, 284, 250, 2), '3,0,2,0', 'bomb slot hit');
+  eq(R.barHit(s, 100, 250, 2), 'NONE', 'outside bar hits nothing');
+  eq(R.barHit(s, 174.75, 240, 4), '4,0,0,0',
+    'badge hit at scale 4 within 0.5 game px pad');
+  eq(R.barHit(s, 174.25, 240, 4), '1,0,0,0',
+    'outside scale-4 badge pad falls to slot');
+
+  const empty = newState();
+  setCount(empty, 1);
+  eq(R.barHit(empty, 240, 250, 2), 'NONE', 'empty bar has no hits');
+
+  const tw = newState();
+  setCount(tw, 2);
+  tw[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  setType(tw, 0, H.PLAYER_JACOB);
+  setType(tw, 1, H.PLAYER_ESAU);
+  setActive(tw, 0, 0, 10, 0, 0);
+  setPocket(tw, 0, 0, 5, H.POCKET_CARD);
+  setBombs(tw, 0, 2, 0);
+  setActive(tw, 1, 0, 20, 0, 0);
+  setPocket(tw, 1, 0, 6, H.POCKET_PILL);
+  // 5 slots -> width 220, x=130, y=232
+  eq(R.barHit(tw, 152, 250, 2), '1,0,0,0', 'twins Jacob active hit');
+  eq(R.barHit(tw, 196, 250, 2), '2,0,1,0', 'twins Jacob pocket hit');
+  eq(R.barHit(tw, 240, 250, 2), '3,0,2,0', 'shared bomb sits between twins');
+  eq(R.barHit(tw, 284, 250, 2), '1,1,3,1', 'second character active slot visible/usable');
+  eq(R.barHit(tw, 328, 250, 2), '2,1,4,1', 'second character pocket slot visible/usable');
+}
+
+function testChargeBarAndBombs(R) {
+  close(Number(R.chargeFraction(2, 0)), -1, 1e-6, 'chargeFraction max<=0 -> null sentinel');
+  close(Number(R.chargeFraction(0, 4)), 0, 1e-6, 'chargeFraction zero');
+  close(Number(R.chargeFraction(2, 4)), 0.5, 1e-6, 'chargeFraction half');
+  close(Number(R.chargeFraction(8, 4)), 1, 1e-6, 'chargeFraction clamps high');
+  close(Number(R.chargeFraction(-1, 4)), 0, 1e-6, 'chargeFraction clamps low');
+  eq(R.chargeShown(2, 4, false), 1, 'charge bar shown for charged non-special');
+  eq(R.chargeShown(2, 4, true), 0, 'charge bar hidden for special item');
+  eq(R.chargeShown(2, 0, false), 0, 'charge bar hidden without max');
+  eq(R.chargeFill(0), 0, 'charge fill 0');
+  eq(R.chargeFill(1), 26, 'charge fill full 26 px');
+  eq(R.chargeFill(0.5), 13, 'charge fill half');
+  eq(R.chargeFill(0.25), 7, 'charge fill rounds 6.5 up');
+  eq(R.chargeFill(0.1), 3, 'charge fill rounds 2.6 up');
+  eq(R.chargeFill(-1), 0, 'charge fill clamps low');
+  eq(R.chargeFill(2), 26, 'charge fill clamps high');
+  const overlays = {
+    1: '48,32', 2: '32,32', 3: '16,32', 4: '0,32',
+    5: '64,0', 6: '48,0', 8: '64,32', 12: '32,0',
+  };
+  for (const max of Object.keys(overlays)) {
+    eq(R.chargeOverlay(Number(max), false), overlays[max], `charge overlay cell max ${max}`);
+    eq(R.chargeOverlay(Number(max), true), 'NONE', `timed item hides overlay max ${max}`);
+  }
+  for (const max of [0, 7, 9, 10, 16]) {
+    eq(R.chargeOverlay(max, false), 'NONE', `no overlay cell for max ${max}`);
+  }
+  eq(R.bombText(-1), '00', 'bomb count negative -> 00');
+  eq(R.bombText(0), '00', 'bomb count 0 -> 00');
+  eq(R.bombText(3), '03', 'bomb count 3 -> 03');
+  eq(R.bombText(10), '10', 'bomb count 10 -> 10');
+  eq(R.bombText(99), '99', 'bomb count 99 -> 99');
+  eq(R.bombText(150), '99', 'bomb count caps 99');
+}
+
+function testTwinActionsAndHotConverts(R) {
+  const cases = [
+    [false, false, H.ACTION_ITEM, '1,0', 'jacob-item betterTwins=false -> space'],
+    [true, false, H.ACTION_ITEM, '1,0', 'jacob-item betterTwins=true -> space'],
+    [false, true, H.ACTION_ITEM, '2,0', 'esau-item betterTwins=false -> q'],
+    [true, true, H.ACTION_ITEM, '1,1', 'esau-item betterTwins=true -> space+ctrl'],
+    [false, false, H.ACTION_POCKET, '1,1', 'jacob-pocket false -> space+ctrl'],
+    [true, false, H.ACTION_POCKET, '2,0', 'jacob-pocket true -> q'],
+    [false, true, H.ACTION_POCKET, '2,1', 'esau-pocket false -> q+ctrl'],
+    [true, true, H.ACTION_POCKET, '2,1', 'esau-pocket true -> q+ctrl'],
+  ];
+  for (const [better, esau, action, expected, msg] of cases) {
+    eq(R.twinAction(better, esau, action), expected, msg);
+  }
+  eq(R.hotConverts(H.HOT_ACTIVE, H.TWIN_NONE), 0, 'active has immediate down -> no convert');
+  eq(R.hotConverts(H.HOT_BOMB, H.TWIN_NONE), 0, 'bomb has immediate down -> no convert');
+  eq(R.hotConverts(H.HOT_MAP, H.TWIN_NONE), 0, 'map has immediate down -> no convert');
+  eq(R.hotConverts(H.HOT_TWIN, H.TWIN_FREEZE), 0, 'twin freeze has immediate down -> no convert');
+  eq(R.hotConverts(H.HOT_TWIN, H.TWIN_SWITCH), 1, 'twin switch tap converts');
+  eq(R.hotConverts(H.HOT_POCKET, H.TWIN_NONE), 1, 'pocket tap/hold converts');
+  eq(R.hotConverts(H.HOT_TRINKET, H.TWIN_NONE), 1, 'trinket tap/hold converts');
+  eq(R.hotConverts(H.HOT_TRINKET2, H.TWIN_NONE), 1, 'trinket2 converts');
+  eq(R.hotConverts(H.HOT_SWAP_A, H.TWIN_NONE), 1, 'swap-active badge converts');
+  eq(R.hotConverts(H.HOT_SWAP_P, H.TWIN_NONE), 1, 'swap-pocket badge converts');
+  eq(R.hotConverts(H.HOT_PAUSE, H.TWIN_NONE), 1, 'pause mark tap converts');
+  eq(R.hotConverts(H.HOT_BACK, H.TWIN_NONE), 0, 'BACK is menu mode, not converted');
+  eq(R.hotConverts(H.HOT_NONE, H.TWIN_NONE), 0, 'no hotspot does not convert');
+}
+
+function testAtlasBackAndManifest(R) {
+  eq(R.sourceRect(32, 0, 32), '32,0,32,32', 'active atlas rect from manifest at');
+  eq(R.sourceRect(0, 0, 0), 'NONE', 'invalid cell has no atlas rect');
+
+  const bl = numsCsv(R.backLayout(2, 30, 36));
+  close(bl[0], 6, 1e-4, 'backLayout x');
+  close(bl[1], 6, 1e-4, 'backLayout y');
+  close(bl[2], 26, 1e-4, 'backLayout min 52 css px width');
+  close(bl[3], 31.2, 0.02, 'backLayout preserves aspect');
+  const bl2 = numsCsv(R.backLayout(1, 120, 60));
+  close(bl2[2], 60, 1e-4, 'backLayout uses half source width');
+  close(bl2[3], 30, 1e-4, 'backLayout 2:1 aspect');
+  eq(R.backHit(2, 2, 2, 30, 36), 1, 'back sticker hit inside padding');
+  eq(R.backHit(0.5, 2, 2, 30, 36), 0, 'back sticker hit outside padding');
+  eq(R.backHit(36.5, 40, 2, 30, 36), 1, 'back sticker lower padded hit');
+  eq(R.backHit(38, 20, 2, 30, 36), 0, 'back sticker right outside padding');
+
+  const manifestExpected = [
+    'ok', 'cell=32', 'act7=32,0', 'max7=4', 'card5=8,1,16,24',
+    'pill1=0,0,16,24', 'front5=2,2,16,24', 'bomb=0,0,32,32',
+    'golden=32,0,32,32', 'pause=0,0,52,49', 'twin=56,0,52,49',
+    'back=112,0,30,36', 'size=16,32', 'empty=0,0', 'full=16,0',
+    'ov4=0,32', 'font=hud-font.fnt,hud-font_0.png',
+    'sheets=a.png,p.png,f.png,b.png,m.png,c.png',
+  ].join('|');
+  eq(R.manifest(MANIFEST_JSON), manifestExpected,
+    'pack-present manifest parse: atlas cells, frames, chargebar, font');
+
+  eq(R.manifest('{not json'), 'fallback', 'malformed manifest -> vector fallback');
+  const wrongFormat = JSON.parse(MANIFEST_JSON);
+  wrongFormat.format = 'isaac-touch-hud-1';
+  eq(R.manifest(JSON.stringify(wrongFormat)), 'fallback', 'wrong format -> fallback');
+  const noCharge = JSON.parse(MANIFEST_JSON);
+  delete noCharge.chargebar;
+  eq(R.manifest(JSON.stringify(noCharge)), 'fallback', 'missing chargebar sheet -> fallback');
+  const noItems = JSON.parse(MANIFEST_JSON);
+  noItems.actives.items = {};
+  eq(R.manifest(JSON.stringify(noItems)), 'fallback',
+    'empty actives items (incomplete pack) -> fallback');
+  const badAt = JSON.parse(MANIFEST_JSON);
+  badAt.actives.items['7'].at = [32];
+  eq(R.manifest(JSON.stringify(badAt)), 'fallback', 'invalid atlas at -> fallback');
+  const noFont = JSON.parse(MANIFEST_JSON);
+  delete noFont.font.png;
+  eq(R.manifest(JSON.stringify(noFont)), 'fallback', 'missing font sheet entry -> fallback');
+}
+
 // Static checks of the actual Java source (run in both modes).
 function methodBody(src, signature) {
   const start = src.indexOf(signature);
@@ -1038,40 +2085,40 @@ function testStaticJavaSource() {
   has(/FIRE_KEYS\s*=\s*\{\s*"right"\s*,\s*"down"\s*,\s*"left"\s*,\s*"up"\s*\}\s*;/,
     'FIRE_KEYS table right,down,left,up');
 
-  // no idle overlay: no permanent pad buttons, stick rings, or text panels
+  // no idle overlay: no permanent pad buttons, stick rings, or legacy text panels
   lacks(/\bpaintedCircle\b/, 'no painted pad circles');
   lacks(/\bhitButton\b/, 'no pad button hit testing');
   lacks(/\bROLE_BUTTON\b/, 'no pad button pointer role');
   lacks(/\bString\[\]\s+labels\s*=/, 'no pad button labels');
   lacks(/\bfloat\[\]\s+bx\b/, 'no pad button coordinates');
-  lacks(/\bdrawPanel\b/, 'no text panel drawing');
+  lacks(/\bdrawPanel\b/, 'no legacy text panel drawing');
   lacks(/\bdrawHud\b/, 'no legacy HUD text panels');
   lacks(/\bdrawBar\b/, 'no legacy text item bar');
   lacks(/\bdrawBack\b/, 'no legacy BACK panel');
-  lacks(/\bdrawRoundRect\b/, 'no rounded text panels');
   lacks(/\bpanelFill\b|\bpanelStroke\b|\bpanelText\b|\bbarFill\b|\bbarStroke\b|\bbarText\b/,
-    'no panel/bar paints');
-  lacks(/\bbarSlots\b|\blayoutBar\b|\bbarHit\b|\bhotForSlot\b/, 'no legacy bar layout/hit testing');
+    'no legacy panel/bar paints');
+  lacks(/\bbarSlots\b|\blayoutBar\b|\bhotForSlot\b/, 'no legacy bar layout/hit testing');
   lacks(/"MAP"|"ACT"|"TRK"|"TRK2"|"CARD"|"PILL"|"ITEM"|"ITEM2"|"BOMB"|"GOLD"|"< BACK"/,
-    'no old text-panel labels');
+    'no old text-panel labels for existing icons');
   lacks(/"NB\b|labels\[|stickDrawR|setBtn\(/, 'no legacy pad/stick layout fields');
   lacks(/\bNB\b/, 'no 10-button overlay count');
 
-  // onDraw: sticks only when active/fading, no permanent circles/panels
-  const onDrawStart = src.indexOf('protected void onDraw(Canvas c)');
-  ok(onDrawStart >= 0, 'static java: onDraw present');
-  const drawStickStart = src.indexOf('private void drawStick(');
-  const onDrawBody = onDrawStart >= 0
-    ? src.slice(onDrawStart, drawStickStart > onDrawStart ? drawStickStart : onDrawStart + 2000)
-    : '';
+  // HUD only in game mode, gated off in cinematics; marks/bar drawn, not panels
+  has(/private boolean hudShown\(\) \{ return stInRun != 0 && !stCinematic; \}/,
+    'HUD visibility gated by in-run + cinematic hook');
+  const onDrawBody = methodBody(src, 'protected void onDraw(Canvas c)');
   ok(/TouchState\.Stick s = i == 0 \? leftStick : rightStick;/.test(onDrawBody),
     'onDraw selects the floating sticks');
   ok(/float alpha = s\.alpha\(now\);/.test(onDrawBody),
     'onDraw uses active/fade alpha');
   ok(/if \(alpha > 0f\) drawStick\(c, s, alpha\);/.test(onDrawBody),
     'onDraw draws a stick only when alpha > 0');
-  ok(!/drawCircle|drawRoundRect|drawHud|drawBar|drawBack|paintedCircle/.test(onDrawBody),
-    'onDraw has no always-on circles/panels');
+  ok(/if \(hudShown\(\)\) \{[\s\S]{0,80}?drawHudMarks\(c\);[\s\S]{0,80}?drawItemBar\(c\);/.test(onDrawBody),
+    'onDraw draws HUD marks + item bar only while HUD shown');
+  ok(/else if \(TouchState\.backShown\(stateBuf\)\) \{[\s\S]{0,60}?drawBackSticker\(c\);/.test(onDrawBody),
+    'onDraw draws the BACK sticker only on BACK menu screens');
+  ok(!/drawPanel|paintedCircle/.test(onDrawBody),
+    'onDraw has no always-on pad circles or legacy panels');
   ok(/drawCircle\(bx, by, r, ring\)/.test(src) && /drawCircle\(kx, ky, r \* 0\.42f, fill\)/.test(src),
     'drawStick draws ring + knob only');
 
@@ -1088,12 +2135,14 @@ function testStaticJavaSource() {
   has(/TouchState\.swipeDirection\(/, 'pointerMove uses SWIPE_STEP direction mapping');
   // corrected pointerDown: immediate move after down (reference startStick)
   const pointerDown = methodBody(src, 'private void pointerDown(int id, float x, float y)');
-  const downAt = pointerDown.indexOf('s.down(');
-  const moveAt = pointerDown.indexOf('s.move(');
-  ok(downAt >= 0 && moveAt > downAt,
-    'pointerDown invokes s.move immediately after s.down');
-  ok(/s\.down\(cssX, cssY, cssW, cssH, now\);[\s\S]{0,300}?s\.move\(cssX, cssY, cssW, cssH\);/.test(pointerDown),
-    'pointerDown passes the same css point to down and move');
+  const startStick = methodBody(src, 'private int startStick(int id, float startX, float startY, float curX, float curY, long now)');
+  const downAt = startStick.indexOf('s.down(');
+  const moveAt = startStick.indexOf('s.move(');
+  ok(downAt >= 0 && moveAt > downAt, 'startStick invokes s.move immediately after s.down');
+  ok(/s\.down\(startX \* inv, startY \* inv, cssW, cssH, now\);[\s\S]{0,220}?s\.move\(curX \* inv, curY \* inv, cssW, cssH\);/.test(startStick),
+    'startStick passes the press point to down and the current point to move');
+  ok(/startStick\(id, x, y, x, y, now\)/.test(pointerDown),
+    'pointerDown starts a stick at the same touch point');
   const pointerMove = methodBody(src, 'private void pointerMove(int id, float x, float y)');
   const pointerUp = methodBody(src, 'private void pointerUp(int id)');
 
@@ -1101,8 +2150,8 @@ function testStaticJavaSource() {
   has(/private final Runnable\[\] holdRun = new Runnable\[MAXP\];/,
     'hold timers are per pointer slot');
   lacks(/\bholdPid\b/, 'no single shared holdPid');
-  has(/handler\.removeCallbacks\(holdRun\[i\]\);[\s\S]{0,120}?handler\.postDelayed\(holdRun\[i\], TouchState\.HOLD_MS\)/,
-    'pointerDown schedules the slot hold timer with HOLD_MS');
+  ok(/handler\.removeCallbacks\(holdRun\[slot\]\);[\s\S]{0,120}?handler\.postDelayed\(holdRun\[slot\], TouchState\.HOLD_MS\)/.test(src),
+    'hotDown schedules the slot hold timer with HOLD_MS');
   ok(/handler\.removeCallbacks\(holdRun\[i\]\)/.test(pointerUp),
     'pointerUp cancels only its own slot hold timer');
   ok(/for \(int i = 0; i < MAXP; i\+\+\) \{[\s\S]{0,120}?holdRun\[i\] = new Runnable\(\)/.test(src),
@@ -1119,6 +2168,103 @@ function testStaticJavaSource() {
     'menu lift checks whether other pointers remain active');
   ok(/!hasOtherPointers\(i\)[\s\S]{0,180}?TouchState\.isTap\(/.test(pointerUp),
     'menu tap suppressed while another pointer stays active');
+
+  // HUD hotspots + item bar: bar hit before HUD hotspot, twins disable corners
+  ok(/int\[\] bar = TouchState\.barHit\(stateBuf, gx, gy, sc\);[\s\S]{0,300}?int hot = TouchState\.hudHit\(stateBuf, gx, gy, sc\);/.test(pointerDown),
+    'pointerDown checks item bar before HUD hotspots');
+  ok(/TouchState\.barPlan\(stateBuf\)/.test(src) && /TouchState\.barLayout\(slots\)/.test(src),
+    'item bar layout comes from barPlan/barLayout');
+  ok(/BAR_SWAP_A[\s\S]{0,120}?!twins/ || /!twins && hasActiveSlot\(state, 0, 1\)/.test(src),
+    'swap-active badge suppressed for twins');
+  ok(/if \(twins\) \{[\s\S]{0,120}?BAR_BOMB[\s\S]{0,220}?hasActiveSlot\(state, esau, 0\)/.test(src),
+    'twins bar emits shared bomb between Jacob and Esau slots');
+  ok(/int\[\] barHit\(int\[\] state, float gx, float gy, float scaleCss\)/.test(src)
+    && /for \(int phase = 0; phase < 2; phase\+\+\)/.test(src),
+    'barHit tests badges before normal slots');
+  has(/static float\[\] hudLayout\(float offset\)/, 'hudLayout(o) formulas present');
+  has(/static float markGrow\(float w, float h, float scaleCss\)/, 'small-mark grow rule present');
+  has(/static int\[\] chargeOverlayCell\(int max, boolean timed\)/, 'charge bar overlay cells present');
+  has(/static int\[\] twinAction\(boolean better, boolean esau, int action\)/, 'twin action table present');
+
+  // icon-to-stick conversion rules (Task 2.1 INFO follow-up, spec 1.3)
+  ok(/TouchState\.movedBeyondSlop\(\(x - pStartX\[i\]\) \* inv, \(y - pStartY\[i\]\) \* inv\)/
+    .test(pointerMove), 'pointerMove computes TAP_SLOP travel from press point');
+  ok(/TouchState\.hotConverts\(pHot\[i\], TouchState\.twinRole\(stateBuf\)\)/.test(pointerMove)
+    && /convertHotToStick\(i, x, y\)/.test(pointerMove),
+    'pointerMove converts tap/hold-only hotspots to a stick');
+  ok(/pMoved\[i\] && pHeld\[i\] == 0 && pKeyCode\[i\] == 0 && pModCode\[i\] == 0/.test(pointerMove),
+    'conversion cancelled after hold/immediate-down');
+  const convertBody = methodBody(src, 'private void convertHotToStick(int i, float x, float y)');
+  ok(/startStick\(pId\[i\], pStartX\[i\], pStartY\[i\], x, y, now\)/.test(convertBody),
+    'convertHotToStick starts the stick at the original press point');
+  ok(/hotConverts[\s\S]{0,600}?case HOT_BACK:\s*return false;/.test(src)
+    && /case HOT_TWIN:\s*return twinRole == TWIN_SWITCH;/.test(src),
+    'hotConverts gates immediate-down hotspots (active/bomb/map/freeze)');
+  has(/HOT_PAUSE|HOT_TWIN/, 'pause/twin HUD mark hotspots present');
+  ok(/case HOT_ACTIVE: \{[\s\S]{0,1200}?NativeBridge\.keyEvent\(code, 1\);[\s\S]{0,80}?pKeyCode\[slot\] = code;/.test(src),
+    'active item fires held key on press');
+  has(/case HOT_BOMB:\s*pulseAction\(TouchState\.KEY_E, false\);/, 'bomb fires immediately on press');
+  has(/case HOT_TWIN:[\s\S]{0,140}?TWIN_FREEZE/, 'twin freeze mark holds ctrl on press');
+
+  // local HUD asset-pack loader + one-time vector fallback (never committed art)
+  const assetsBody = methodBody(src, 'static HudAssets load(Context context)');
+  ok(/new File\(new File\(files, "game"\), "hud-assets"\)/.test(assetsBody),
+    'loader reads app-internal files/game/hud-assets');
+  ok(/new File\(dir, "hud\.json"\)/.test(assetsBody), 'loader reads hud.json');
+  ok(/HudManifest\.parse\(readText\(manifestFile\)\)/.test(assetsBody),
+    'loader validates hud.json via HudManifest');
+  ok(/BitmapFactory\.decodeFile\(file\.getAbsolutePath\(\)\)/.test(src),
+    'loader decodes sheets with BitmapFactory');
+  ok(/catch \(Exception e\) \{[\s\S]{0,40}?return null;/.test(assetsBody),
+    'unreadable pack returns null fallback without crashing');
+  const ensureBody = methodBody(src, 'private void ensureHudAssets()');
+  ok(/hudAssetsTried = true;/.test(ensureBody) && /!hudAssetsLogged/.test(ensureBody)
+    && /hudAssetsLogged = true;/.test(ensureBody) && /Log\.i\(/.test(ensureBody),
+    'pack load is one-time and logs once');
+  has(/if \(hudAssets == null && !hudAssetsLogged\)/, 'fallback path present');
+  ok(/drawVectorActive\(/.test(src) && /drawVectorPocket\(/.test(src)
+    && /drawVectorBomb\(/.test(src) && /drawVectorChargeBar\(/.test(src)
+    && /drawVectorBack\(/.test(src),
+    'readable vector fallback renderers present');
+  const vecActive = methodBody(src, 'private void drawVectorActive(Canvas c, float gx, float gy, float size)');
+  const vecPocket = methodBody(src, 'private void drawVectorPocket(Canvas c, int kind, float gx, float gy, float size)');
+  const vecBomb = methodBody(src, 'private void drawVectorBomb(Canvas c, float gx, float gy, float size, boolean golden)');
+  ok(vecActive.length > 0 && vecPocket.length > 0 && vecBomb.length > 0,
+    'vector icon renderers are non-empty');
+  ok(!/drawText/.test(vecActive) && !/drawText/.test(vecPocket) && !/drawText/.test(vecBomb),
+    'vector fallback icons are shapes, not text-only panels');
+  ok(/drawHudMarks\(Canvas c\)/.test(src) && /drawItemBar\(Canvas c\)/.test(src)
+    && /drawBackSticker\(Canvas c\)/.test(src),
+    'HUD marks/item bar/BACK drawing methods present');
+  has(/hudAssets\.manifest\.activeAt\(/, 'active icons indexed from pack manifest');
+  has(/pocketFrame\(/, 'pocket card/pill frames indexed from pack manifest');
+  has(/hudAssets\.fronts/, 'held card fronts drawn from pack');
+  has(/hudAssets\.manifest\.goldenBombCell/, 'golden bomb cell supported');
+  has(/hudAssets\.extraFont|hudAssets\.font\.draw|hudAssets\.font\.measure/, 'pack BMFont used for bomb count');
+  has(/29f - fill/, 'charge bar fill drawn bottom-up 29-fill');
+  has(/chargeFill\(fraction\)/, 'charge bar fill fraction wired');
+  has(/m\.chargeOverlay\(max\)/, 'charge bar notches read from manifest');
+  has(/activeSpecial\(stateBuf, player, 0\)/, 'special active hides charge bar');
+  has(/TouchState\.bombCountText\(bombs\)/, 'bomb count text helper used');
+  has(/String count = TouchState\.bombCountText/, 'bomb count drawn as 2-digit');
+  lacks(/hud-font\.fnt|hud-font_0\.png|hud-actives\.png|hud-pocket\.png|hud-bombs\.png|hud-marks\.png/,
+    'no hardcoded HUD sheet file names in Java (manifest-driven)');
+
+  // capability-gated unverified fields + no 1.9.7.17 offsets
+  has(/private float hudOffset\(\) \{ return TouchState\.hudOffset\(stateBuf\); \}/,
+    'HUD offset goes through capability-gated helper');
+  ok(/if \(\(caps\(state\) & CAP_MGR_OPTIONS\) == 0\) return 1f;/.test(src),
+    'HUD offset stays reference default while gated');
+  ok(/if \(\(caps\(state\) & CAP_PLAYER_TYPE\) == 0\) return 0;/.test(src),
+    'player type read gated');
+  ok(/if \(\(caps\(state\) & CAP_ACTIVE_FLAGS\) == 0\) return false;/.test(src),
+    'active charge flags gated');
+  ok(/if \(\(caps\(state\) & CAP_PLAYER_TYPE\) == 0\) return TWIN_NONE;/.test(src),
+    'twin role gated');
+  lacks(/0x2a388|0x2a38e|0x2a3d4|0x23a74|0x23a7c|0x2402c|0x2403c|0x13c0|0xc7169c|0xc71678|0xc72a20/,
+    'no 1.9.7.17 reference offsets copied into Java');
+  lacks(/\b0x1580\b|\b0x16c0\b|\b0x17a0\b|\b0x1364\b|\b0x1361\b/,
+    'schema offsets live only in android_jni.c; Java reads schema indices');
 
   // touch and physical pad stay independent
   const pushTouch = methodBody(src, 'private void pushTouch()');
@@ -1138,9 +2284,46 @@ function testStaticJavaSource() {
   ok(!/setPad\([^)]*0\s*,\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*,\s*0\)/.test(pushTouch),
     'touch path never disables pad state');
 
-  // scale/unit conversion and no game art / adb dependency
+  // scale/unit conversion, no hardcoded art or adb dependency
   has(/STICK_RADIUS \* density/, 'stick geometry converts CSS px by display density');
-  ok(!/\.png|hud-assets|\badb\b/.test(src), 'ControlsView.java references no game art or adb');
+  lacks(/\.png|\.jpg|\.webp|\badb\b/, 'ControlsView.java has no hardcoded art files or adb');
+
+  // schema lockstep: NativeBridge.java and TouchState mirror the 142-int layout
+  let nativeSrc = '';
+  try {
+    nativeSrc = fs.readFileSync(NATIVE_PATH, 'utf8');
+  } catch (err) {
+    ok(false, `cannot read NativeBridge.java: ${err.message}`);
+  }
+  const nHas = (re, msg) => ok(re.test(nativeSrc), `static native: ${msg}`);
+  nHas(/public static final int STATE_LEN = 142;/, 'NativeBridge STATE_LEN = 142');
+  nHas(/public static final int ST_PLAYER_BASE = 22;/, 'NativeBridge ST_PLAYER_BASE = 22');
+  nHas(/public static final int ST_PLAYER_STRIDE = 30;/, 'NativeBridge ST_PLAYER_STRIDE = 30');
+  nHas(/public static final int ST_ACTIVE = 2;/, 'NativeBridge ST_ACTIVE = 2');
+  nHas(/public static final int ST_ACTIVE_STRIDE = 4;/, 'NativeBridge ST_ACTIVE_STRIDE = 4');
+  nHas(/public static final int ST_POCKET = 18;/, 'NativeBridge ST_POCKET = 18');
+  nHas(/public static final int ST_POCKET_STRIDE = 2;/, 'NativeBridge ST_POCKET_STRIDE = 2');
+  nHas(/public static final int ST_TRINKET = 26;/, 'NativeBridge ST_TRINKET = 26');
+  nHas(/public static final int ST_BOMBS = 28;/, 'NativeBridge ST_BOMBS = 28');
+  nHas(/public static final int ST_GOLDEN = 29;/, 'NativeBridge ST_GOLDEN = 29');
+  nHas(/public static final int ST_HUD_OFFSET = 19;/, 'NativeBridge ST_HUD_OFFSET = 19');
+  nHas(/public static final int ST_BETTER_TWINS = 21;/, 'NativeBridge ST_BETTER_TWINS = 21');
+  nHas(/public static int get\(int\[\] state, int index\)/, 'NativeBridge bounds-safe state getter');
+  nHas(/CAP_PLAYER_TYPE = 1 << 6;/, 'CAP_PLAYER_TYPE bit 6');
+  nHas(/CAP_ACTIVE_FLAGS = 1 << 7;/, 'CAP_ACTIVE_FLAGS bit 7');
+  nHas(/CAP_GATED_MASK = CAP_PAUSE \| CAP_MENU \| CAP_MGR_OPTIONS/, 'gated capability mask stays clear');
+  ok(/ST_STATE_LEN = 142;/.test(src) && /ST_PLAYER_BASE = 22, ST_PLAYER_STRIDE = 30;/.test(src)
+    && /ST_ACTIVE = 2, ST_ACTIVE_STRIDE = 4;/.test(src)
+    && /ST_POCKET = 18, ST_POCKET_STRIDE = 2/.test(src)
+    && /ST_TRINKET = 26, ST_BOMBS = 28, ST_GOLDEN = 29;/.test(src),
+    'TouchState mirrors the 142-int schema indices');
+  ok(/static final int CAP_PLAYERS = 1 << 1, CAP_INVENTORY = 1 << 2;/.test(src)
+    && /CAP_MGR_OPTIONS = 1 << 5, CAP_PLAYER_TYPE = 1 << 6, CAP_ACTIVE_FLAGS = 1 << 7;/.test(src),
+    'TouchState mirrors capability bit values');
+  // HUD pack loader stays out of git/APK: only app-internal files dir, no assets/raw
+  const packBlock = src.slice(src.indexOf('final class HudAssets'), src.indexOf('final class HudFont'));
+  ok(!/getAssets\(\)|R\.raw|R\.drawable|openRawResource/.test(packBlock),
+    'HUD pack loader never reads APK assets/raw resources');
 }
 
 // ============================================================================
@@ -1229,9 +2412,167 @@ public final class TouchStateDriver {
         return "1".equals(s);
     }
 
+    private static int[] parseState(String csv) {
+        int[] s = new int[TouchState.ST_STATE_LEN];
+        if (csv == null || csv.isEmpty()) return s;
+        String[] p = csv.split(",");
+        for (int i = 0; i < p.length && i < s.length; i++) {
+            try { s[i] = Integer.parseInt(p[i]); } catch (NumberFormatException e) { s[i] = 0; }
+        }
+        return s;
+    }
+
+    private static String fmtArr(float[] v) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < v.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(fmt(v[i]));
+        }
+        return sb.toString();
+    }
+
+    private static String joinInts(int[] v) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < v.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(v[i]);
+        }
+        return sb.toString();
+    }
+
+    private static String schemaConsts() {
+        return "STATE_LEN=" + TouchState.ST_STATE_LEN
+                + "|IN_RUN=" + TouchState.ST_IN_RUN
+                + "|MENU_SCREEN=" + TouchState.ST_MENU_SCREEN
+                + "|PLAYER_COUNT=" + TouchState.ST_PLAYER_COUNT
+                + "|CAPS=" + TouchState.ST_CAPS
+                + "|HUD_OFFSET=" + TouchState.ST_HUD_OFFSET
+                + "|BETTER_TWINS=" + TouchState.ST_BETTER_TWINS
+                + "|PLAYER_BASE=" + TouchState.ST_PLAYER_BASE
+                + "|PLAYER_STRIDE=" + TouchState.ST_PLAYER_STRIDE
+                + "|ACTIVE=" + TouchState.ST_ACTIVE
+                + "|ACTIVE_STRIDE=" + TouchState.ST_ACTIVE_STRIDE
+                + "|POCKET=" + TouchState.ST_POCKET
+                + "|POCKET_STRIDE=" + TouchState.ST_POCKET_STRIDE
+                + "|TRINKET=" + TouchState.ST_TRINKET
+                + "|BOMBS=" + TouchState.ST_BOMBS
+                + "|GOLDEN=" + TouchState.ST_GOLDEN
+                + "|MAX_PLAYERS=" + TouchState.MAX_PLAYERS
+                + "|CAP_PLAYERS=" + TouchState.CAP_PLAYERS
+                + "|CAP_INVENTORY=" + TouchState.CAP_INVENTORY
+                + "|CAP_MGR_OPTIONS=" + TouchState.CAP_MGR_OPTIONS
+                + "|CAP_PLAYER_TYPE=" + TouchState.CAP_PLAYER_TYPE
+                + "|CAP_ACTIVE_FLAGS=" + TouchState.CAP_ACTIVE_FLAGS;
+    }
+
+    private static String first4(int[] v) {
+        return v[0] + "," + v[1] + "," + v[2] + "," + v[3];
+    }
+
+    private static String manifestSummary(String json) {
+        HudManifest m = HudManifest.parse(json);
+        if (m == null) return "fallback";
+        int[] at7 = m.activeAt("7");
+        int[] ov4 = m.chargeOverlay(4);
+        return "ok"
+                + "|cell=" + m.activeCell
+                + "|act7=" + at7[0] + "," + at7[1]
+                + "|max7=" + m.activeMax("7")
+                + "|card5=" + first4(m.pocketCards.get("5"))
+                + "|pill1=" + first4(m.pocketPills.get("1"))
+                + "|front5=" + first4(m.frontsCards.get("5"))
+                + "|bomb=" + first4(m.bombCell)
+                + "|golden=" + first4(m.goldenBombCell)
+                + "|pause=" + first4(m.pauseCell)
+                + "|twin=" + first4(m.twinCell)
+                + "|back=" + first4(m.backCell)
+                + "|size=" + joinInts(m.chargeSize)
+                + "|empty=" + joinInts(m.chargeEmpty)
+                + "|full=" + joinInts(m.chargeFull)
+                + "|ov4=" + ov4[0] + "," + ov4[1]
+                + "|font=" + m.fontFnt + "," + m.fontPng
+                + "|sheets=" + m.activesSheet + "," + m.pocketSheet + "," + m.frontsSheet
+                + "," + m.bombsSheet + "," + m.marksSheet + "," + m.chargeSheet;
+    }
+
+    private static String formatPlan(int[] flat) {
+        if (flat.length == 0) return "NONE";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i + 3 < flat.length; i += 4) {
+            if (i > 0) sb.append(';');
+            sb.append(flat[i]).append(',').append(flat[i + 1]).append(',')
+                    .append(flat[i + 2]).append(',').append(flat[i + 3]);
+        }
+        return sb.toString();
+    }
+
     private static String parse(String[] a, Map<String, TouchState.Stick> sticks) {
         String op = a[0];
         if ("consts".equals(op)) return consts();
+        if ("schema".equals(op)) return schemaConsts();
+        if ("hudlayout".equals(op)) {
+            return fmtArr(TouchState.hudLayout(Float.parseFloat(a[1])));
+        }
+        if ("markgrow".equals(op)) {
+            return fmt(TouchState.markGrow(Float.parseFloat(a[1]), Float.parseFloat(a[2]),
+                    Float.parseFloat(a[3])));
+        }
+        if ("twinrole".equals(op)) return Integer.toString(TouchState.twinRole(parseState(a[1])));
+        if ("esauindex".equals(op)) return Integer.toString(TouchState.esauIndex(parseState(a[1])));
+        if ("hudoffset".equals(op)) return fmt(TouchState.hudOffset(parseState(a[1])));
+        if ("bettertwins".equals(op)) return b(TouchState.betterTwins(parseState(a[1])));
+        if ("activeflags".equals(op)) {
+            int[] st = parseState(a[3]);
+            int p = Integer.parseInt(a[1]);
+            int sl = Integer.parseInt(a[2]);
+            return b(TouchState.activeSpecial(st, p, sl)) + ","
+                    + b(TouchState.activeTimed(st, p, sl));
+        }
+        if ("hudhit".equals(op)) {
+            return Integer.toString(TouchState.hudHit(parseState(a[4]),
+                    Float.parseFloat(a[1]), Float.parseFloat(a[2]), Float.parseFloat(a[3])));
+        }
+        if ("plan".equals(op)) return formatPlan(TouchState.barPlan(parseState(a[1])));
+        if ("barhit".equals(op)) {
+            int[] r = TouchState.barHit(parseState(a[4]), Float.parseFloat(a[1]),
+                    Float.parseFloat(a[2]), Float.parseFloat(a[3]));
+            return r == null ? "NONE" : joinInts(r);
+        }
+        if ("chargefrac".equals(op)) {
+            return fmt(TouchState.chargeFraction(Integer.parseInt(a[1]), Integer.parseInt(a[2])));
+        }
+        if ("chargefill".equals(op)) {
+            return Integer.toString(TouchState.chargeFill(Float.parseFloat(a[1])));
+        }
+        if ("chargeoverlay".equals(op)) {
+            int[] r = TouchState.chargeOverlayCell(Integer.parseInt(a[1]), flag(a[2]));
+            return r == null ? "NONE" : joinInts(r);
+        }
+        if ("chargeshown".equals(op)) {
+            return b(TouchState.chargeShown(Integer.parseInt(a[1]), Integer.parseInt(a[2]), flag(a[3])));
+        }
+        if ("twinaction".equals(op)) {
+            return joinInts(TouchState.twinAction(flag(a[1]), flag(a[2]), Integer.parseInt(a[3])));
+        }
+        if ("bombtext".equals(op)) return TouchState.bombCountText(Integer.parseInt(a[1]));
+        if ("hotconverts".equals(op)) {
+            return b(TouchState.hotConverts(Integer.parseInt(a[1]), Integer.parseInt(a[2])));
+        }
+        if ("atlasrect".equals(op)) {
+            int[] r = TouchState.sourceRect(Integer.parseInt(a[1]), Integer.parseInt(a[2]),
+                    Integer.parseInt(a[3]));
+            return r == null ? "NONE" : joinInts(r);
+        }
+        if ("backshown".equals(op)) return b(TouchState.backShown(parseState(a[1])));
+        if ("backlayout".equals(op)) {
+            return fmtArr(TouchState.backLayout(Float.parseFloat(a[1]), Float.parseFloat(a[2]),
+                    Float.parseFloat(a[3])));
+        }
+        if ("backhit".equals(op)) {
+            return b(TouchState.backHit(Float.parseFloat(a[1]), Float.parseFloat(a[2]),
+                    Float.parseFloat(a[3]), Float.parseFloat(a[4]), Float.parseFloat(a[5])));
+        }
+        if ("manifest".equals(op)) return manifestSummary(a[1]);
         if ("sector".equals(op)) {
             return Integer.toString(TouchState.updateSector(
                     Integer.parseInt(a[1]), Integer.parseInt(a[2]),
@@ -1416,6 +2757,15 @@ testStickLatches(recorder);
 testRelandAndFade(recorder);
 testTapSwipeHold(recorder);
 testPointerGestures(recorder);
+testHudSchema(recorder);
+testHudLayout(recorder);
+testHudCapabilitiesAndRoles(recorder);
+testHudHitPriority(recorder);
+testBarPlan(recorder);
+testBarHitAndBadges(recorder);
+testChargeBarAndBombs(recorder);
+testTwinActionsAndHotConverts(recorder);
+testAtlasBackAndManifest(recorder);
 testStaticJavaSource();
 
 if (failures.length) {
