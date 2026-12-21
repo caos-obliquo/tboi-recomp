@@ -309,10 +309,13 @@ padding `max(4, 16 − 4 × scale)` css px. Untouched bar hits nothing.
 
 Art is resolved from the user's payload archives in the engine mount order:
 `afterbirthp.a`, `afterbirth.a`, `graphics.a`, `config.a`, `fonts.a`,
-`animations.a` (the first archive containing a key wins). `build_hud` requires
-`items.xml`, `pocketitems.xml` and `entities2.xml`; if those read as missing it
-returns empty (art unavailable → fallback), while a missing required HUD file
-is a build error.
+`animations.a` (the first archive containing a key wins). The reference
+`build_hud` requires `items.xml`, `pocketitems.xml` and `entities2.xml`; if
+those read as missing it returns empty (art unavailable → fallback), while a
+missing required HUD file is a build error. The hardened local generator added
+in Task 1.3 (`8e7358d`, `scripts/make_hud_assets.py`) treats any missing or
+unreadable required input (including those XMLs) as a non-zero
+`make_hud_assets:` build error.
 
 Source files copied/generated (never committed):
 
@@ -331,9 +334,9 @@ Source files copied/generated (never committed):
 the user-owned payload: ALL active-item icons from `items.xml`
 (`hud-actives.png`), bomb + golden bomb cells (`hud-bombs.png`), and ALL card
 fronts (`hud-cardfronts.png` + `hud.json` `fronts` map). A missing asset entry
-is a build error. Outputs still go to ignored `android/build/hud-assets` (never
-committed, never packed into the APK), and the documented vector fallback
-below stays.
+is a build error. Task 1.3 (`8e7358d`) implements this generator; outputs go
+to ignored `android/build/hud-assets` (never committed, never packed into the
+APK). The runtime pack loader and vector fallback below are upcoming Task 2.2.
 
 Data details:
 
@@ -383,18 +386,23 @@ Data details:
   `bombs {sheet, bomb, goldenBomb}`, `marks {sheet, pause, twin, back}`,
   `chargebar {...}`, `font {fnt, png}`.
 
-**Android requirement:** resolve these from the user's local game payload at
-build or run time into an ephemeral/app cache location; never commit or pack
-them. If sheets are absent or decoding fails, keep the game playable with the
-vector fallback (panels/labels for slots and HUD controls, no crash), and log
-once. In particular, the reference's `backOn()` requires `art.ready &&
-hud.marks.back`, so with missing payload art the reference shows **no** BACK
-sticker; when art is unavailable, Android's vector fallback draws a corner
-`< BACK` sticker with the same placement, hit box and Escape action as §3.4
-(an Android vector-fallback divergence from the art-dependent reference),
-while two-finger tap and Android back remain active.
-`TODO(Task-1.2):` verify the 1.9.7.20 payload archive names/resource keys
-and choose the extraction timing; do not copy any art into the repo for tests.
+**Android requirement (pack generation implemented in Task 1.3; runtime
+consumption upcoming Task 2.2):** resolve these only from the user's local
+game payload, never committed or packed. Task 1.3 (`8e7358d`) adds
+`scripts/make_hud_assets.py`, which reads the payload archive names/resource
+keys above into ignored `android/build/hud-assets`, and
+`scripts/device-install.sh`, which pushes the pack to app-internal
+`files/game/hud-assets`. `ControlsView.java` has no runtime pack loader yet
+and always draws vector `drawHud`/`drawBar`; Task 2.2 adds runtime loading.
+Once loaded, if the pack is absent, sheets are missing, or decoding fails,
+keep the game playable with the vector fallback (panels/labels for slots and
+HUD controls, no crash), and log once. In particular, the reference's
+`backOn()` requires `art.ready && hud.marks.back`, so with missing payload art
+the reference shows **no** BACK sticker; when art is unavailable, Android's
+Task 2.2 vector fallback draws a corner `< BACK` sticker with the same
+placement, hit box and Escape action as §3.4 (an Android vector-fallback
+divergence from the art-dependent reference), while two-finger tap and
+Android back remain active. Do not copy any art into the repo for tests.
 
 ---
 
@@ -530,9 +538,10 @@ decision.
 The browser reference reads all players from the game vector and exposes
 `who` for twin actors. Player type ids in the reference build:
 `PLAYER_FORGOTTEN = 16`, `PLAYER_SOUL = 17`, `PLAYER_JACOB = 19`,
-`PLAYER_ESAU = 20` (`TODO(Task-1.2):` confirm these enum values on the
-1.9.7.20 payload; they are game enum IDs, not memory offsets).
-Pocket item kinds: `POCKET_PILL = 0`, `POCKET_CARD = 1`, `POCKET_ACTIVE = 2`.
+`PLAYER_ESAU = 20`. These are game enum IDs, not memory offsets; Task 1.2
+(`3f4cbe2`) left them reference-derived/unverified on 1.9.7.20 (see §4.1,
+§7.2). Pocket item kinds: `POCKET_PILL = 0`, `POCKET_CARD = 1`,
+`POCKET_ACTIVE = 2`.
 
 ### 4.1 Twin role mark (`twinRole`)
 
@@ -545,8 +554,11 @@ Pocket item kinds: `POCKET_PILL = 0`, `POCKET_CARD = 1`, `POCKET_ACTIVE = 2`.
   - `freeze` (Jacob/Esau): press-and-hold emits `ctrl` for as long as the
     pointer is held (released on lift/cancel);
   - `switch` (Forgotten/Soul): tap emits `ctrl`.
-- Any player type id/offset for the type field must be re-verified in Task 1.2
-  from the 1.9.7.20 PE; the 1.9.7.17 offsets are not reused (§7).
+- Task 1.2 (`3f4cbe2`) re-checked the 1.9.7.20 PE: `0x0043a333` and
+  `0x005d9893` reach `Player+0x13c0` but do not prove player-type semantics,
+  so the player-type slot stays gated at 0 (`CAP_PLAYER_TYPE` clear). The
+  reference type ids (`16/17/19/20`) remain reference-derived, not verified;
+  the 1.9.7.17 offsets are not reused (§7).
 
 ### 4.2 Pair detection and bar behavior
 
@@ -667,24 +679,26 @@ From `android/android_input.c` / `ControlsView.java`:
 
 ---
 
-## 6. Current PR #21 gaps vs the browsing reference
+## 6. Current implementation gaps vs the browsing reference
 
-Baseline inspected: `docs/touch-hud.md` and
+Task 1.1 baseline inspected `docs/touch-hud.md` and
 `android/java/org/tboi/recomp/ControlsView.java` (+ `NativeBridge`,
-`android_jni.c`).
+`android_jni.c`). Updated for Task 1.2 (`3f4cbe2`: verified/gated 1.9.7.20
+schema, 142 ints) and Task 1.3 (`8e7358d`: local HUD-pack generator and
+device-install push; no runtime loader yet).
 
-| Area | Browsing reference (§) | PR #21 today | Target gap to close |
+| Area | Browsing reference (§) | Current code | Target gap to close |
 |---|---|---|---|
 | Floating sticks | Appear under thumb; rim-drag base; sector-latched 8-way move / 4-way fire; fire reland 1.2 s / 65 px; fade on lift; portrait rest (§1) | Always-drawn circle only while a thumb is in the lower corners; base fixed at touch anchor, no rim drag, no reland; raw analog offsets, no sector latch; landscape-locked; no portrait rules | Implement pointer ownership, base clamping/drag, sector tables, reland, portrait/landscape visibility |
-| Item bar | 44×36 game-px slots at 4× art, 16 px corner badges; local game art icons, card fronts, bomb pickup + BMFont count, 16×32 charge bar/notches (§2.3–2.4) | Rounded vector panels with text: `ITEM`, `ITEM2`, `CARD`/`PILL`/`ACT`, `TRK`, `TRK2`, `BOMB`/`GOLD`, `#id`, `charge/max`, `xNN`; trinket/trinket2 and swap items consume full slots; no icon/atlas assets | Replace text layout with the slot/badge geometry, twin/shared-bomb ordering, atlas art from user payload, vector fallback |
+| Item bar | 44×36 game-px slots at 4× art, 16 px corner badges; local game art icons, card fronts, bomb pickup + BMFont count, 16×32 charge bar/notches (§2.3–2.4) | Rounded vector panels with text: `ITEM`, `ITEM2`, `CARD`/`PILL`/`ACT`, `TRK`, `TRK2`, `BOMB`/`GOLD`, `#id`, `charge/max`, `xNN`; trinket/trinket2 and swap items consume full slots; no runtime icon/atlas loader (local pack generator/device push exist from `8e7358d`) | Replace text layout with the slot/badge geometry, twin/shared-bomb ordering, and runtime atlas loading from the user payload with vector fallback (upcoming Task 2.2) |
 | HUD overlay | Invisible hit zones over real HUD; real pause/twin marks (half-size paper glyphs); map hold/latch, pocket/trinket hold semantics; twin mark (§2.1–2.2, §4) | Painted vector panels always drawn during a run: `MAP`, `II`, `ACT`, `TRK`, `CARD`/`PILL`; no twin mark/hotspot; no pause-paper or cutscene special cases; hit boxes hard-coded to old fixed rectangles | Draw only reference marks where needed; remove permanent panels; add twin mark and pause/options/cutscene routing |
 | Direct menus | Row-tap select vs confirm with 40 css px thumb threshold; cursor walk via game cursor reading (10-frame retry wait, 14 max, skip disabled rows); 34 css px swipe steps; BACK sticker art; two-finger tap; per-screen layouts incl. pause paper/options; seed keyboard focus (§3) | `menuTap` queues fixed D-pad/Enter pulses (`pulseKey` 45 ms, `queueStep` 95 ms, hard-coded repeats) for title/file/main/character/options only; no row-walk cursor read, no two-tap threshold, no swipe cursor loop, no BACK art (painted `< BACK`), no pause paper or pause options tap mapping, no seed keyboard, MODS/CHALLENGES/STATS/ONLINE fall to generic Enter | Implement direct tapping, row-walk, swipes, per-screen layouts, BACK sticker and back handling; match reference thresholds |
 | Cutscene | Tap emits `enter` skip; no HUD/bar/hotspots during cinematic (§3.5) | Generic Enter path only where menuTap maps screen; no cinematic flag/HUD suppression | Add explicit cinematic gate for bar/hotspots/taps |
 | Portrait / menu pad | Resting sticks in deck, portrait menu pad with repeat and tap-confirm, deck bar layout (§1.2, §3.5) | Manifest locks sensor landscape; no deck layouts | Decide/support portrait; otherwise document landscape-only scope |
 | Controller coexistence | No on-screen buttons by default; optional pad is a separate opt-in (§5.2) | 10 labeled circles (A/B/X/Y/L1/R1/STR/SEL/R/CTL) always drawn; R sends a key at any time; no pad toggle | Default to touch-only; optional pad toggle default off; gate R to in-run and CTL/STR/SEL to the optional pad; keep physical pad/keyboard coexistence |
-| Haptics | Rumble-gated vibration (§5.2) | None | Add once offsets verified in Task 1.2 |
-| State snapshot | Needs players list/types, twin role, pause state/cursor/options scroll, menu screen/cursor/viewY/difficulty/seed entry, options HUD offset/rumble/twin controls, active charge type/max (§7) | `readGameState` exposes 20 ints for one main actor (active 0/1, pocket 0/1, trinket 0/1, bombs/golden), screen id and inferred in-run; no player type/list, pause cursor, menu cursors/viewY/difficulty/options | Expand the read-only snapshot after Task 1.2 verifies each 1.9.7.20 offset; keep reads guarded against invalid guest pointers |
-| Offsets | 1.9.7.17 reference offsets are reference-only; 1.9.7.20 verified table in `docs/touch-hud.md` | WIP reader already uses only the documented 1.9.7.20 globals/fields, but parity fields above are not yet verified; current 16-bit max-charge read and screen-id in-run heuristic need re-check | Task 1.2 verifies/replaces every 1.9.7.20 offset and records instruction evidence; never copy 1.9.7.17 constants |
+| Haptics | Rumble-gated vibration (§5.2) | None | Add once Rumble/shake/cooldown offsets receive 1.9.7.20.J514 evidence (remain gated) |
+| State snapshot | Needs players list/types, twin role, pause state/cursor/options scroll, menu screen/cursor/viewY/difficulty/seed entry, options HUD offset/rumble/twin controls, active charge type/max (§7) | Task 1.2 (`3f4cbe2`) replaced the 20-int reader with schema v1: 142 ints (`NativeBridge.STATE_LEN`), player count and up to 4 validated pointers, per-player 4 active slots (id/charge/16-bit max), 4 pocket slots, 2 trinkets, bombs/golden, screen id and inferred in-run, plus capability bits; player type/dead, active charge flags, menu/pause cursors, HUD offset/rumble/better-twins are fixed gated slots (0, capability clear) | Wire twin/pause/menu/options consumers once gated fields receive 1.9.7.20.J514 instruction evidence; keep reads bounded (`android_guest_ok`, `0x1bab0` Game span, `0x17c0` player span, `<=16`-byte vector, 142-int output) |
+| Offsets | 1.9.7.17 reference offsets are reference-only; 1.9.7.20 verified table in `docs/touch-hud.md` | Task 1.2 (`3f4cbe2`) implemented and re-verified the table in `android_jni.c`/`NativeBridge.java`; 16-bit max-charge read and screen-id inference are documented with PE evidence in `docs/touch-hud.md` (numeric screen ids remain reference-derived); gated fields never access guest memory; no 1.9.7.17 constants used | Add instruction evidence for gated fields before reading them; never copy 1.9.7.17 constants |
 
 ---
 
@@ -695,8 +709,10 @@ Baseline inspected: `docs/touch-hud.md` and
 Copied from the verified table in `docs/touch-hud.md` (checked against
 `inputs/isaac-ng.exe.unpacked.exe`, sha256
 `b29ce1c1929fa263e492ed4131416f43253b71428693c59bb52926785fd79ace`). No other
-1.9.7.20 offset is defined by this spec; **Task 1.2 re-verifies/replaces every
-row** and adds instruction evidence for parity fields that do not exist yet.
+1.9.7.20 offset is defined by this spec. Task 1.2 (`3f4cbe2`) verified and
+implemented this set in `android_jni.c`/`NativeBridge.java`; any additional
+parity field requires new 1.9.7.20.J514 instruction evidence recorded in
+`docs/touch-hud.md` before Android reads it.
 
 | Meaning | Address / offset | Evidence (from docs/touch-hud.md) |
 |---|---|---|
@@ -712,13 +728,15 @@ row** and adds instruction evidence for parity fields that do not exist yet.
 | bombs / golden bomb | Player `+0x1364` / `+0x1361` | `0x00430c32` / `0x00430bd6` |
 | `ItemConfig` | Manager `+0x2a6d4` | `0x006f1a70`, getter `0x00737810` (item MaxCharges field `+0x74`); verification only, HUD reads max from desc `+0x1c` |
 
-`TODO(Task-1.2):` all parity fields not listed above (run/running flag or
-reliable in-run signal, player type and full player iteration beyond count,
-active charge type/timed/special flag, second pocket/active semantics, options
-HUD offset, Rumble and better-twins controls, pause state/cursor/options
-cursor/options scroll, menu screen/cursor/viewY per screen, character
-seed-entry/difficulty/cursor) require new instruction evidence against the
-1.9.7.20 unpacked PE and must replace any WIP reader assumptions.
+Open offset verification (gated by Task 1.2, `3f4cbe2`): all parity fields not
+listed above (run/running flag or reliable in-run signal, player type and full
+player iteration beyond count, active charge type/timed/special flag, second
+pocket/active semantics, options HUD offset, Rumble and better-twins controls,
+pause state/cursor/options cursor/options scroll, menu screen/cursor/viewY per
+screen, character seed-entry/difficulty/cursor) are fixed schema slots that
+stay 0 and are never read from guest memory until new instruction evidence
+against the 1.9.7.20 unpacked PE is added. The WIP assumptions (`stash@{0}`)
+were removed/gated in `3f4cbe2`; see `docs/touch-hud.md`.
 
 ### 7.2 1.9.7.17 web reference — reference-only, NEVER reused
 
@@ -737,10 +755,12 @@ different globals and some field offsets (`logs/browsing-touch-survey.md`).
 | Player | dead `+0x173`; golden bomb `+0x1361`; bombs `+0x1364`; damage cooldown `+0x13bc`; player type `+0x13c0`; actives `+0x1580` stride `0x20` (charge `+0x8`, battery `+0xc`, subcharge `+0x10`); trinkets `+0x16c0`; collectibles vector `+0x16c8`; pockets `+0x17a0` stride `0x8` (`{id, kind}`) |
 | MenuManager | screen `+0x40`; viewY `+0x48`; save cursor `+0x2f8`; game cursor `+0xb94`; options cursor `+0xced4`; character state at `+0x1530` (`+0x4` seed entry, `+0xc` difficulty, `+0x14` character wheel) |
 
-`TODO(Task-1.2):` verify the game enum IDs used by the reference
-(`PLAYER_FORGOTTEN 16`, `PLAYER_SOUL 17`, `PLAYER_JACOB 19`, `PLAYER_ESAU 20`;
-pocket kinds `0/1/2`; menu screen ids) on 1.9.7.20; they appear only in the
-reference's read logic and are not verified in `docs/touch-hud.md`.
+Reference-derived enum values (not verified memory offsets): player type ids
+`PLAYER_FORGOTTEN 16`, `PLAYER_SOUL 17`, `PLAYER_JACOB 19`, `PLAYER_ESAU 20`;
+pocket kinds `0/1/2`; menu screen ids `1/2/3/5/7/9/10/16/19`. Task 1.2
+(`3f4cbe2`) left these values reference-derived and gated player type at 0
+(`CAP_PLAYER_TYPE` clear); screen ids are used only by the documented in-run
+inference/menu routing and are not PE-verified enum semantics.
 
 ---
 
@@ -754,14 +774,17 @@ reference's read logic and are not verified in `docs/touch-hud.md`.
 | §4 Twins | Player list/type read, twin role, HUD mark, twin action table, bar ordering | Twin action matrix for both `betterTwins` values; twin/single/forgotten/soul role vectors; shared-bomb ordering; badge/hotspot disabling semantics | **Deferred to Task 4.2** |
 | §5 Input/coexistence | Frame-paced key queue, source 0/1 combine, optional pad toggle/gating, haptics | Chord queue unit tests (modifier + action ordering, release edge, owner refcount), combine `pick` for negative axes/ties/deadzone, quit latch; optional pad default-off and R gating tests | **Deferred to Task 4.2** |
 | §6 PR #21 gaps | Gap burn-down; parity acceptance checklist | Diff checklist vs §1–§5 harness vectors | **Deferred to Task 4.2** |
-| §7 Offsets | Task 1.2 verification/replacement of all 1.9.7.20 offsets; state snapshot expansion | Reader tests with guarded invalid pointers; no 1.9.7.17 addresses present | **Deferred to Task 4.2** |
+| §7 Offsets | Task 1.2 (`3f4cbe2`) verified/gated 1.9.7.20 offsets and schema v1 (142 ints); remaining fields stay gated until PE evidence | Reader tests with guarded invalid pointers; no 1.9.7.17 addresses present | **Deferred to Task 4.2** |
 
-Open items deliberately marked `TODO(Task-1.2)` in this document:
-CSS-px→Android unit conversion and stage scale; 1.9.7.20 offset verification
-and new parity fields; player-type/pocket-kind/screen-id enum confirmation;
-shared-bomb twin rule confirmation; challenges/stats/online row geometry (not
-in reference); 1.9.7.20 payload archive names and asset extraction timing;
-optional pad toggle persistence/gating details; Android back dispatcher;
-haptics offsets; portrait support decision; frame pacing mapping. On-device
-validation (touch feel, real art, controller coexistence, haptics) is deferred
-to Task 4.2.
+Open verification/implementation items: CSS-px→Android unit conversion and
+stage scale; PE evidence for the gated 1.9.7.20 parity fields; player-type/
+pocket-kind/screen-id enum confirmation; shared-bomb twin rule; challenges/
+stats/online row geometry (not in reference); optional pad toggle
+persistence/gating details; Android back dispatcher; haptics offsets; portrait
+support decision; frame pacing mapping; runtime HUD-pack loader/fallback
+(upcoming Task 2.2). Task 1.2 (`3f4cbe2`) completed the offset/schema
+verification and gating, and Task 1.3 (`8e7358d`) completed local pack
+generation and device-install push. Remaining `TODO(Task-1.2)` markers in
+§§1–5 are historical labels for open verification items not covered by that
+commit. On-device validation (touch feel, real art, controller coexistence,
+haptics) is deferred to Task 4.2.

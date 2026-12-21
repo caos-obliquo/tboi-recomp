@@ -17,7 +17,9 @@ while keeping the existing on-screen pad buttons, R and CTL reachable.
   beside it (Esc), top-left active item (Space), bottom-left trinket (tap/hold
   Ctrl) and bottom-right pocket item (tap Q, hold Ctrl).
 - **Menus:** tap rows/buttons to select/confirm; swipe to step the cursor;
-  corner `< BACK` sends Esc. Title/cutscene taps send Enter.
+  corner `< BACK` sends Esc. Non-run screens below id 2 send Enter
+  (`menuTap`); in-run touches bypass `menuTap`, and there is no cinematic gate
+  yet, so cutscene-to-Enter skipping is not implemented.
 - **Pad buttons:** A/B/X/Y/L1/R1/STR/SEL/R/CTL remain as overlay buttons with
   pressed feedback. Physical gamepads and keyboards still work unchanged.
 - **Clean quit:** STR+SEL still quits cleanly and pushes Steam Cloud saves.
@@ -204,16 +206,19 @@ values are verified.
 
 Nothing from `stash@{0}` is retained as verified in the Android code.
 
-## HUD hit boxes
+## HUD panel bounds and hit boxes
 
-The HUD hit boxes are generous thumb-sized regions derived from the reference
-layout, offset inside the 480x270 game picture (mapped through the 16:9
-letterboxed viewport, not the raw display):
-- MAP: `404..472 x 8..44`
-- pause `II`: `366..398 x 8..40`
-- active: `6..62 x 8..44`
-- trinket: `6..62 x 230..262`
-- pocket: `418..474 x 230..262`
+The HUD panel bounds are painted inside the 480x270 game picture (mapped
+through the 16:9 letterboxed viewport, not the raw display). `hudHit` tests
+separate, expanded hit rectangles while `stInRun != 0`:
+
+| Control | Painted panel | `hudHit` rectangle |
+|---|---|---|
+| MAP | `404..472 x 8..44` | `400..476 x 4..52` |
+| pause `II` | `366..398 x 8..40` | `362..398 x 4..44` |
+| active | `6..62 x 8..44` | `4..66 x 4..48` |
+| trinket | `6..62 x 230..262` | `4..66 x 224..266` |
+| pocket | `418..474 x 230..262` | `414..476 x 224..266` |
 
 ## HUD icon pack (local payload only)
 
@@ -226,6 +231,11 @@ python3 scripts/make_hud_assets.py
 # optional overrides:
 python3 scripts/make_hud_assets.py --payload /path/to/isaac-repentance --out /path/to/hud-assets
 ```
+
+The pack is generated locally and pushed by `scripts/device-install.sh`; there
+is no runtime HUD-pack loader in `ControlsView.java` yet. Runtime loading and
+fallback consumption are upcoming Task 2.2; `ControlsView` currently always
+draws the vector HUD (`drawHud`/`drawBar`).
 
 - **Input:** defaults to `build/isaac-work/out/sd-card/ports/isaac-repentance`
   and reads the archives in `guest/resources/packed` in engine mount order
@@ -252,22 +262,31 @@ python3 scripts/make_hud_assets.py --payload /path/to/isaac-repentance --out /pa
   and extracts it with `run-as org.tboi.recomp` into the app-internal
   `files/game/hud-assets` directory. When the pack is absent it prints a notice
   and skips that step; the existing APK install and game-payload push logic is
-  unchanged.
-- **Vector fallback:** if the pack is absent, sheets are missing, or decoding
-  fails, the game stays playable without crashing and logs the condition once.
-  The item bar falls back to vector panels/text labels (item id, charge/max,
-  bomb count) instead of icons, and the HUD controls use simple vector panels.
-  In particular, the vector fallback draws a corner `< BACK` sticker with the
-  same placement, hit box and Escape action as the reference (`§3.4` of the
-  spec) — a deliberate divergence from the reference's art-dependent `backOn()`
-  — while two-finger tap and Android back remain active.
+  unchanged. This step only stages the pack; runtime loading is not
+  implemented yet (upcoming Task 2.2).
+- **Vector fallback (current behavior):** no runtime pack loader exists yet,
+  so `ControlsView.java` always draws the item bar with vector panels/text
+  labels (item id, charge/max, bomb count) and the HUD controls with simple
+  vector panels. The game is playable without pack art, but it does not yet
+  render icons or log a pack-decode condition. The current corner `< BACK`
+  sticker is painted at `4..60 x 6..38` with Escape on `0..62 x 0..42`; it
+  does not yet match the reference §3.4 geometry, and two-finger tap and
+  Android back handling are not implemented.
+- **Upcoming Task 2.2 (runtime loader and fallback):** load the pack from
+  app-internal `files/game/hud-assets`; use icons, card fronts, marks, charge
+  bar and HUD font when present; if the pack is absent, sheets are missing, or
+  decoding fails, stay playable without crashing, log the condition once, and
+  fall back to the vector panels/text labels above. At that point align the
+  vector `< BACK` sticker with the reference placement, hit box and Escape
+  action (§3.4) and keep two-finger tap and Android back handling active.
 
 ## Notes
 
-- The item bar uses the generated local HUD pack (icons, card fronts, marks,
-  charge bar, HUD font) when present; when the pack is absent or cannot be
-  decoded it falls back to vector panels and text badges. See "HUD icon pack
-  (local payload only)" above. No game assets are committed to the repository.
+- The item bar and HUD controls currently use vector panels and text badges
+  only. The generated pack (icons, card fronts, marks, charge bar, HUD font)
+  is not loaded by `ControlsView.java` yet; runtime pack loading and its
+  vector fallback are upcoming Task 2.2. See "HUD icon pack (local payload
+  only)" above. No game assets are committed to the repository.
 - On-device verification and updated screenshots need the phone reconnected.
   Build and Java/native compilation are verified locally where the toolchain
   is available.
