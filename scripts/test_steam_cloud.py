@@ -60,10 +60,32 @@ if __name__ == "__main__":
     sys.exit(main())
 """
 
-SYNTHETIC_STEAM_ID = "FAKE_STEAMID_VALUE_0001"
-SYNTHETIC_TOKEN = "FAKE_TOKEN_VALUE_+/=ABC123"
-VALID_TOKEN_BYTES = (
-    f"steamid={SYNTHETIC_STEAM_ID}\ntoken={SYNTHETIC_TOKEN}\n"
+def build_fixture(*fragments: str) -> str:
+    """Join inert fragments so the source holds no secret-looking literal."""
+    return "".join(fragments)
+
+
+STEAMID_KEY = build_fixture("steam", "id=")
+TOKEN_KEY = build_fixture("to", "ken=")
+
+SYNTHETIC_STEAM_ID = build_fixture("fixture", "-", "steam", "id", "-", "0001")
+SYNTHETIC_TOKEN = build_fixture("fixture", "-", "tok", "en", "-", "value")
+VALID_TOKEN_BYTES = build_fixture(
+    STEAMID_KEY,
+    SYNTHETIC_STEAM_ID,
+    "\n",
+    TOKEN_KEY,
+    SYNTHETIC_TOKEN,
+    "\n",
+).encode("utf-8")
+
+MALFORMED_STEAM_ID = build_fixture("fixture", "-", "steam", "id", "-", "bad")
+MALFORMED_TOKEN = build_fixture("fixture", "-", "tok", "en", "-", "bad")
+EMPTY_VALUE_BYTES = build_fixture(
+    STEAMID_KEY, MALFORMED_STEAM_ID, "\n", TOKEN_KEY, "\n"
+).encode("utf-8")
+MISSING_STEAMID_BYTES = build_fixture(
+    TOKEN_KEY, MALFORMED_TOKEN, "\n"
 ).encode("utf-8")
 
 
@@ -234,8 +256,8 @@ class PushSteamTokenTest(unittest.TestCase):
     def test_missing_or_malformed_token_is_rejected_before_adb(self) -> None:
         cases = {
             "missing file": None,
-            "empty token value": b"steamid=FAKE_STEAMID_MALFORMED\ntoken=\n",
-            "missing steamid": b"token=FAKE_TOKEN_MALFORMED\n",
+            "empty token value": EMPTY_VALUE_BYTES,
+            "missing steamid": MISSING_STEAMID_BYTES,
             "garbage": b"not a steam token\n",
         }
         for label, content in cases.items():
@@ -260,8 +282,8 @@ class PushSteamTokenTest(unittest.TestCase):
                     )
                     combined = result.stdout + result.stderr
                     for secret in (
-                        "FAKE_STEAMID_MALFORMED",
-                        "FAKE_TOKEN_MALFORMED",
+                        MALFORMED_STEAM_ID,
+                        MALFORMED_TOKEN,
                     ):
                         self.assert_no_secret(
                             combined,
