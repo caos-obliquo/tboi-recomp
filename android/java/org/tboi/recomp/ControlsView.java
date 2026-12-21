@@ -63,8 +63,8 @@ public class ControlsView extends View {
     private float creditX, creditY, creditSize, creditScale;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    /* Read-only run state from NativeBridge.readGameState. */
-    private final int[] stateBuf = new int[20];
+    /* Read-only run state from NativeBridge.readGameState (schema v1). */
+    private final int[] stateBuf = new int[NativeBridge.STATE_LEN];
     private int stInRun, stScreen = -1;
     private int stActiveId, stActiveCharge, stActiveMax, stActive2Id, stActive2Charge, stActive2Max;
     private int stPocketId, stPocketKind, stPocket2Id, stPocket2Kind;
@@ -254,11 +254,25 @@ public class ControlsView extends View {
 
     private void pollState() {
         int inRun = NativeBridge.readGameState(stateBuf);
-        int screen = stateBuf[1];
-        int aId = stateBuf[2], aCh = stateBuf[3], aMax = stateBuf[4], a2Id = stateBuf[5];
-        int a2Ch = stateBuf[16], a2Max = stateBuf[17];
-        int pId0 = stateBuf[6], pKind0 = stateBuf[7], pId1 = stateBuf[8], pKind1 = stateBuf[9];
-        int t0 = stateBuf[10], t1 = stateBuf[11], bombs = stateBuf[12], golden = stateBuf[13];
+        int screen = stateBuf[NativeBridge.ST_MENU_SCREEN];
+        int a0 = NativeBridge.activeSlotBase(0, 0);
+        int a1 = NativeBridge.activeSlotBase(0, 1);
+        int p0 = NativeBridge.pocketSlotBase(0, 0);
+        int p1 = NativeBridge.pocketSlotBase(0, 1);
+        int aId = stateBuf[a0 + NativeBridge.ST_ACTIVE_ID];
+        int aCh = stateBuf[a0 + NativeBridge.ST_ACTIVE_CHARGE];
+        int aMax = stateBuf[a0 + NativeBridge.ST_ACTIVE_MAX];
+        int a2Id = stateBuf[a1 + NativeBridge.ST_ACTIVE_ID];
+        int a2Ch = stateBuf[a1 + NativeBridge.ST_ACTIVE_CHARGE];
+        int a2Max = stateBuf[a1 + NativeBridge.ST_ACTIVE_MAX];
+        int pId0 = stateBuf[p0 + NativeBridge.ST_POCKET_ID];
+        int pKind0 = stateBuf[p0 + NativeBridge.ST_POCKET_KIND];
+        int pId1 = stateBuf[p1 + NativeBridge.ST_POCKET_ID];
+        int pKind1 = stateBuf[p1 + NativeBridge.ST_POCKET_KIND];
+        int t0 = stateBuf[NativeBridge.trinketIndex(0, 0)];
+        int t1 = stateBuf[NativeBridge.trinketIndex(0, 1)];
+        int bombs = stateBuf[NativeBridge.bombsIndex(0)];
+        int golden = stateBuf[NativeBridge.goldenIndex(0)];
         long fp = inRun;
         fp = fp * 31 + screen;
         fp = fp * 31 + aId;
@@ -631,7 +645,7 @@ public class ControlsView extends View {
     private void menuTap(float x, float y) {
         float gx = toGameX(x), gy = toGameY(y);
         int screen = stScreen;
-        if (screen == -1 || screen == 1) {
+        if (screen < 2) {
             queueKey(KeyEvent.KEYCODE_ENTER);
             return;
         }

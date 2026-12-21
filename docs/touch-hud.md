@@ -24,23 +24,187 @@ while keeping the existing on-screen pad buttons, R and CTL reachable.
 
 ## Verified memory offsets (1.9.7.20.J514)
 
-All offsets were checked against `inputs/isaac-ng.exe.unpacked.exe`
-(sha256 `b29ce1c1929fa263e492ed4131416f43253b71428693c59bb52926785fd79ace`).
-The web reference offsets belong to a different (1.9.7.17) PE and are not used.
+The target payload is `inputs/isaac-ng.exe.unpacked.exe` (sha256
+`b29ce1c1929fa263e492ed4131416f43253b71428693c59bb52926785fd79ace`), present
+in the repository and verified with `objdump -d`. The table below records the
+Task 1.2 disassembly evidence decoded from that PE; parity fields whose
+semantics still lack evidence are **gated** (listed below) and never read from
+guest memory. Enum values and screen ids that are not memory offsets remain
+reference-derived and are marked as such. The 1.9.7.17 web-reference offsets
+are a different build and are never used in Android code.
 
-| Meaning | Address / offset | Evidence |
+| Meaning | Address / offset | Evidence (1.9.7.20.J514 PE) |
 |---|---|---|
-| Game* global | `0x00c9a5f8` | `0x004304a8` loads Game before walking `+0x1baa8` |
-| Manager* global | `0x00c9b194` | `0x006f1a70` loads Manager, forms `+0x2a6d4` ItemConfig |
-| MenuManager* global | `0x00c9b9a4` | screen id at `+0x40` (existing credit poll, verified on device) |
-| Player vector | Game `+0x1baa8` begin / `+0x1baaac` end | `0x004304b0`/`0x004304b6`, `0x0041a28a` etc. |
-| ActiveItemDesc[4] | Player `+0x1580`, stride `0x20` | `0x006f1a53`, `0x0050c47b` (slot << 5) |
-| active id / charge | desc `+0x00` / `+0x08` | `0x005c4759` / `0x0050c47e` |
-| active max charge | desc `+0x1c` | `0x005c5cee` copies ItemConfig item `+0x74` word there |
-| PocketItem[4] | Player `+0x17a0`, stride `0x08` `{id,kind}` | `0x005bf3fd`, `0x005c432a` adjacent uses |
-| Trinket[2] | Player `+0x16c0` | `0x005c432a` (lea), `0x005c4759` |
-| Bombs / golden | Player `+0x1364` / `+0x1361` | `0x00430c32` / `0x00430bd6` |
-| ItemConfig | Manager `+0x2a6d4` | `0x006f1a70`, getter `0x00737810` (item MaxCharges field `+0x74`); used for verification only, HUD reads max from desc `+0x1c` |
+| `Game*` global | `0x00c9a5f8` | `0x004304a8` loads Game before walking `+0x1baa8` |
+| `Manager*` global | `0x00c9b194` | `0x006f1a70` loads Manager, forms `+0x2a6d4` ItemConfig |
+| `MenuManager*` global | `0x00c9b9a4` | `0x008d3618` loads it into esi; `0x008d362a` reads `[esi+0x40]` (also the existing credit poll, verified on device) |
+| Menu screen id | MenuManager `+0x40` (int32) | `0x008d362a` `mov eax,[esi+0x40]` with esi from `0x00c9b9a4`; numeric ids 1/2/3/5/7/9/10/16/19 are reference-derived, not PE-verified (see gated notes) |
+| Player vector | Game `+0x1baa8` begin / `+0x1baaac` end | `0x004304b6` computes begin `+0x1baa8`; `0x004304b0` loads end `+0x1baaac`; `0x0041a28a` repeats the pattern; elements are 4-byte Player pointers |
+| `ActiveItemDesc[4]` | Player `+0x1580`, stride `0x20` | `0x006f1a53`, `0x0050c47b` (slot `<< 5`); slots 0..3 at `+0x1580 + i*0x20` |
+| active id / charge | desc `+0x00` (int32) / `+0x08` (int32) | `0x005c4759` / `0x0050c47e` |
+| active max charge | desc `+0x1c` (16-bit word) | `0x005c5cee` copies ItemConfig item `+0x74` word there |
+| `PocketItem[4]` | Player `+0x17a0`, stride `0x08` `{id, kind}` | `0x005bf3fd`..`0x005bf444` accesses the four 8-byte slots at `+0x17a0`..`+0x17bc` (highest `+0x17bc`); slots 0..3 at `+0x17a0 + i*0x08` |
+| `Trinket[2]` | Player `+0x16c0`, stride `0x04` | `0x005c432a` `lea eax,[edi+0x16c0]`, count `2` (`0x005c4330` `mov ecx,2`), loop reads `(%eax)`; `0x005c4487` `add eax,0x4` stride |
+| bombs / golden bomb | Player `+0x1364` (int32) / `+0x1361` (byte) | `0x00430c32` / `0x00430bd6` |
+| `ItemConfig` | Manager `+0x2a6d4` | `0x006f1a70`, getter `0x00737810` (item MaxCharges field `+0x74`); verification only, HUD reads max from desc `+0x1c` |
+
+The highest byte read by the state reader is `Player + 0x17a0 + 3*0x08 + 4`
+(`pockets[3].kind`, int32 ends at `+0x17c0`), giving the `0x17c0` player span
+used by the bounds checks. The players vector is capped at 4 entries (16
+bytes) for the same reason. The active max-charge word is read as 16 bits per
+the `0x005c5cee` word copy evidence.
+
+## State schema (`NativeBridge.readGameState`, v1)
+
+`readGameState(int[] out)` is a fixed-layout schema of **142 ints**
+(`NativeBridge.STATE_LEN`) shared by `android/android_jni.c` and
+`android/java/org/tboi/recomp/NativeBridge.java`. `ControlsView` allocates
+`new int[NativeBridge.STATE_LEN]` and addresses every field through the
+`NativeBridge` index constants/helpers, so no index can shift or overflow.
+The return value is 1 only while a run is active, 0 otherwise.
+
+`ControlsView.pollState` today consumes: the in-run flag (derived), the menu
+screen id, player 0 active slots 0 and 1 (id, charge, max charge), player 0
+pocket slots 0 and 1 (id, kind), trinket 0/1, bombs and the golden-bomb flag.
+Every consumed field comes from the verified rows above; gated slots are not
+consumed.
+
+Header / global slots:
+
+| Index | Field | Source |
+|---|---|---|
+| `0` | in-run flag (0/1, derived) | verified screen id + players vector, see bounds below |
+| `1` | menu screen id (0 when unavailable) | MenuManager `+0x40` |
+| `2` | player count (0..4) | players vector `(end-begin)/4` |
+| `3..6` | player pointer 0..3 (0 if absent/invalid) | players vector elements, each guest-validated |
+| `7` | capability mask (`CAP_*`) | verified groups only; gated bits never set |
+| `8` | menu viewY (gated) | not read, always 0 |
+| `9` | menu save cursor (gated) | not read, always 0 |
+| `10` | menu game cursor (gated) | not read, always 0 |
+| `11` | menu options cursor (gated) | not read, always 0 |
+| `12` | character seed entry state (gated) | not read, always 0 |
+| `13` | character difficulty (gated) | not read, always 0 |
+| `14` | character cursor (gated) | not read, always 0 |
+| `15` | pause state (gated) | not read, always 0 |
+| `16` | pause cursor (gated) | not read, always 0 |
+| `17` | pause options cursor (gated) | not read, always 0 |
+| `18` | pause options scroll (gated) | not read, always 0 |
+| `19` | Manager HUD offset float bits (gated) | not read, always 0 |
+| `20` | Manager Rumble (gated) | not read, always 0 |
+| `21` | Manager better-twins (gated) | not read, always 0 |
+
+Per-player block for player `p` (0..3), base `22 + p*30`:
+
+| Block offset | Field | Source |
+|---|---|---|
+| `+0` | player type (gated) | not read, always 0 |
+| `+1` | dead flag (gated) | not read, always 0 |
+| `+2 + slot*4` | active[4] slot stride 4 | slots 0..3 at Player `+0x1580 + slot*0x20` |
+| `+2 + slot*4 + 0` | active id (int32) | desc `+0x00`; populated only when id > 0 |
+| `+2 + slot*4 + 1` | active charge (int32) | desc `+0x08` |
+| `+2 + slot*4 + 2` | active max charge (16-bit) | desc `+0x1c` |
+| `+2 + slot*4 + 3` | active charge flags (gated) | not read, always 0 |
+| `+18 + slot*2` | pocket[4] slot stride 2 | slots 0..3 at Player `+0x17a0 + slot*0x08` |
+| `+18 + slot*2 + 0` | pocket id (int32) | PocketItem `+0x00`; populated when id > 0 or kind == 2 |
+| `+18 + slot*2 + 1` | pocket kind (int32) | PocketItem `+0x04` |
+| `+26` | trinket 0 id (int32) | Player `+0x16c0` |
+| `+27` | trinket 1 id (int32) | Player `+0x16c4` |
+| `+28` | bombs (int32) | Player `+0x1364` |
+| `+29` | golden bomb flag (0/1) | Player `+0x1361` byte |
+
+Concrete block bases: player 0 = 22, player 1 = 52, player 2 = 82,
+player 3 = 112 (last index 141). Example: player 0 active slot 0 id is index
+24, slot 1 max is index 30, pocket slot 1 kind is index 43, bombs is index 50.
+
+Capability bits in index 7 (`NativeBridge.CAP_*`):
+
+- `CAP_MENU_SCREEN` (`1<<0`): screen id was readable from MenuManager `+0x40`.
+- `CAP_PLAYERS` (`1<<1`): the players vector was valid and the player list and
+  per-player blocks were populated.
+- `CAP_INVENTORY` (`1<<2`): a run is active and the inventory blocks were
+  populated.
+- `CAP_PAUSE` (`1<<3`), `CAP_MENU` (`1<<4`), `CAP_MGR_OPTIONS` (`1<<5`),
+  `CAP_PLAYER_TYPE` (`1<<6`), `CAP_ACTIVE_FLAGS` (`1<<7`): **gated**, never
+  set (`CAP_GATED_MASK`) until each offset has 1.9.7.20.J514 PE evidence here.
+
+### Gated parity fields (not read until re-verified)
+
+These are the parity gaps whose field semantics are not verified against the
+1.9.7.20.J514 PE (`inputs/isaac-ng.exe.unpacked.exe` is present and matches
+the sha256 above). Their schema slots exist at fixed indices so adding them
+later cannot shift any other field, but native code never accesses guest
+memory for them, writes 0, and leaves the matching capability bit clear. Any
+future implementation must first add 1.9.7.20.J514 instruction-address
+evidence to the table above:
+
+- MenuManager: viewY, save cursor, game cursor, options cursor, character
+  state (seed entry, difficulty, character wheel cursor).
+- Game: pause state, pause cursor, pause options cursor, pause options scroll,
+  and any reliable in-run flag (in-run remains inferred from screen id).
+- Manager: HUD offset float, Rumble byte, better-twins option.
+- Player: player type at `+0x13c0` and dead flag (also needed to confirm The
+  Forgotten/Soul vs Jacob/Esau representation and the reference player-type
+  enum values), active charge type / timed / special flags. `0x0043a333` and
+  `0x005d9893` access `+0x13c0`, but those accesses do not prove player-type
+  semantics, so the offset is gated.
+- Reference enum values that are not PE offsets: pocket kinds 0/1/2, player
+  type ids, and menu screen ids. The PE verifies the screen-id read at
+  MenuManager `+0x40` (`0x008d362a`), not the numeric meanings of ids
+  1/2/3/5/7/9/10/16/19: those are reference-derived and not PE-verified. They
+  are consumed by `android_screen_is_menu` (in-run inference) and
+  `ControlsView` (menu routing: 2/3/5/10 have dedicated tap zones, 1 and 3
+  show the port credit, others fall back to tap-confirm).
+
+Never copy the 1.9.7.17 reference addresses (`docs/touch-hud-spec.md` §7.2)
+into Android code for any of these fields.
+
+### Bounds checks and fail-closed behaviour
+
+- Every guest read goes through `android_guest_ok(addr, len)`: `recomp_mem_base`
+  must be non-null, `addr >= 0x10000`, and the 64-bit `addr + len` must be
+  `<= 0x4c100000` (`ANDROID_GUEST_LIMIT`). Failed checks read as 0.
+- The `Game*` pointer is validated for a `0x1bab0` span (through players vector
+  end + 4) before reading the vector at `+0x1baa8`/`+0x1baaac`.
+- The players vector requires `begin >= 0x10000`, `end > begin`, a byte length
+  `<= 16` (4 players at 4 bytes) and a multiple of 4, with `[begin, end)` inside
+  guest memory. Count is `(end - begin) / 4`.
+- Each player pointer is validated for the full `0x17c0` player span; an
+  invalid pointer leaves its pointer slot and inventory block 0.
+- Active slots are populated only when the id is `> 0`; pocket slots only when
+  `id > 0 || kind == 2`. All reads inside a validated block still pass the
+  guest guard individually.
+- The JNI function checks `GetArrayLength(out) >= 142`. A shorter array is
+  zero-filled for its own length and returns 0; nothing is written past the
+  caller's array (no `SetIntArrayRegion` overflow). A null/empty array returns 0.
+- With guest memory absent (`recomp_mem_base == NULL`) or an unreadable
+  MenuManager, every slot is 0 and the function returns 0. `readGameState`
+  returns 1 only when the manager is readable, the players vector is valid,
+  the count is non-zero, the first player pointer is in guest memory, and the
+  screen id is not one of the top-level menu screens.
+- `NativeBridge.menuScreen()` is unchanged: it returns the MenuManager screen
+  id or -1 before the manager exists / when unavailable.
+
+### Unverified WIP draft (`stash@{0} unverified-wip-touch-hud-before-1.0`)
+
+The stash was inspected with `git stash show -p stash@{0}`. It adds
+`ANDROID_P_TYPE 0x13c0`, reads `v[18] = android_rd32s(player + 0x13c0)`, and
+labels player types 16/17/19/20 as the twin mark (`stateBuf[18]` twin UI).
+The PE is present and matches the sha256 above: `0x0043a333` and `0x005d9893`
+do access `+0x13c0` (both read and clamp/write that dword), but those accesses
+do not prove player-type semantics. The offset was therefore
+**removed/gated**: `ANDROID_P_TYPE` and the `+0x13c0` read are not retained,
+`+0x13c0` is not read by Android code, and player type is the gated
+per-player `+0` slot (always 0, `CAP_PLAYER_TYPE` clear).
+
+The `stateBuf[18]` twin UI was **replaced** by the v1 schema: the stash's
+20-int reader (and the older `[18]/[19]` pocket-active comment) is gone. The
+v1 schema exposes the player list (count + up to 4 pointers) and per-player
+inventory blocks so twin roles can be wired once the type offset and enum
+values are verified.
+
+Nothing from `stash@{0}` is retained as verified in the Android code.
+
+## HUD hit boxes
 
 The HUD hit boxes are generous thumb-sized regions derived from the reference
 layout, offset inside the 480x270 game picture (mapped through the 16:9
@@ -56,5 +220,6 @@ letterboxed viewport, not the raw display):
 - The item bar uses text badges (item id, charge/max, bomb count) and simple
   vector panels rather than game artwork, so no game assets are added to the
   repository.
-- On-device verification and updated screenshots need the phone reconnected;
-  build and Java/native compilation are verified locally.
+- On-device verification and updated screenshots need the phone reconnected.
+  Build and Java/native compilation are verified locally where the toolchain
+  is available.
