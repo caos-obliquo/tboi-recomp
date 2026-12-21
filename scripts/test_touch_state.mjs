@@ -121,8 +121,8 @@ function mUpdateSector(latched, sectors, enter, release, holdDeg, x, y) {
   const held = latched >= 0 && latched < sectors;
   const len = f(Math.hypot(x, y));
   if (held) {
-    if (len < release) return -1;
-  } else if (len < enter) {
+    if (len <= release) return -1;
+  } else if (len <= enter) {
     return -1;
   }
   const width = f(360 / sectors);
@@ -515,15 +515,20 @@ function testSectors(R) {
     const half = width / 2;
     const mag = Math.max(0.5, cfg.enter * 2);
 
-    // exact enter/release edges on the +x axis (no trig length rounding)
-    eq(R.sector(-1, n, cfg.enter, cfg.release, cfg.hold, cfg.enter, 0), 0,
-      `${cfg.name} enter edge engages at +x`);
+    // exact enter/release edges on the +x axis (no trig length rounding).
+    // Reference touch_input.mjs uses `length <= (current < 0 ? deadzone : release)`.
+    eq(R.sector(-1, n, cfg.enter, cfg.release, cfg.hold, cfg.enter, 0), -1,
+      `${cfg.name} enter edge stays clear (<= deadzone)`);
     eq(R.sector(-1, n, cfg.enter, cfg.release, cfg.hold, cfg.enter * 0.999, 0), -1,
       `${cfg.name} below enter stays clear`);
-    eq(R.sector(0, n, cfg.enter, cfg.release, cfg.hold, cfg.release, 0), 0,
-      `${cfg.name} release edge keeps latched`);
+    eq(R.sector(-1, n, cfg.enter, cfg.release, cfg.hold, cfg.enter * 1.001, 0), 0,
+      `${cfg.name} just above enter engages at +x`);
+    eq(R.sector(0, n, cfg.enter, cfg.release, cfg.hold, cfg.release, 0), -1,
+      `${cfg.name} release edge clears latched (<= release)`);
     eq(R.sector(0, n, cfg.enter, cfg.release, cfg.hold, cfg.release * 0.999, 0), -1,
       `${cfg.name} below release clears latched`);
+    eq(R.sector(0, n, cfg.enter, cfg.release, cfg.hold, cfg.release * 1.001, 0), 0,
+      `${cfg.name} just above release keeps latched`);
 
     for (let s = 0; s < n; s++) {
       const center = s * width;
@@ -627,9 +632,19 @@ function testGeometry(R) {
   close(d.baseX, 60, 1e-6, 'base clamp left margin');
   close(d.baseY, 60, 1e-6, 'base clamp top margin');
   eq(d.active, true, 'stick active after down');
-  eq(d.sector, -1, 'fresh stick no sector');
+  eq(d.sector, -1, 'fresh stick down alone has no sector');
   close(d.vecX, 0, 1e-6, 'fresh stick zero vecX');
   close(d.vecY, 0, 1e-6, 'fresh stick zero vecY');
+  // pointerDown calls move right after down (reference startStick -> moveStick).
+  // Edge-clamped touch: the base cannot leave the margin, so the vector and
+  // sector are live immediately, before any ACTION_MOVE.
+  R.moveStick('m1', 10, 10, 800, 400);
+  d = parseDump(R.dump('m1', 1000));
+  close(d.baseX, 60, 1e-6, 'edge-clamped immediate move base x');
+  close(d.baseY, 60, 1e-6, 'edge-clamped immediate move base y');
+  close(d.vecX, -50 / 52, 1e-6, 'edge-clamped immediate move vecX');
+  close(d.vecY, -50 / 52, 1e-6, 'edge-clamped immediate move vecY');
+  eq(d.sector, 5, 'edge-clamped immediate move latches sector');
   R.down('m1', 790, 390, 800, 400, 1100);
   d = parseDump(R.dump('m1', 1100));
   close(d.baseX, 740, 1e-6, 'base clamp right margin');
@@ -638,6 +653,11 @@ function testGeometry(R) {
   d = parseDump(R.dump('m1', 1200));
   close(d.baseX, 400, 1e-6, 'base stays at touch inside bounds x');
   close(d.baseY, 200, 1e-6, 'base stays at touch inside bounds y');
+  R.moveStick('m1', 400, 200, 800, 400);
+  d = parseDump(R.dump('m1', 1200));
+  close(d.vecX, 0, 1e-6, 'interior immediate move keeps zero vecX');
+  close(d.vecY, 0, 1e-6, 'interior immediate move keeps zero vecY');
+  eq(d.sector, -1, 'interior immediate move stays in deadzone');
   close(R.clampBaseX(30, 100), 50, 1e-6, 'viewport smaller than 2*margin centres x');
   close(R.clampBaseY(30, 100), 50, 1e-6, 'viewport smaller than 2*margin centres y');
   close(R.clamp(2), 1, 1e-6, 'clamp upper');
@@ -761,14 +781,26 @@ function testRelandAndFade(R) {
   close(d.alpha, 1, 1e-6, 'reland cancels fade');
   close(d.baseX, 400, 1e-6, 'fire reland reuses base x');
   close(d.baseY, 250, 1e-6, 'fire reland reuses base y');
+  // pointerDown immediately moves after re-landing, so the fire vector/sector
+  // is live before the first ACTION_MOVE; beyond the rim the base drags along.
+  R.moveStick('f1', 464, 250, 800, 400);
+  d = parseDump(R.dump('f1', 3200));
+  close(d.baseX, 412, 1e-6, 'reland immediate move rim-drags base x');
+  close(d.vecX, 1, 1e-6, 'reland immediate move vecX');
+  close(d.vecY, 0, 1e-6, 'reland immediate move vecY');
+  eq(d.sector, 0, 'reland immediate move latches fire sector');
   R.up('f1', 3300);
   d = parseDump(R.dump('f1', 3300));
-  close(d.lastBaseX, 400, 1e-6, 'reland base still recorded on lift');
+  close(d.lastBaseX, 412, 1e-6, 'reland base recorded on lift after immediate move');
 
-  // distance exactly 65 -> reused
-  R.down('f1', 465, 250, 800, 400, 4000);
+  // distance exactly 65 from the lifted base -> reused
+  R.down('f1', 477, 250, 800, 400, 4000);
   d = parseDump(R.dump('f1', 4000));
-  close(d.baseX, 400, 1e-6, 'fire reland distance 65 edge reuses base');
+  close(d.baseX, 412, 1e-6, 'fire reland distance 65 edge reuses base');
+  R.moveStick('f1', 477, 250, 800, 400);
+  d = parseDump(R.dump('f1', 4000));
+  close(d.baseX, 425, 1e-6, 'reland edge immediate move rim-drags base');
+  eq(d.sector, 0, 'reland edge immediate move latches sector');
   R.up('f1', 5000);
 
   // dt 1201 -> fresh base
@@ -781,12 +813,14 @@ function testRelandAndFade(R) {
   R.down('f1', 470.01, 250, 800, 400, 7200);
   d = parseDump(R.dump('f1', 7200));
   close(d.baseX, 470.01, 0.001, 'fire reland distance 65.01 starts fresh base');
+  R.moveStick('f1', 470.01, 250, 800, 400);
   R.up('f1', 8000);
 
   // dt 1200 inclusive at new base
   R.down('f1', 535.01, 250, 800, 400, 9200);
   d = parseDump(R.dump('f1', 9200));
   close(d.baseX, 470.01, 0.001, 'fire reland dt 1200 inclusive reuses base');
+  R.moveStick('f1', 535.01, 250, 800, 400);
   R.up('f1', 9300);
   R.down('f1', 471, 250, 800, 400, 10501);
   d = parseDump(R.dump('f1', 10501));
@@ -846,6 +880,109 @@ function testTapSwipeHold(R) {
   eq(R.tap(100, 1, 0, 0), 0, 'moved pointer never taps');
   eq(R.tap(100, 0, 1, 0), 0, 'swiped pointer never taps');
   eq(R.tap(100, 0, 0, 1), 0, 'held pointer never taps');
+}
+
+function testPointerGestures(R) {
+  // Menu swipe: each >= SWIPE_STEP step emits one pulse and resets the anchor,
+  // so a 100 css px drag emits two direction pulses (reference swipe()).
+  const pulses = [];
+  let anchorX = 100;
+  for (let x = 110; x <= 200; x += 10) {
+    const dir = R.swipe(x - anchorX, 0);
+    if (dir !== M.SWIPE_NONE) {
+      pulses.push(dir);
+      anchorX = x;
+    }
+  }
+  eq(pulses.length, 2, '100 css px drag emits two direction pulses');
+  ok(pulses.every((d) => d === M.SWIPE_LEFT), 'drag pulses all left for +x swipe');
+  eq(R.swipe(200 - anchorX, 0), M.SWIPE_NONE,
+    'remaining 20 px after last pulse does not step');
+
+  // Per-pointer hold timers: two hold-capable pointers schedule independently
+  // so both fire, and lifting one cancels only that pointer's timer/state.
+  function makeHoldMachine() {
+    const slots = new Map();
+    const timers = new Map();
+    const events = [];
+    return {
+      down(pid, slot, kind, now) {
+        slots.set(slot, { pid, kind, moved: false, held: false, active: true });
+        timers.set(slot, { pid, due: now + M.HOLD_MS });
+      },
+      lift(pid) {
+        for (const [slot, s] of slots) {
+          if (s.pid !== pid || !s.active) continue;
+          timers.delete(slot);
+          if (s.held) events.push(`${pid}:release:${s.kind}`);
+          s.active = false;
+        }
+      },
+      tick(now) {
+        for (const [slot, t] of [...timers]) {
+          if (now < t.due) continue;
+          timers.delete(slot);
+          const s = slots.get(slot);
+          if (!s || !s.active || s.moved || s.held) continue;
+          s.held = true;
+          events.push(`${t.pid}:hold:${s.kind}`);
+        }
+      },
+      events,
+    };
+  }
+
+  const both = makeHoldMachine();
+  both.down(1, 0, 'pocket', 0);
+  both.down(2, 1, 'map', 100);
+  both.tick(449);
+  eq(both.events.length, 0, 'holds wait for HOLD_MS');
+  both.tick(450);
+  eq(both.events.join('|'), '1:hold:pocket', 'first pointer hold fires at HOLD_MS');
+  both.tick(549);
+  eq(both.events.join('|'), '1:hold:pocket', 'second pointer hold waits its own deadline');
+  both.tick(550);
+  eq(both.events.join('|'), '1:hold:pocket|2:hold:map', 'simultaneous holds both fire');
+  both.lift(1);
+  eq(both.events.join('|'), '1:hold:pocket|2:hold:map|1:release:pocket',
+    'lifting one held pointer releases only it');
+  both.lift(2);
+  eq(both.events.join('|'), '1:hold:pocket|2:hold:map|1:release:pocket|2:release:map',
+    'lifting the second held pointer releases it too');
+
+  const cancel = makeHoldMachine();
+  cancel.down(3, 0, 'pocket', 0);
+  cancel.down(4, 1, 'map', 0);
+  cancel.lift(3);
+  cancel.tick(450);
+  eq(cancel.events.join('|'), '4:hold:map',
+    'lifting an unheld pointer cancels only its own pending hold');
+
+  // Menu tap suppression: a lift taps only after no other pointer remains.
+  function makeMenu(pointers) {
+    const active = new Set(pointers);
+    const taps = [];
+    return {
+      up(pid, durationMs, moved = false, swiped = false) {
+        if (!active.delete(pid)) return;
+        if (active.size > 0) return;
+        if (durationMs >= 0 && durationMs < M.HOLD_MS && !moved && !swiped) taps.push(pid);
+      },
+      taps,
+    };
+  }
+  const two = makeMenu([1, 2]);
+  two.up(1, 100);
+  eq(two.taps.length, 0, 'menu tap suppressed while another pointer remains active');
+  two.up(2, 120);
+  eq(two.taps.length, 1, 'last lifted menu pointer taps');
+  eq(two.taps[0], 2, 'suppressed first pointer never taps later');
+  const one = makeMenu([7]);
+  one.up(7, 100);
+  eq(one.taps.length, 1, 'single menu pointer still taps');
+  const movedMenu = makeMenu([8]);
+  movedMenu.up(8, 100, true, false);
+  eq(movedMenu.taps.length, 0, 'moved menu pointer never taps');
 }
 
 // Static checks of the actual Java source (run in both modes).
@@ -949,14 +1086,39 @@ function testStaticJavaSource() {
   has(/TouchState\.fireMask\(/, 'pushTouch uses fireMask');
   has(/TouchState\.movedBeyondSlop\(/, 'pointerMove uses TAP_SLOP');
   has(/TouchState\.swipeDirection\(/, 'pointerMove uses SWIPE_STEP direction mapping');
-  has(/handler\.postDelayed\(holdRun, TouchState\.HOLD_MS\)/, 'hold timer uses HOLD_MS');
-  has(/pHeld\[i\] = 1;/, 'hold marks pointer held');
+  // corrected pointerDown: immediate move after down (reference startStick)
+  const pointerDown = methodBody(src, 'private void pointerDown(int id, float x, float y)');
+  const downAt = pointerDown.indexOf('s.down(');
+  const moveAt = pointerDown.indexOf('s.move(');
+  ok(downAt >= 0 && moveAt > downAt,
+    'pointerDown invokes s.move immediately after s.down');
+  ok(/s\.down\(cssX, cssY, cssW, cssH, now\);[\s\S]{0,300}?s\.move\(cssX, cssY, cssW, cssH\);/.test(pointerDown),
+    'pointerDown passes the same css point to down and move');
+  const pointerMove = methodBody(src, 'private void pointerMove(int id, float x, float y)');
+  const pointerUp = methodBody(src, 'private void pointerUp(int id)');
+
+  // per-pointer hold timers: one runnable per pointer slot, no shared holdPid
+  has(/private final Runnable\[\] holdRun = new Runnable\[MAXP\];/,
+    'hold timers are per pointer slot');
+  lacks(/\bholdPid\b/, 'no single shared holdPid');
+  has(/handler\.removeCallbacks\(holdRun\[i\]\);[\s\S]{0,120}?handler\.postDelayed\(holdRun\[i\], TouchState\.HOLD_MS\)/,
+    'pointerDown schedules the slot hold timer with HOLD_MS');
+  ok(/handler\.removeCallbacks\(holdRun\[i\]\)/.test(pointerUp),
+    'pointerUp cancels only its own slot hold timer');
+  ok(/for \(int i = 0; i < MAXP; i\+\+\) \{[\s\S]{0,120}?holdRun\[i\] = new Runnable\(\)/.test(src),
+    'constructor creates one hold runnable per slot');
+  ok(/pHeld\[slot\] = 1;/.test(src), 'hold runnable marks its own slot held');
   has(/TouchState\.isTap\(now - pDownTime\[i\], pMoved\[i\], pSwiped\[i\] != 0, false\)/,
     'taps require quick non-moved non-swiped release');
-  ok(/pSwiped\[i\] = 1;[\s\S]{0,200}?pAnchorX\[i\] = x;[\s\S]{0,80}?pAnchorY\[i\] = y;/.test(src),
-    'swipe resets menu anchor');
+  ok(/if \(role == ROLE_MENU\) \{/.test(pointerMove) && !/pSwiped\[i\] == 0/.test(pointerMove),
+    'menu swipe can step repeatedly (no one-swipe-per-gesture gate)');
+  ok(/pSwiped\[i\] = 1;[\s\S]{0,200}?pAnchorX\[i\] = x;[\s\S]{0,80}?pAnchorY\[i\] = y;/.test(pointerMove),
+    'swipe resets menu anchor after each pulse');
   has(/if \(pHeld\[i\] != 0\)/, 'held pointer releases held key instead of tapping');
-  has(/if \(role == ROLE_MENU && pSwiped\[i\] == 0\)/, 'swiped pointer never swipes twice per anchor');
+  ok(/hasOtherPointers\(int slot\)/.test(src),
+    'menu lift checks whether other pointers remain active');
+  ok(/!hasOtherPointers\(i\)[\s\S]{0,180}?TouchState\.isTap\(/.test(pointerUp),
+    'menu tap suppressed while another pointer stays active');
 
   // touch and physical pad stay independent
   const pushTouch = methodBody(src, 'private void pushTouch()');
@@ -1253,6 +1415,7 @@ testGeometry(recorder);
 testStickLatches(recorder);
 testRelandAndFade(recorder);
 testTapSwipeHold(recorder);
+testPointerGestures(recorder);
 testStaticJavaSource();
 
 if (failures.length) {

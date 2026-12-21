@@ -89,25 +89,10 @@ public class ControlsView extends View {
     private final TouchState.Stick rightStick = new TouchState.Stick(true);
     private final int[] stickPid = {-1, -1};
     private boolean quitSent;
-    private int holdPid = -1;
 
-    private final Runnable holdRun = new Runnable() {
-        @Override
-        public void run() {
-            int i = slotForPointer(holdPid);
-            holdPid = -1;
-            if (i < 0 || pRole[i] != ROLE_HOT || pMoved[i] || pHeld[i] != 0) return;
-            int kind = pHot[i];
-            if (kind == HOT_POCKET || kind == HOT_TRINKET || kind == HOT_TRINKET2) {
-                pHeld[i] = 1;
-                NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
-            } else if (kind == HOT_MAP) {
-                pHeld[i] = 1;
-                NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 1);
-            }
-            invalidate();
-        }
-    };
+    /* one pending hold per pointer slot so simultaneous holds fire and cancel
+     * independently (reference keeps a per-pointer holdTimer) */
+    private final Runnable[] holdRun = new Runnable[MAXP];
 
     private final Runnable fadeRun = new Runnable() {
         @Override
@@ -159,7 +144,26 @@ public class ControlsView extends View {
         creditFill.setTextAlign(Paint.Align.LEFT);
         float d = c.getResources().getDisplayMetrics().density;
         if (d > 0f) density = d;
-        for (int i = 0; i < MAXP; i++) pId[i] = -1;
+        for (int i = 0; i < MAXP; i++) {
+            pId[i] = -1;
+            final int slot = i;
+            holdRun[i] = new Runnable() {
+                @Override
+                public void run() {
+                    if (pId[slot] < 0 || pRole[slot] != ROLE_HOT || pMoved[slot] || pHeld[slot] != 0)
+                        return;
+                    int kind = pHot[slot];
+                    if (kind == HOT_POCKET || kind == HOT_TRINKET || kind == HOT_TRINKET2) {
+                        pHeld[slot] = 1;
+                        NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
+                    } else if (kind == HOT_MAP) {
+                        pHeld[slot] = 1;
+                        NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 1);
+                    }
+                    invalidate();
+                }
+            };
+        }
     }
 
     @Override
@@ -272,12 +276,6 @@ public class ControlsView extends View {
         return -1;
     }
 
-    private int slotForPointer(int id) {
-        if (id < 0) return -1;
-        for (int i = 0; i < MAXP; i++) if (pId[i] == id) return i;
-        return -1;
-    }
-
     private int hudHit(float gx, float gy) {
         if (stInRun == 0) return HOT_NONE;
         if (inGameBox(gx, gy, 362f, 4f, 36f, 40f)) return HOT_PAUSE;
@@ -303,9 +301,8 @@ public class ControlsView extends View {
                 pRole[i] = ROLE_HOT;
                 pHot[i] = hot;
                 if (hot == HOT_POCKET || hot == HOT_TRINKET || hot == HOT_TRINKET2 || hot == HOT_MAP) {
-                    holdPid = id;
-                    handler.removeCallbacks(holdRun);
-                    handler.postDelayed(holdRun, TouchState.HOLD_MS);
+                    handler.removeCallbacks(holdRun[i]);
+                    handler.postDelayed(holdRun[i], TouchState.HOLD_MS);
                 }
                 return;
             }
@@ -324,7 +321,13 @@ public class ControlsView extends View {
             }
             TouchState.Stick s = chosen == 0 ? leftStick : rightStick;
             float inv = 1f / density;   /* CSS px; view bounds are the safe viewport */
-            s.down(x * inv, y * inv, getWidth() * inv, getHeight() * inv, now);
+            float cssX = x * inv, cssY = y * inv;
+            float cssW = getWidth() * inv, cssH = getHeight() * inv;
+            s.down(cssX, cssY, cssW, cssH, now);
+            /* Reference startStick places the base then immediately calls
+             * moveStick with the touch point: re-landing and edge-clamped
+             * touches get their vector/sector without waiting for a move. */
+            s.move(cssX, cssY, cssW, cssH);
             stickPid[chosen] = id;
             pRole[i] = chosen == 0 ? ROLE_LEFT : ROLE_RIGHT;
             return;
@@ -348,12 +351,13 @@ public class ControlsView extends View {
             if (!pMoved[i]
                     && TouchState.movedBeyondSlop((x - pStartX[i]) * inv, (y - pStartY[i]) * inv))
                 pMoved[i] = true;
-            if (role == ROLE_MENU && pSwiped[i] == 0) {
+            if (role == ROLE_MENU) {
                 int dir = TouchState.swipeDirection(
                         (x - pAnchorX[i]) * inv, (y - pAnchorY[i]) * inv);
                 if (dir != TouchState.SWIPE_NONE) {
                     pSwiped[i] = 1;
                     pulseKey(swipeKey(dir));
+                    /* reset the anchor so another SWIPE_STEP steps again */
                     pAnchorX[i] = x;
                     pAnchorY[i] = y;
                 }
@@ -371,15 +375,19 @@ public class ControlsView extends View {
         }
     }
 
+    private boolean hasOtherPointers(int slot) {
+        for (int j = 0; j < MAXP; j++) {
+            if (j != slot && pId[j] >= 0) return true;
+        }
+        return false;
+    }
+
     private void pointerUp(int id) {
         for (int i = 0; i < MAXP; i++) {
             if (pId[i] != id) continue;
             long now = SystemClock.uptimeMillis();
             int role = pRole[i];
-            if (holdPid == id) {
-                handler.removeCallbacks(holdRun);
-                holdPid = -1;
-            }
+            handler.removeCallbacks(holdRun[i]);
             if (role == ROLE_LEFT || role == ROLE_RIGHT) {
                 int idx = role == ROLE_LEFT ? 0 : 1;
                 if (stickPid[idx] == id) {
@@ -399,7 +407,10 @@ public class ControlsView extends View {
                     hotTap(kind);
                 }
             } else if (role == ROLE_MENU) {
-                if (TouchState.isTap(now - pDownTime[i], pMoved[i], pSwiped[i] != 0, false)) {
+                /* A lift only taps once no other pointer is still down. The
+                 * two-finger Escape itself is deferred to Task 2.3. */
+                if (!hasOtherPointers(i)
+                        && TouchState.isTap(now - pDownTime[i], pMoved[i], pSwiped[i] != 0, false)) {
                     menuTap(pStartX[i], pStartY[i]);
                 }
             }
@@ -493,10 +504,9 @@ public class ControlsView extends View {
     }
 
     private void clearTouch() {
-        handler.removeCallbacks(holdRun);
         handler.removeCallbacks(fadeRun);
-        holdPid = -1;
         for (int i = 0; i < MAXP; i++) {
+            handler.removeCallbacks(holdRun[i]);
             if (pId[i] >= 0 && pRole[i] == ROLE_HOT && pHeld[i] != 0) {
                 int kind = pHot[i];
                 if (kind == HOT_POCKET || kind == HOT_TRINKET || kind == HOT_TRINKET2)
@@ -778,7 +788,7 @@ public class ControlsView extends View {
     @Override
     protected void onDetachedFromWindow() {
         handler.removeCallbacks(statePoll);
-        handler.removeCallbacks(holdRun);
+        for (int i = 0; i < MAXP; i++) handler.removeCallbacks(holdRun[i]);
         handler.removeCallbacks(fadeRun);
         handler.removeCallbacks(queueStep);
         keyQueue.clear();
@@ -844,8 +854,8 @@ final class TouchState {
         boolean held = latched >= 0 && latched < sectors;
         float len = (float) Math.hypot(x, y);
         if (held) {
-            if (len < release) return -1;
-        } else if (len < enter) {
+            if (len <= release) return -1;
+        } else if (len <= enter) {
             return -1;
         }
         float width = 360f / sectors;
