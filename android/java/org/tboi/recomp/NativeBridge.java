@@ -142,11 +142,6 @@ public final class NativeBridge {
         return state[index];
     }
 
-    /** Capability query over the schema capability mask. */
-    public static boolean hasCap(int[] state, int cap) {
-        return (get(state, ST_CAPS) & cap) != 0;
-    }
-
     /**
      * Read-only snapshot of the 1.9.7.20.J514 run state used by the browsing-style
      * touch HUD. Returns 1 when a run is active, 0 otherwise. The array must hold

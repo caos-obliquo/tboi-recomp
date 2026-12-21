@@ -96,6 +96,13 @@ function fmt(fv) {
   return norm(fv).toFixed(6);
 }
 
+const FLOAT_BITS = new Int32Array(1);
+const FLOAT_BITS_F = new Float32Array(FLOAT_BITS.buffer);
+function mFloatFromBits(bits) {
+  FLOAT_BITS[0] = bits | 0;
+  return f(FLOAT_BITS_F[0]);
+}
+
 function mClamp(v) {
   v = f(v);
   return v > 1 ? 1 : (v < -1 ? -1 : v);
@@ -295,7 +302,7 @@ function mEsauIndex(state) {
 }
 function mHudOffset(state) {
   if ((mCaps(state) & H.CAP_MGR_OPTIONS) === 0) return 1;
-  return mClampRange(f(mStGet(state, H.ST_HUD_OFFSET) / 100), 0, 1);
+  return mClampRange(mFloatFromBits(mStGet(state, H.ST_HUD_OFFSET)), 0, 1);
 }
 function mBetterTwins(state) {
   return (mCaps(state) & H.CAP_MGR_OPTIONS) !== 0 && mStGet(state, H.ST_BETTER_TWINS) !== 0;
@@ -345,6 +352,16 @@ function mMarkGrow(w, h, scaleCss) {
 }
 function mInside(gx, gy, x, y, w, h) {
   return gx >= x && gx < x + w && gy >= y && gy < y + h;
+}
+function mBarHot(barKind) {
+  switch (barKind) {
+    case H.BAR_ACTIVE: return H.HOT_ACTIVE;
+    case H.BAR_POCKET: return H.HOT_POCKET;
+    case H.BAR_BOMB: return H.HOT_BOMB;
+    case H.BAR_SWAP_A: return H.HOT_SWAP_A;
+    case H.BAR_SWAP_P: return H.HOT_SWAP_P;
+    default: return H.HOT_NONE;
+  }
 }
 function mBarPlan(state) {
   const out = [];
@@ -981,6 +998,11 @@ class Recorder {
     const out = r ? r.join(',') : 'NONE';
     return this._add(['barhit', this._num(gx), this._num(gy), this._num(scale),
       state.join(',')].join('\t'), out);
+  }
+  barHot(kind) {
+    const r = mBarHot(kind);
+    this._add(['barhot', kind].join('\t'), String(r));
+    return r;
   }
   chargeFraction(charge, max) {
     const r = mChargeFraction(charge, max);
@@ -1680,14 +1702,16 @@ function testHudLayout(R) {
 
 function testHudCapabilitiesAndRoles(R) {
   let s = newState();
-  s[H.ST_HUD_OFFSET] = 50;
+  s[H.ST_HUD_OFFSET] = 0x3f000000; // 0.5f raw float bits
   close(Number(R.hudOffset(s)), 1, 1e-6, 'hudOffset gated field ignored -> reference default 1');
   s[H.ST_CAPS] |= H.CAP_MGR_OPTIONS;
-  close(Number(R.hudOffset(s)), 0.5, 1e-6, 'hudOffset reads when CAP_MGR_OPTIONS set');
-  s[H.ST_HUD_OFFSET] = -20;
+  close(Number(R.hudOffset(s)), 0.5, 1e-6, 'hudOffset reads float bits when CAP_MGR_OPTIONS set');
+  s[H.ST_HUD_OFFSET] = -1090519040; // -0.5f raw float bits
   close(Number(R.hudOffset(s)), 0, 1e-6, 'hudOffset clamps low to 0');
-  s[H.ST_HUD_OFFSET] = 250;
+  s[H.ST_HUD_OFFSET] = 0x40200000; // 2.5f raw float bits
   close(Number(R.hudOffset(s)), 1, 1e-6, 'hudOffset clamps high to 1');
+  s[H.ST_HUD_OFFSET] = 0x3f800000; // 1.0f raw float bits
+  close(Number(R.hudOffset(s)), 1, 1e-6, 'hudOffset reads 1.0f float bits');
 
   s = newState();
   s[H.ST_CAPS] |= H.CAP_MGR_OPTIONS;
@@ -1793,7 +1817,7 @@ function testHudHitPriority(R) {
   eq(R.hudHit(os, 2, 2, 2), H.HOT_ACTIVE, 'o=0 active corner hit at 2,2');
   eq(R.hudHit(os, 3, 30, 2), H.HOT_ACTIVE, 'o=0 active corner reaches x=3');
   eq(R.hudHit(os, 398, 13.5, 2), H.HOT_PAUSE, 'o=0 pause mark shifted');
-  os[H.ST_HUD_OFFSET] = 100;
+  os[H.ST_HUD_OFFSET] = 0x3f800000; // 1.0f raw float bits
   eq(R.hudHit(os, 3, 30, 2), H.HOT_NONE, 'o=1 active corner starts at x=8');
 }
 
@@ -1919,6 +1943,22 @@ function testBarHitAndBadges(R) {
   eq(R.barHit(tw, 240, 250, 2), '3,0,2,0', 'shared bomb sits between twins');
   eq(R.barHit(tw, 284, 250, 2), '1,1,3,1', 'second character active slot visible/usable');
   eq(R.barHit(tw, 328, 250, 2), '2,1,4,1', 'second character pocket slot visible/usable');
+}
+
+function testBarKindRouting(R) {
+  eq(R.barHot(H.BAR_ACTIVE), H.HOT_ACTIVE, 'bar active kind maps to HOT_ACTIVE');
+  eq(R.barHot(H.BAR_POCKET), H.HOT_POCKET, 'bar pocket kind maps to HOT_POCKET');
+  eq(R.barHot(H.BAR_BOMB), H.HOT_BOMB, 'bar bomb kind maps to HOT_BOMB (not HOT_TRINKET)');
+  eq(R.barHot(H.BAR_SWAP_A), H.HOT_SWAP_A, 'bar swap-active maps to HOT_SWAP_A (not HOT_BOMB)');
+  eq(R.barHot(H.BAR_SWAP_P), H.HOT_SWAP_P, 'bar swap-pocket maps to HOT_SWAP_P (not HOT_BACK)');
+  eq(R.barHot(H.HOT_NONE), H.HOT_NONE, 'zero bar kind maps to HOT_NONE');
+  eq(R.barHot(99), H.HOT_NONE, 'unknown bar kind maps to HOT_NONE');
+  eq(R.hotConverts(R.barHot(H.BAR_BOMB), H.TWIN_NONE), 0,
+    'bar bomb routed to HOT_BOMB keeps immediate down (no stick convert)');
+  eq(R.hotConverts(R.barHot(H.BAR_SWAP_A), H.TWIN_NONE), 1,
+    'bar swap-active routed to HOT_SWAP_A stays tap-convertible');
+  eq(R.hotConverts(R.barHot(H.BAR_SWAP_P), H.TWIN_NONE), 1,
+    'bar swap-pocket routed to HOT_SWAP_P stays tap-convertible');
 }
 
 function testChargeBarAndBombs(R) {
@@ -2172,6 +2212,31 @@ function testStaticJavaSource() {
   // HUD hotspots + item bar: bar hit before HUD hotspot, twins disable corners
   ok(/int\[\] bar = TouchState\.barHit\(stateBuf, gx, gy, sc\);[\s\S]{0,300}?int hot = TouchState\.hudHit\(stateBuf, gx, gy, sc\);/.test(pointerDown),
     'pointerDown checks item bar before HUD hotspots');
+  const hotDown = methodBody(src, 'private void hotDown(int slot, int kind, int who)');
+  ok(/case HOT_MAP:[\s\S]{0,240}?handler\.postDelayed\(holdRun\[slot\], TouchState\.HOLD_MS\)/.test(hotDown),
+    'map hotspot schedules its hold timer so hold peeks instead of latching');
+  ok(/else if \(kind == HOT_MAP\)[\s\S]{0,160}?pHeld\[slot\] = 1;[\s\S]{0,160}?mapLatch = false;/.test(src),
+    'map hold timer marks held and clears a latched map');
+  ok(/if \(kind == HOT_MAP\)[\s\S]{0,700}?pHeld\[i\] == 0[\s\S]{0,300}?mapLatch = true;/.test(pointerUp)
+    && /if \(kind == HOT_MAP\)[\s\S]{0,900}?NativeBridge\.keyEvent\(KeyEvent\.KEYCODE_TAB, 0\);/.test(pointerUp),
+    'map lift toggles latch on quick tap and releases TAB after hold');
+  ok(/TouchState\.barHot\(bar\[0\]\); hotDown\(i, pHot\[i\]/.test(pointerDown)
+    && /pBar\[i\] = bar\[0\]/.test(pointerDown)
+    && /pHot\[i\] = TouchState\.barHot\(bar\[0\]\)/.test(pointerDown),
+    'pointerDown maps item-bar kinds to HOT_* actions before hotDown');
+  const barPressed = methodBody(src, 'private boolean barPressed(int barKind, int who)');
+  const drawItemBar = methodBody(src, 'private void drawItemBar(Canvas c)');
+  ok(/float down = barPressed\(kind, who\)/.test(drawItemBar)
+    && /int hot = TouchState\.barHot\(barKind\)/.test(barPressed)
+    && /pBar\[i\] == barKind/.test(barPressed),
+    'bar pressed feedback uses bar kind -> HOT mapping without corner cross-light');
+  ok(/static int barHot\(int barKind\)/.test(src)
+    && /case BAR_BOMB: return HOT_BOMB;/.test(src)
+    && /case BAR_SWAP_A: return HOT_SWAP_A;/.test(src)
+    && /case BAR_SWAP_P: return HOT_SWAP_P;/.test(src),
+    'TouchState.barHot maps every bar kind to its HOT action');
+  ok(/Deferred to Task 2\.3\/2\.4/.test(src),
+    'BACK any-lift/off-sticker semantics explicitly deferred to Task 2.3/2.4');
   ok(/TouchState\.barPlan\(stateBuf\)/.test(src) && /TouchState\.barLayout\(slots\)/.test(src),
     'item bar layout comes from barPlan/barLayout');
   ok(/BAR_SWAP_A[\s\S]{0,120}?!twins/ || /!twins && hasActiveSlot\(state, 0, 1\)/.test(src),
@@ -2242,6 +2307,17 @@ function testStaticJavaSource() {
   has(/hudAssets\.manifest\.goldenBombCell/, 'golden bomb cell supported');
   has(/hudAssets\.extraFont|hudAssets\.font\.draw|hudAssets\.font\.measure/, 'pack BMFont used for bomb count');
   has(/29f - fill/, 'charge bar fill drawn bottom-up 29-fill');
+  const chargeBarBody = methodBody(src, 'private void drawChargeBar(Canvas c, float gx, float gy, float fraction, int max, boolean timed)');
+  ok(/int sy = m\.chargeFull\[1\] \+ 29 - fill;/.test(chargeBarBody),
+    'charge fill source slice uses the 26-px well rows (full.y + 29 - fill)');
+  ok(!/m\.chargeFull\[1\] \+ h - fill/.test(chargeBarBody),
+    'charge fill source slice is not shifted by cell height');
+  const bombBody = methodBody(src, 'private void drawBombSlot(Canvas c, float baseX, float iconY, int bombs, boolean golden)');
+  ok(/float pickupX = baseX \+ 6f;/.test(bombBody)
+    && /pickupX = baseX \+ \(44f - sw\) \/ 2f;/.test(bombBody)
+    && /float countX = pickupX \+ 26f;/.test(bombBody)
+    && /Math\.round\(tw \* 0\.5f\)/.test(bombBody),
+    'bomb count x is pickup left edge + 26, centred with round(tw*0.5)');
   has(/chargeFill\(fraction\)/, 'charge bar fill fraction wired');
   has(/m\.chargeOverlay\(max\)/, 'charge bar notches read from manifest');
   has(/activeSpecial\(stateBuf, player, 0\)/, 'special active hides charge bar');
@@ -2255,6 +2331,8 @@ function testStaticJavaSource() {
     'HUD offset goes through capability-gated helper');
   ok(/if \(\(caps\(state\) & CAP_MGR_OPTIONS\) == 0\) return 1f;/.test(src),
     'HUD offset stays reference default while gated');
+  ok(/Float\.intBitsToFloat\(stGet\(state, ST_HUD_OFFSET\)\)/.test(src),
+    'HUD offset decodes schema slot 19 as IEEE-754 float bits');
   ok(/if \(\(caps\(state\) & CAP_PLAYER_TYPE\) == 0\) return 0;/.test(src),
     'player type read gated');
   ok(/if \(\(caps\(state\) & CAP_ACTIVE_FLAGS\) == 0\) return false;/.test(src),
@@ -2312,6 +2390,7 @@ function testStaticJavaSource() {
   nHas(/CAP_PLAYER_TYPE = 1 << 6;/, 'CAP_PLAYER_TYPE bit 6');
   nHas(/CAP_ACTIVE_FLAGS = 1 << 7;/, 'CAP_ACTIVE_FLAGS bit 7');
   nHas(/CAP_GATED_MASK = CAP_PAUSE \| CAP_MENU \| CAP_MGR_OPTIONS/, 'gated capability mask stays clear');
+  ok(!/\bhasCap\b/.test(nativeSrc), 'unused NativeBridge.hasCap helper removed');
   ok(/ST_STATE_LEN = 142;/.test(src) && /ST_PLAYER_BASE = 22, ST_PLAYER_STRIDE = 30;/.test(src)
     && /ST_ACTIVE = 2, ST_ACTIVE_STRIDE = 4;/.test(src)
     && /ST_POCKET = 18, ST_POCKET_STRIDE = 2/.test(src)
@@ -2538,6 +2617,9 @@ public final class TouchStateDriver {
                     Float.parseFloat(a[2]), Float.parseFloat(a[3]));
             return r == null ? "NONE" : joinInts(r);
         }
+        if ("barhot".equals(op)) {
+            return Integer.toString(TouchState.barHot(Integer.parseInt(a[1])));
+        }
         if ("chargefrac".equals(op)) {
             return fmt(TouchState.chargeFraction(Integer.parseInt(a[1]), Integer.parseInt(a[2])));
         }
@@ -2763,6 +2845,7 @@ testHudCapabilitiesAndRoles(recorder);
 testHudHitPriority(recorder);
 testBarPlan(recorder);
 testBarHitAndBadges(recorder);
+testBarKindRouting(recorder);
 testChargeBarAndBombs(recorder);
 testTwinActionsAndHotConverts(recorder);
 testAtlasBackAndManifest(recorder);

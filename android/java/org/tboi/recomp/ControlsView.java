@@ -114,6 +114,7 @@ public class ControlsView extends View {
     private final int[] pId = new int[MAXP];
     private final int[] pRole = new int[MAXP];   /* 0 free, 1 left stick, 2 right stick, 4 hot, 5 menu */
     private final int[] pHot = new int[MAXP];
+    private final int[] pBar = new int[MAXP];   /* original item-bar kind; 0 for HUD hotspots */
     private final int[] pWho = new int[MAXP];
     private final int[] pHeld = new int[MAXP];
     private final int[] pKeyCode = new int[MAXP];
@@ -321,7 +322,7 @@ public class ControlsView extends View {
     private int slotFor(int id) {
         for (int i = 0; i < MAXP; i++) if (pId[i] == id) return i;
         for (int i = 0; i < MAXP; i++) if (pId[i] < 0) {
-            pId[i] = id; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pWho[i] = 0;
+            pId[i] = id; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
             pHeld[i] = 0; pWipePointerKeys(i); pSwiped[i] = 0; pMoved[i] = false;
             pDownTime[i] = 0L;
             return i;
@@ -380,7 +381,8 @@ public class ControlsView extends View {
         if (i < 0) return;
         long now = SystemClock.uptimeMillis();
         pStartX[i] = x; pStartY[i] = y; pAnchorX[i] = x; pAnchorY[i] = y;
-        pMoved[i] = false; pSwiped[i] = 0; pHeld[i] = 0; pHot[i] = HOT_NONE; pWho[i] = 0;
+        pMoved[i] = false; pSwiped[i] = 0; pHeld[i] = 0; pHot[i] = HOT_NONE;
+        pBar[i] = 0; pWho[i] = 0;
         pWipePointerKeys(i);
         pDownTime[i] = now;
         if (hudShown()) {
@@ -388,10 +390,8 @@ public class ControlsView extends View {
             float sc = stageScaleCss();
             int[] bar = TouchState.barHit(stateBuf, gx, gy, sc);
             if (bar != null) {
-                pRole[i] = ROLE_HOT;
-                pHot[i] = bar[0];
-                pWho[i] = bar[3];
-                hotDown(i, bar[0], bar[3]);
+                pRole[i] = ROLE_HOT; pBar[i] = bar[0]; pWho[i] = bar[3];
+                pHot[i] = TouchState.barHot(bar[0]); hotDown(i, pHot[i], pWho[i]);
                 return;
             }
             int hot = TouchState.hudHit(stateBuf, gx, gy, sc);
@@ -454,6 +454,8 @@ public class ControlsView extends View {
             case HOT_MAP:
                 NativeBridge.keyEvent(KeyEvent.KEYCODE_TAB, 1);
                 pKeyCode[slot] = KeyEvent.KEYCODE_TAB;
+                handler.removeCallbacks(holdRun[slot]);
+                handler.postDelayed(holdRun[slot], TouchState.HOLD_MS);
                 break;
             case HOT_TWIN:
                 if (TouchState.twinRole(stateBuf) == TouchState.TWIN_FREEZE) {
@@ -480,11 +482,13 @@ public class ControlsView extends View {
         if (chosen < 0) {
             pRole[i] = ROLE_FREE;
             pHot[i] = HOT_NONE;
+            pBar[i] = 0;
             pWho[i] = 0;
             return;
         }
         pRole[i] = chosen == 0 ? ROLE_LEFT : ROLE_RIGHT;
         pHot[i] = HOT_NONE;
+        pBar[i] = 0;
         pWho[i] = 0;
     }
 
@@ -581,6 +585,9 @@ public class ControlsView extends View {
                 } else if (pHeld[i] != 0) {
                     releasePointerKey(i);
                 } else if (TouchState.isTap(now - pDownTime[i], pMoved[i], pSwiped[i] != 0, false)) {
+                    /* Deferred to Task 2.3/2.4 (shared menu core): reference
+                     * BACK fires on any lift over the sticker and cancels
+                     * off-sticker; here BACK remains a quick-tap hotspot. */
                     hotTap(kind, pWho[i]);
                 } else {
                     releasePointerKey(i);
@@ -594,7 +601,7 @@ public class ControlsView extends View {
                 }
             }
             releasePointerKey(i);
-            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pWho[i] = 0;
+            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
             pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pDownTime[i] = 0L;
             return;
         }
@@ -706,7 +713,7 @@ public class ControlsView extends View {
         for (int i = 0; i < MAXP; i++) {
             handler.removeCallbacks(holdRun[i]);
             releasePointerKey(i);
-            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pWho[i] = 0;
+            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
             pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pDownTime[i] = 0L;
         }
         if (mapLatch) {
@@ -998,8 +1005,18 @@ public class ControlsView extends View {
 
     private boolean hotPressed(int kind, int who) {
         for (int i = 0; i < MAXP; i++) {
-            if (pId[i] >= 0 && pRole[i] == ROLE_HOT && pHot[i] == kind
+            if (pId[i] >= 0 && pRole[i] == ROLE_HOT && pBar[i] == 0 && pHot[i] == kind
                     && (who < 0 || pWho[i] == who)) return true;
+        }
+        return false;
+    }
+
+    private boolean barPressed(int barKind, int who) {
+        int hot = TouchState.barHot(barKind);
+        if (hot == HOT_NONE) return false;
+        for (int i = 0; i < MAXP; i++) {
+            if (pId[i] >= 0 && pRole[i] == ROLE_HOT && pBar[i] == barKind
+                    && pHot[i] == hot && (who < 0 || pWho[i] == who)) return true;
         }
         return false;
     }
@@ -1115,7 +1132,7 @@ public class ControlsView extends View {
         float bx = bar[0], by = bar[1];
         for (int n = 0; n + 3 < plan.length; n += 4) {
             int kind = plan[n], player = plan[n + 1], slot = plan[n + 2], who = plan[n + 3];
-            float down = hotPressed(kind, who) ? 1f : 0f;
+            float down = barPressed(kind, who) ? 1f : 0f;
             float baseX = bx + slot * TouchState.BAR_SLOT;
             float itemY = by;
             float iconY = itemY + down + 2f;
@@ -1273,20 +1290,22 @@ public class ControlsView extends View {
 
     private void drawBombSlot(Canvas c, float baseX, float iconY, int bombs, boolean golden) {
         float ss = gameScaleScreen();
+        float pickupX = baseX + 6f;
         if (hudAssets != null && hudAssets.bombs != null) {
             int[] cell = golden ? hudAssets.manifest.goldenBombCell : hudAssets.manifest.bombCell;
             if (cell != null && cell.length >= 4) {
                 float sw = cell[2], sh = cell[3];
+                pickupX = baseX + (44f - sw) / 2f;
                 drawSheet(c, hudAssets.bombs, cell[0], cell[1], cell[2], cell[3],
-                        baseX + (44f - sw) / 2f, iconY, sw, sh);
+                        pickupX, iconY, sw, sh);
             } else {
-                drawVectorBomb(c, baseX + 6f, iconY, 32f, golden);
+                drawVectorBomb(c, pickupX, iconY, 32f, golden);
             }
         } else {
-            drawVectorBomb(c, baseX + 6f, iconY, 32f, golden);
+            drawVectorBomb(c, pickupX, iconY, 32f, golden);
         }
         String count = TouchState.bombCountText(bombs);
-        float countX = baseX + 26f;
+        float countX = pickupX + 26f;
         float countY = iconY + 17f;
         if (hudAssets != null && hudAssets.font != null) {
             float tw = hudAssets.font.measure(count);
@@ -1345,7 +1364,7 @@ public class ControlsView extends View {
                 }
                 int fill = TouchState.chargeFill(fraction);
                 if (fill > 0 && m.chargeFull != null && m.chargeFull.length >= 2) {
-                    int sy = m.chargeFull[1] + h - fill;
+                    int sy = m.chargeFull[1] + 29 - fill;
                     drawSheet(c, hudAssets.chargebar, m.chargeFull[0], sy, w, fill,
                             gx, gy + 29f - fill, w, fill);
                 }
@@ -1473,6 +1492,18 @@ final class TouchState {
     static final int BAR_ACTIVE = 1, BAR_POCKET = 2, BAR_BOMB = 3, BAR_SWAP_A = 4, BAR_SWAP_P = 5;
     static final float BAR_SLOT = 44f, BAR_SLOT_H = 36f, BAR_BADGE = 16f;
 
+    /** Item-bar kind -> HUD hotspot id; bar ids 1..5 collide with HOT_* raw values. */
+    static int barHot(int barKind) {
+        switch (barKind) {
+            case BAR_ACTIVE: return HOT_ACTIVE;
+            case BAR_POCKET: return HOT_POCKET;
+            case BAR_BOMB: return HOT_BOMB;
+            case BAR_SWAP_A: return HOT_SWAP_A;
+            case BAR_SWAP_P: return HOT_SWAP_P;
+            default: return HOT_NONE;
+        }
+    }
+
     /* Logical keys used by the twin action table (mapped to Android keycodes). */
     static final int KEY_SPACE = 1, KEY_Q = 2, KEY_CTRL = 3, KEY_E = 4, KEY_TAB = 5, KEY_ESC = 6;
     static final int ACTION_ITEM = 0, ACTION_POCKET = 1;
@@ -1549,9 +1580,12 @@ final class TouchState {
     }
 
     static float hudOffset(int[] state) {
-        /* Gated field: reference default 1 until CAP_MGR_OPTIONS is verified. */
+        /* Gated field: reference default 1 until CAP_MGR_OPTIONS is verified.
+         * Schema slot 19 stores the raw IEEE-754 float bits of the Manager
+         * HUD offset (docs/touch-hud.md), not a percentage. */
         if ((caps(state) & CAP_MGR_OPTIONS) == 0) return 1f;
-        return clampRange(stGet(state, ST_HUD_OFFSET) / 100f, 0f, 1f);
+        float value = Float.intBitsToFloat(stGet(state, ST_HUD_OFFSET));
+        return clampRange(value, 0f, 1f);
     }
 
     static boolean betterTwins(int[] state) {
