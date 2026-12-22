@@ -149,25 +149,31 @@ Requirements: Android NDK `29.0.14206865`, build-tools `37.0.0`, JDK 21, adb,
 rootless podman (for the Linux aarch64 baseline build), `rsvg-convert` only for
 icon regeneration, and the pinned inputs under `inputs/`, `src/erofey88/` and
 `build/isaac-work/` (not committed; see [PLAN.md](PLAN.md) for how the input is
-prepared). Two upstream host patches are tracked and must be applied in order
-to a fresh upstream clone (`src/erofey88`):
+prepared). Three upstream host patches are tracked and must be applied in
+order to a fresh upstream clone (`src/erofey88`):
 
 1. [`patches/0001-native-steamcm-android-tls.patch`](patches/0001-native-steamcm-android-tls.patch)
    — Android TLS/HTTPS transport for Steam Cloud.
 2. [`patches/0002-steam-achievements-android.patch`](patches/0002-steam-achievements-android.patch)
    — optional `isaac_fs_set_persist_observer` hook used by `android_jni.c` for
    local achievement unlock capture. Without it `libisaac.so` fails to link.
+3. [`patches/0003-steamsync-conflict-defer.patch`](patches/0003-steamsync-conflict-defer.patch)
+   — Steam Cloud conflict defer/cancel semantics and cancellation checks in
+   `native_steamsync.{c,h}`. Without it the Android Cloud menu cannot link its
+   ask/cancel hooks.
 
 ```sh
 git -C src/erofey88 apply ../../patches/0001-native-steamcm-android-tls.patch
 git -C src/erofey88 apply ../../patches/0002-steam-achievements-android.patch
+git -C src/erofey88 apply ../../patches/0003-steamsync-conflict-defer.patch
 ```
 
-Both patches can be checked without touching the tree first:
+All three patches can be checked without touching the tree first:
 
 ```sh
 git -C src/erofey88 apply --check ../../patches/0001-native-steamcm-android-tls.patch
 git -C src/erofey88 apply --check ../../patches/0002-steam-achievements-android.patch
+git -C src/erofey88 apply --check ../../patches/0003-steamsync-conflict-defer.patch
 ```
 
 ```sh
@@ -225,7 +231,7 @@ android/                                         Android platform layer + APK bu
   java/org/tboi/recomp/                          IsaacActivity, ControlsView, NativeBridge,
                                                  SteamTls, IsaacFont
   AndroidManifest.xml                            minSdk 30, targetSdk 34, INTERNET, icon
-patches/0001-native-steamcm-android-tls.patch    patch for the gitignored upstream clone
+patches/0001-native-steamcm-android-tls.patch    upstream patches (0001-0003, apply in order)
 scripts/build-android.sh                         build libisaac.so + tboi-recomp-debug.apk
 scripts/build-darkos.sh                          aarch64 Linux baseline build (podman)
 scripts/device-install.sh                        adb install + payload push + launch

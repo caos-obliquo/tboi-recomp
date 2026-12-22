@@ -285,7 +285,7 @@ not move it into this file.
 | `ISAAC_STEAM_SYNC=0` env override | `disabled` / `env_disabled` | none | none | Hard kill overrides panel setting; remove env only by explicit host action. |
 | In run (`stInRun != 0`) | chip hidden; manual API `deferred` / `in_run` | none from menu | none | Return to title/menu; automatic startup/quit sync is separate. |
 | Conflict with `ask` | `conflict`; prompt with timestamps | awaits answer | none until answer; both sides backed up before apply | Choose Keep phone / Keep Steam / Cancel. Unanswered/closed/timeout => cancel, no overwrite. |
-| Conflict with `keep_local`/`keep_remote` | `synced` only after confirmed apply, else `partial`/`failed` | yes | replaced side copied to backup first | Explicit policy; status shows backup count; never silent. |
+| Conflict with `keep_local`/`keep_remote` | `conflict` while unresolved; `synced` only after a later confirmed apply, else `partial`/`failed` | yes | replaced side copied to backup first | Explicit policy; status shows backup count; never silent. |
 | Conflict at automatic startup/quit | `conflict` / `deferred` | attempted | none | Automatic path never waits on UI; resolve manually from menu later. |
 | Partial failure (some slots fail) | `partial` / `partial_failure` | partial | failed slots untouched; successful slots only if verified | Do not claim full sync; retry failed slots. |
 | Corrupt settings state | `failed` / `state_corrupt`; defaults restored (`sync_enabled=0`, `ask`) | none until user re-enables | none | Corrupt file kept/aside for diagnosis; re-enter settings explicitly. |
@@ -437,16 +437,39 @@ implements the Java panel against these contracts.
   automatic startup pull and clean-quit push, while keeping
   `ISAAC_STEAM_SYNC=0` as the hard override. Preserve existing timeout and
   no-token skip behavior (`:124-194`).
-- Wire the conflict-ask hook (`isaac_steamsync_set_ask`, currently cleared at
-  `:179`) only for manual operations with `Ask`; automatic startup/quit uses
-  a non-interactive conflict policy (defer/no-overwrite, no UI wait). Verify
-  the upstream hook signature from the pinned upstream tree or add it in a
-  tracked upstream patch; do not guess a signature in code.
-- Back up both relevant sides to `files/game/steam-cloud-backup/<stamp>/`
-  before any explicit replace; missing cache is conflict, not overwrite.
+- Wire the conflict-ask hook (`isaac_steamsync_set_ask`) using the upstream
+  signature extended by tracked patch
+  `patches/0003-steamsync-conflict-defer.patch`. Patch 0003 gives the ask hook a
+  third outcome: `2 = defer/skip this slot` (no download, no `state_write`
+  entry, no `pending=1`, no pull marker; the pull returns
+  `ISAAC_STEAMSYNC_DEFERRED (-3)`). The Android mapping is: Java
+  `keep_remote -> 1` (cloud copy), `keep_local -> 0` (console copy),
+  `cancel/timeout/missing-cache -> 2` (defer). It also adds an optional
+  cancellation predicate checked before downloads/uploads and before writing a
+  save. Manual `Ask` installs the Java-marshalled ask; automatic startup/quit
+  installs the same hook in non-interactive defer mode (`prompt=1`, ask returns
+  defer) and never waits for UI. Any conflict/defer leaves
+  `last_result_status=conflict` (or `deferred` for a run/shutdown
+  cancellation) and never advances `last_success_epoch`.
+- Parse the engine's conflict descriptions (`describe_time`, local
+  `"%Y-%m-%d %H:%M"`) into real epoch mtimes via `mktime` local round-trip; the
+  status snapshot reports non-zero prompt timestamps (10-digit epoch
+  descriptions remain accepted as a fallback).
+- Back up all six synced slot files (`persistentgamedata1-3.dat` and
+  `gamestate1-3.dat`) to `files/game/steam-cloud-backup/<stamp>/` before any
+  explicit pull/push replace; the backup base directory rejects symlinks and
+  the manifest holds only side/slot/operation/stamp metadata. For `keep_local`
+  the cloud side is not separately downloadable before the later upload, so
+  the phone side is copied in full and the local-side backup is the documented
+  recovery copy; `keep_remote` copies the phone side before download.
+- Re-check `android_in_run_now()` before applying any conflict choice or
+  mutation, cancel pending prompts when a run starts, and defer with no save
+  mutation if a run starts during prompt wait or network work. Shutdown cancels
+  the operation and joins any in-flight manual worker before `Java_start`
+  returns.
 - Update persisted last result only after a finished attempt; `synced` and
   `last_success_epoch` require confirmed transport success for all expected
-  slots. Counts/categories only.
+  slots with no conflict/defer. Counts/categories only.
 
 ### 7.2 JNI entry points (names are the Task 3.6 contract)
 
@@ -476,8 +499,11 @@ Add to `NativeBridge.java` and `android_jni.c`:
   to `Handler(Looper.getMainLooper())` and carries a prompt id + local/remote
   timestamps; Java answers with `steamCloudResolveConflict(int promptId, int
   choice)` (`0=cancel, 1=keep_local, 2=keep_remote`), which signals the worker.
+  Native maps those choices to the patched upstream ask return
+  (`keep_remote -> 1`, `keep_local -> 0`, `cancel -> 2` defer/no mutation) and
+  rejects/cancels resolution with `-CLOUD_ERR_IN_RUN` if a run started.
   Stale/unknown prompt ids return an error and never mutate saves. Automatic
-  auto-sync passes a null/no-prompt mode.
+  auto-sync uses the non-interactive defer hook and never waits for UI.
 - All calls must be safe when `NativeBridge.start` has not run, after exit, or
   with guest memory unavailable; return defaults (`sync_enabled=0`, safe
   categories) rather than throwing or blocking.

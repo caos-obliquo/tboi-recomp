@@ -110,17 +110,22 @@ typedef struct {
     int downloaded;
     int uploaded;
     int failed_slots;
+    int is_push;
 } steam_sync_slot_counts;
+
+static void cloud_count_slot_status(int is_push, int status,
+                                    int *downloaded, int *uploaded, int *failed);
 
 static void steam_sync_slot(void *user, int slot, int status) {
     steam_sync_slot_counts *counts = (steam_sync_slot_counts *)user;
     if (counts) {
-        if (status == 2) counts->downloaded++;
-        else if (status == 3) counts->uploaded++;
-        else if (status == 5) counts->failed_slots++;
+        cloud_count_slot_status(counts->is_push, status,
+                                &counts->downloaded, &counts->uploaded,
+                                &counts->failed_slots);
     }
     static const char *const names[] = {
         "empty", "same", "downloaded", "upload", "local-only", "failed",
+        "deferred",
     };
     const char *s = (status >= 0 && status < (int)(sizeof names / sizeof names[0]))
                         ? names[status] : "?";
@@ -236,6 +241,27 @@ static int token_file_status(const char *path) {
 #define CLOUD_ASK_MODE_POLICY 1
 #define CLOUD_ASK_MODE_UI 2
 
+/* Values the native ask hook returns to the patched upstream engine
+ * (patches/0003-steamsync-conflict-defer.patch): 0 keeps the phone copy,
+ * 1 uses the cloud copy, 2 defers the slot with no save/state/marker write.
+ * Java-facing choices are 0=cancel, 1=keep_local, 2=keep_remote. */
+#define CLOUD_ASK_RET_KEEP_LOCAL 0
+#define CLOUD_ASK_RET_USE_CLOUD 1
+#define CLOUD_ASK_RET_DEFER 2
+#define CLOUD_ASK_CHOICE_CANCEL 0
+#define CLOUD_ASK_CHOICE_KEEP_LOCAL 1
+#define CLOUD_ASK_CHOICE_KEEP_REMOTE 2
+
+/* Upstream return value after a deferred pull (patch 0003). */
+#define CLOUD_SYNC_DEFERRED_RC (-3)
+
+/* Upstream slot callback statuses (native_steamsync.h) and backup filenames. */
+#define CLOUD_SLOT_DOWNLOADED 2
+#define CLOUD_SLOT_UPLOAD 3
+#define CLOUD_SLOT_FAILED 5
+#define CLOUD_SLOT_DEFERRED 6
+#define CLOUD_BACKUP_SLOTS 6
+
 typedef struct {
     int schema;
     int sync_enabled;
@@ -255,6 +281,10 @@ typedef struct {
     int initialized;
     int shutting_down;
     int operation_active;
+    int cancel_pending;
+    int cancel_on_run;
+    int (*cancel_poll)(void *);
+    void *cancel_poll_user;
     int next_prompt_id;
     int pending_prompt_id;
     int64_t prompt_local_mtime;
@@ -270,6 +300,7 @@ typedef struct {
     int failed_slots;
     int conflicts;
     int unresolved_conflict;
+    int deferred;
     int backups;
     int transport_error;  /* CLOUD_CAT_NONE/OFFLINE/TIMEOUT */
     int skip_error;       /* CLOUD_CAT_* when precheck refused the run */
@@ -630,6 +661,21 @@ static void cloud_prompt_reset(steam_cloud_state *s) {
     s->prompt_resolved = 0;
 }
 
+static void cloud_cancel_prompt_choice(steam_cloud_state *s) {
+    if (!s || s->pending_prompt_id == 0) return;
+    s->prompt_choice = CLOUD_ASK_CHOICE_CANCEL;
+    s->prompt_resolved = 1;
+}
+
+/* Run start / shutdown: cancel any pending prompt and flag the active attempt
+ * so the next stage defers without mutating saves. */
+static int cloud_cancel_for_run(steam_cloud_state *s) {
+    if (!s || !s->initialized) return 0;
+    s->cancel_pending = 1;
+    cloud_cancel_prompt_choice(s);
+    return 1;
+}
+
 static int cloud_prompt_begin(steam_cloud_state *s, int64_t local_mtime,
                               int64_t remote_mtime) {
     if (!s || !s->initialized || s->pending_prompt_id != 0) return 0;
@@ -662,9 +708,9 @@ static int cloud_prompt_abort(steam_cloud_state *s, int prompt_id) {
 
 static int cloud_prompt_wait(steam_cloud_state *s, pthread_mutex_t *mu,
                              pthread_cond_t *cv, int prompt_id, int timeout_ms) {
-    int choice = 0;
-    if (!s || !mu || !cv || prompt_id <= 0) return 0;
-    if (s->pending_prompt_id != prompt_id) return 0;
+    int choice = CLOUD_ASK_CHOICE_CANCEL;
+    if (!s || !mu || !cv || prompt_id <= 0) return CLOUD_ASK_CHOICE_CANCEL;
+    if (s->pending_prompt_id != prompt_id) return CLOUD_ASK_CHOICE_CANCEL;
     if (timeout_ms < 0) timeout_ms = 0;
     struct timespec deadline;
     clock_gettime(CLOCK_REALTIME, &deadline);
@@ -675,21 +721,92 @@ static int cloud_prompt_wait(steam_cloud_state *s, pthread_mutex_t *mu,
         deadline.tv_nsec -= 1000000000L;
     }
     while (s->pending_prompt_id == prompt_id && !s->prompt_resolved) {
-        int rc = pthread_cond_timedwait(cv, mu, &deadline);
-        if (rc == ETIMEDOUT) break;
+        if (s->cancel_pending) {
+            cloud_cancel_prompt_choice(s);
+            break;
+        }
+        if (s->cancel_poll && s->cancel_poll(s->cancel_poll_user)) {
+            s->cancel_pending = 1;
+            cloud_cancel_prompt_choice(s);
+            break;
+        }
+        struct timespec now, slice;
+        clock_gettime(CLOCK_REALTIME, &now);
+        if (now.tv_sec > deadline.tv_sec ||
+            (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+            break;
+        slice = now;
+        slice.tv_nsec += 100L * 1000000L;
+        if (slice.tv_nsec >= 1000000000L) {
+            slice.tv_sec += 1;
+            slice.tv_nsec -= 1000000000L;
+        }
+        if (slice.tv_sec > deadline.tv_sec ||
+            (slice.tv_sec == deadline.tv_sec && slice.tv_nsec > deadline.tv_nsec)) {
+            slice = deadline;
+        }
+        int rc = pthread_cond_timedwait(cv, mu, &slice);
+        if (rc == ETIMEDOUT) continue;
         if (rc != 0) break;
     }
     if (s->pending_prompt_id == prompt_id) {
-        if (s->prompt_resolved && s->prompt_choice >= 0 && s->prompt_choice <= 2)
+        if (s->prompt_resolved && s->prompt_choice >= CLOUD_ASK_CHOICE_CANCEL &&
+            s->prompt_choice <= CLOUD_ASK_CHOICE_KEEP_REMOTE)
             choice = s->prompt_choice;
         cloud_prompt_reset(s);
     }
     return choice;
 }
 
+static int cloud_parse_digits(const char *p, int n, int *out) {
+    int v = 0;
+    for (int i = 0; i < n; ++i) {
+        if (p[i] < '0' || p[i] > '9') return -1;
+        v = v * 10 + (p[i] - '0');
+    }
+    *out = v;
+    return 0;
+}
+
 static int64_t cloud_parse_desc_mtime(const char *desc) {
     if (!desc) return 0;
     const char *p = desc;
+    while (*p == ' ' || *p == '\t') ++p;
+    /* Upstream describe_time() emits localtime "%Y-%m-%d %H:%M". Accept only
+     * a valid round-tripped local date-time so callers get real epoch mtimes. */
+    if (strlen(p) == 16 && p[4] == '-' && p[7] == '-' && p[10] == ' ' &&
+        p[13] == ':') {
+        int y = 0, mo = 0, d = 0, hh = 0, mm = 0;
+        if (cloud_parse_digits(p, 4, &y) == 0 &&
+            cloud_parse_digits(p + 5, 2, &mo) == 0 &&
+            cloud_parse_digits(p + 8, 2, &d) == 0 &&
+            cloud_parse_digits(p + 11, 2, &hh) == 0 &&
+            cloud_parse_digits(p + 14, 2, &mm) == 0) {
+            struct tm tm;
+            memset(&tm, 0, sizeof tm);
+            tm.tm_year = y - 1900;
+            tm.tm_mon = mo - 1;
+            tm.tm_mday = d;
+            tm.tm_hour = hh;
+            tm.tm_min = mm;
+            tm.tm_sec = 0;
+            tm.tm_isdst = -1;
+            time_t t = mktime(&tm);
+            if (t != (time_t)-1) {
+                struct tm chk;
+                if (localtime_r(&t, &chk) != NULL &&
+                    chk.tm_year == y - 1900 && chk.tm_mon == mo - 1 &&
+                    chk.tm_mday == d && chk.tm_hour == hh && chk.tm_min == mm &&
+                    chk.tm_sec == 0) {
+                    int64_t epoch = (int64_t)t;
+                    if (epoch >= 1000000000ll && epoch <= 4102444800ll)
+                        return epoch;
+                }
+            }
+        }
+    }
+    /* Fallback: a 10-digit epoch embedded in an arbitrary description. */
+    p = desc;
     while (*p && (*p < '0' || *p > '9')) ++p;
     if (!*p) return 0;
     int digits = 0;
@@ -707,13 +824,26 @@ static int cloud_ask_mode(int manual, int policy) {
     return policy == CLOUD_POLICY_ASK ? CLOUD_ASK_MODE_UI : CLOUD_ASK_MODE_POLICY;
 }
 
+/* Java prompt choice -> upstream patched ask return value. */
+static int cloud_ask_return_for_choice(int choice) {
+    if (choice == CLOUD_ASK_CHOICE_KEEP_REMOTE) return CLOUD_ASK_RET_USE_CLOUD;
+    if (choice == CLOUD_ASK_CHOICE_KEEP_LOCAL) return CLOUD_ASK_RET_KEEP_LOCAL;
+    return CLOUD_ASK_RET_DEFER;
+}
+
+/* Automatic startup/quit path: never prompts, always defers on a conflict. */
+static int cloud_auto_conflict_return(void) {
+    return CLOUD_ASK_RET_DEFER;
+}
+
 static int cloud_explicit_policy_choice(const steam_cloud_state *s, int policy) {
-    if (!s || !s->initialized) return 0;
+    if (!s || !s->initialized) return CLOUD_ASK_RET_DEFER;
     if (policy != CLOUD_POLICY_KEEP_LOCAL && policy != CLOUD_POLICY_KEEP_REMOTE)
-        return 0;
+        return CLOUD_ASK_RET_DEFER;
     /* A missing sync cache/baseline is a conflict, never permission to overwrite. */
-    if (s->last_success_epoch <= 0) return 0;
-    return policy == CLOUD_POLICY_KEEP_LOCAL ? 1 : 2;
+    if (s->last_success_epoch <= 0) return CLOUD_ASK_RET_DEFER;
+    return policy == CLOUD_POLICY_KEEP_LOCAL ? CLOUD_ASK_RET_KEEP_LOCAL
+                                             : CLOUD_ASK_RET_USE_CLOUD;
 }
 
 static int cloud_request_manual(steam_cloud_state *s, int env_disabled,
@@ -727,7 +857,22 @@ static int cloud_request_manual(steam_cloud_state *s, int env_disabled,
     if (token_state == 0) return -CLOUD_ERR_NO_TOKEN;
     if (token_state < 0) return -CLOUD_ERR_TOKEN_INVALID;
     s->operation_active = 1;
+    s->cancel_pending = 0;
+    s->cancel_on_run = 1;
     return CLOUD_OK;
+}
+
+/* Slot status counting for the sync logs/result snapshot. A pull's
+ * ISAAC_SYNC_SLOT_UPLOAD means "pending upload at exit", not an upload that
+ * happened, so only a push run counts uploaded slots. */
+static void cloud_count_slot_status(int is_push, int status,
+                                    int *downloaded, int *uploaded, int *failed) {
+    if (!downloaded || !uploaded || !failed) return;
+    if (status == CLOUD_SLOT_DOWNLOADED) (*downloaded)++;
+    else if (status == CLOUD_SLOT_UPLOAD) {
+        if (is_push) (*uploaded)++;
+    } else if (status == CLOUD_SLOT_FAILED) (*failed)++;
+    else if (status == CLOUD_SLOT_DEFERRED) { /* counted as a conflict by ask */ }
 }
 
 static int cloud_clamp_int(int v) {
@@ -824,9 +969,14 @@ static int cloud_finish_attempt(steam_cloud_state *s, int64_t now,
                 status = CLOUD_STATUS_FAILED;
                 break;
         }
-    } else if (r->unresolved_conflict) {
+    } else if (r->unresolved_conflict || r->conflicts > 0) {
+        /* Any conflict (deferred or resolved) must not claim a clean sync or
+         * advance last_success_epoch. */
         status = CLOUD_STATUS_CONFLICT;
         error = CLOUD_CAT_CONFLICT;
+    } else if (r->deferred || r->rc == CLOUD_SYNC_DEFERRED_RC) {
+        status = CLOUD_STATUS_DEFERRED;
+        error = CLOUD_CAT_IN_RUN;
     } else if (r->rc != 0 || r->failed_slots > 0) {
         if (r->downloaded > 0 || r->uploaded > 0) {
             status = CLOUD_STATUS_PARTIAL;
@@ -852,6 +1002,8 @@ static int cloud_finish_attempt(steam_cloud_state *s, int64_t now,
     s->last_conflicts = cloud_clamp_int(r->conflicts);
     s->last_backups = cloud_clamp_int(r->backups);
     s->operation_active = 0;
+    s->cancel_pending = 0;
+    s->cancel_on_run = 0;
     cloud_prompt_reset(s);
     return cloud_settings_save(s);
 }
@@ -895,7 +1047,14 @@ static int cloud_copy_save_file(const char *src, const char *dst) {
     return 0;
 }
 
-/* Copies local persistentgamedata1..3.dat into
+static const char *const cloud_backup_slot_names[CLOUD_BACKUP_SLOTS] = {
+    "persistentgamedata1.dat", "persistentgamedata2.dat",
+    "persistentgamedata3.dat", "gamestate1.dat",
+    "gamestate2.dat", "gamestate3.dat",
+};
+
+/* Copies all six local synced slot files (persistentgamedata1..3.dat and
+ * gamestate1..3.dat, matching upstream SLOTS) into
  * <app_dir>/steam-cloud-backup/<UTC-stamp>/ before an explicit replace and
  * writes a metadata-only manifest. Returns copied file count or -1. */
 static int cloud_backup_saves(const char *app_dir, const char *saves_dir,
@@ -932,10 +1091,11 @@ static int cloud_backup_saves(const char *app_dir, const char *saves_dir,
     if (!made) return -1;
     (void)chmod(dir, 0700);
     int copies = 0;
-    int copied[4] = {0, 0, 0, 0};
-    for (int slot = 1; slot <= 3; ++slot) {
-        char name[64], src[4096], dst[4096];
-        snprintf(name, sizeof name, "persistentgamedata%d.dat", slot);
+    int copied[CLOUD_BACKUP_SLOTS];
+    memset(copied, 0, sizeof copied);
+    for (int slot = 0; slot < CLOUD_BACKUP_SLOTS; ++slot) {
+        const char *name = cloud_backup_slot_names[slot];
+        char src[4096], dst[4096];
         if (cloud_path_join(src, sizeof src, saves_dir, name) != 0 ||
             cloud_path_join(dst, sizeof dst, dir, name) != 0)
             return -1;
@@ -954,10 +1114,10 @@ static int cloud_backup_saves(const char *app_dir, const char *saves_dir,
                       "schema=1\nside=local\noperation=%s\nstamp=%s\n",
                       op, stamp);
     if (mn <= 0 || (size_t)mn >= sizeof manifest) return -1;
-    for (int slot = 1; slot <= 3; ++slot) {
+    for (int slot = 0; slot < CLOUD_BACKUP_SLOTS; ++slot) {
         if (!copied[slot]) continue;
         int add = snprintf(manifest + mn, sizeof manifest - (size_t)mn,
-                           "slot=%d\n", slot);
+                           "slot=%d\n", slot + 1);
         if (add <= 0 || (size_t)add >= sizeof manifest - (size_t)mn) return -1;
         mn += add;
     }
@@ -983,6 +1143,10 @@ static int cloud_backup_saves(const char *app_dir, const char *saves_dir,
 static steam_cloud_state g_steam_cloud;
 static pthread_mutex_t g_steam_cloud_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_steam_cloud_cond = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t g_cloud_worker_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_cloud_worker_thread;
+static int g_cloud_worker_joinable;
+static int g_cloud_worker_finished;
 
 #define CLOUD_BRIDGE_CLASS "org/tboi/recomp/NativeBridge"
 #define CLOUD_BRIDGE_METHOD "steamCloudOnConflict"
@@ -1108,29 +1272,68 @@ typedef struct {
     int policy;
 } steam_sync_ask_ctx;
 
-/* Conflict ask hook (verified upstream signature):
+static int steam_sync_in_run_poll(void *user) {
+    (void)user;
+    return android_in_run_now();
+}
+
+/* Cancellation predicate passed to the patched upstream engine (patch 0003):
+ * checked before prompt/mutation stages so a run start or shutdown defers
+ * with no save write. Manual runs cancel on in-run; automatic startup/quit
+ * cancels only on shutdown/cancel requests. */
+static int steam_sync_cancel_requested(void *user) {
+    (void)user;
+    int cancel = 0;
+    int check_run = 0;
+    pthread_mutex_lock(&g_steam_cloud_lock);
+    if (!g_steam_cloud.initialized || g_steam_cloud.shutting_down ||
+        g_steam_cloud.cancel_pending) {
+        cancel = 1;
+    }
+    check_run = g_steam_cloud.cancel_on_run;
+    pthread_mutex_unlock(&g_steam_cloud_lock);
+    if (!cancel && check_run && android_in_run_now()) cancel = 1;
+    return cancel;
+}
+
+/* Conflict ask hook (verified upstream signature, extended by patch 0003):
  * int (*isaac_steamsync_ask_fn)(void *user, const char *slot,
  *                               const char *local_desc, const char *cloud_desc)
  * Runs on the sync worker only. It never writes saves or files; UI mode
  * marshals a prompt id/timestamps to Java and waits on the condition variable.
- * Return: 0 = cancel/defer (no mutation), 1 = keep local, 2 = keep remote. */
+ * Return (upstream): 0 = keep the phone copy, 1 = use the cloud copy,
+ * 2 = defer/skip this slot with no save/state/marker mutation. */
 static int steam_sync_ask(void *user, const char *slot,
                           const char *local_desc, const char *cloud_desc) {
     (void)slot;
     steam_sync_ask_ctx *ctx = (steam_sync_ask_ctx *)user;
-    if (!ctx || !ctx->result) return 0;
+    if (!ctx || !ctx->result) return CLOUD_ASK_RET_DEFER;
     ctx->result->conflicts++;
     int mode = cloud_ask_mode(ctx->manual, ctx->policy);
+    if (ctx->manual && android_in_run_now()) {
+        ctx->result->unresolved_conflict = 1;
+        ctx->result->deferred = 1;
+        return CLOUD_ASK_RET_DEFER;
+    }
     if (mode == CLOUD_ASK_MODE_NONE) {
         ctx->result->unresolved_conflict = 1;
-        return 0;
+        ctx->result->deferred = 1;
+        return cloud_auto_conflict_return();
     }
     if (mode == CLOUD_ASK_MODE_POLICY) {
         pthread_mutex_lock(&g_steam_cloud_lock);
-        int choice = cloud_explicit_policy_choice(&g_steam_cloud, ctx->policy);
+        int cancelled = !g_steam_cloud.initialized || g_steam_cloud.shutting_down ||
+                        g_steam_cloud.cancel_pending;
+        int decision = cancelled ? CLOUD_ASK_RET_DEFER
+                                 : cloud_explicit_policy_choice(&g_steam_cloud,
+                                                                ctx->policy);
         pthread_mutex_unlock(&g_steam_cloud_lock);
-        if (choice <= 0) ctx->result->unresolved_conflict = 1;
-        return choice;
+        if (android_in_run_now() || decision == CLOUD_ASK_RET_DEFER) {
+            ctx->result->unresolved_conflict = 1;
+            ctx->result->deferred = 1;
+            return CLOUD_ASK_RET_DEFER;
+        }
+        return decision;
     }
     int64_t local_m = cloud_parse_desc_mtime(local_desc);
     int64_t remote_m = cloud_parse_desc_mtime(cloud_desc);
@@ -1139,22 +1342,35 @@ static int steam_sync_ask(void *user, const char *slot,
     pthread_mutex_unlock(&g_steam_cloud_lock);
     if (prompt_id <= 0) {
         ctx->result->unresolved_conflict = 1;
-        return 0;
+        ctx->result->deferred = 1;
+        return CLOUD_ASK_RET_DEFER;
     }
     if (!steam_cloud_notify_java(prompt_id, local_m, remote_m)) {
         pthread_mutex_lock(&g_steam_cloud_lock);
         (void)cloud_prompt_abort(&g_steam_cloud, prompt_id);
         pthread_mutex_unlock(&g_steam_cloud_lock);
         ctx->result->unresolved_conflict = 1;
-        return 0;
+        ctx->result->deferred = 1;
+        return CLOUD_ASK_RET_DEFER;
     }
     pthread_mutex_lock(&g_steam_cloud_lock);
     int choice = cloud_prompt_wait(&g_steam_cloud, &g_steam_cloud_lock,
                                    &g_steam_cloud_cond, prompt_id,
                                    CLOUD_PROMPT_TIMEOUT_MS);
+    int cancelled = !g_steam_cloud.initialized || g_steam_cloud.shutting_down ||
+                    g_steam_cloud.cancel_pending;
     pthread_mutex_unlock(&g_steam_cloud_lock);
-    if (choice <= 0) ctx->result->unresolved_conflict = 1;
-    return choice;
+    if (cancelled || android_in_run_now()) {
+        ctx->result->unresolved_conflict = 1;
+        ctx->result->deferred = 1;
+        return CLOUD_ASK_RET_DEFER;
+    }
+    int ret = cloud_ask_return_for_choice(choice);
+    if (ret == CLOUD_ASK_RET_DEFER) {
+        ctx->result->unresolved_conflict = 1;
+        ctx->result->deferred = 1;
+    }
+    return ret;
 }
 
 /* Runs the existing sync engine with optional manual conflict handling. The
@@ -1203,22 +1419,21 @@ static int steam_sync_run_options(int push, const char *internal_game, const cha
 
     steam_sync_slot_counts slot_counts;
     memset(&slot_counts, 0, sizeof slot_counts);
+    slot_counts.is_push = push ? 1 : 0;
     steam_sync_ask_ctx ask_ctx;
     memset(&ask_ctx, 0, sizeof ask_ctx);
     ask_ctx.result = result;
     ask_ctx.manual = manual;
     ask_ctx.policy = policy;
-    int mode = cloud_ask_mode(manual, policy);
 
     isaac_steamcm_set_log(steam_sync_log, NULL);
     isaac_steamsync_set_log(steam_sync_log, NULL);
     isaac_steamsync_set_slot_fn(steam_sync_slot, &slot_counts);
     isaac_steamsync_set_own_fn(steam_sync_own, NULL);
-    if (mode != CLOUD_ASK_MODE_NONE) {
-        isaac_steamsync_set_ask(steam_sync_ask, &ask_ctx);
-    } else {
-        isaac_steamsync_set_ask(NULL, NULL);
-    }
+    /* Both manual and automatic paths install the ask hook so a conflict can
+     * defer cleanly (patch 0003; automatic mode never waits for UI input). */
+    isaac_steamsync_set_ask(steam_sync_ask, &ask_ctx);
+    isaac_steamsync_set_cancel(steam_sync_cancel_requested, NULL);
 
     struct timespec started;
     clock_gettime(CLOCK_MONOTONIC, &started);
@@ -1228,7 +1443,7 @@ static int steam_sync_run_options(int push, const char *internal_game, const cha
     cfg.save_dir = saves;
     cfg.steamid = steamid;
     cfg.token = token;
-    cfg.prompt = (mode != CLOUD_ASK_MODE_NONE) ? 1 : 0;
+    cfg.prompt = 1;
     cfg.timeout_ms = 20000;
     cfg.keep_pull_marker = 0;
     int rc = push ? isaac_steamsync_push(&cfg) : isaac_steamsync_pull(&cfg);
@@ -1240,12 +1455,15 @@ static int steam_sync_run_options(int push, const char *internal_game, const cha
         result->downloaded = slot_counts.downloaded;
         result->uploaded = slot_counts.uploaded;
         result->failed_slots = slot_counts.failed_slots;
-        if (rc != 0 && result->transport_error == CLOUD_CAT_NONE) {
+        if (rc == CLOUD_SYNC_DEFERRED_RC) result->deferred = 1;
+        if (rc != 0 && rc != CLOUD_SYNC_DEFERRED_RC &&
+            result->transport_error == CLOUD_CAT_NONE) {
             result->transport_error = elapsed_ms >= 19000L ? CLOUD_CAT_TIMEOUT
                                                            : CLOUD_CAT_OFFLINE;
         }
     }
     isaac_steamsync_set_ask(NULL, NULL);
+    isaac_steamsync_set_cancel(NULL, NULL);
     isaac_steamsync_set_slot_fn(steam_sync_slot, NULL);
     fprintf(stderr, "[steam-sync] %s done: rc=%d\n", push ? "push" : "pull", rc);
     fflush(stderr);
@@ -1270,7 +1488,12 @@ static int steam_sync_run(int push, const char *internal_game, const char *saves
         enabled = g_steam_cloud.sync_enabled ? 1 : 0;
         busy = g_steam_cloud.operation_active;
         shutting = g_steam_cloud.shutting_down;
-        if (enabled && !busy && !shutting) g_steam_cloud.operation_active = 1;
+        if (enabled && !busy && !shutting) {
+            g_steam_cloud.operation_active = 1;
+            g_steam_cloud.cancel_pending = 0;
+            g_steam_cloud.cancel_on_run = 0;
+            g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
+        }
     }
     pthread_mutex_unlock(&g_steam_cloud_lock);
     if (!init) {
@@ -1332,9 +1555,32 @@ static void steam_cloud_worker_finish(cloud_attempt_result *res) {
     steam_cloud_log_last_result();
 }
 
+static void steam_cloud_worker_mark_finished(void) {
+    pthread_mutex_lock(&g_cloud_worker_lock);
+    g_cloud_worker_finished = 1;
+    pthread_mutex_unlock(&g_cloud_worker_lock);
+}
+
+static void steam_cloud_reap_worker(void) {
+    pthread_t thread;
+    int have = 0;
+    pthread_mutex_lock(&g_cloud_worker_lock);
+    if (g_cloud_worker_joinable && g_cloud_worker_finished) {
+        thread = g_cloud_worker_thread;
+        g_cloud_worker_joinable = 0;
+        g_cloud_worker_finished = 0;
+        have = 1;
+    }
+    pthread_mutex_unlock(&g_cloud_worker_lock);
+    if (have) pthread_join(thread, NULL);
+}
+
 static void *steam_cloud_worker(void *arg) {
     steam_cloud_job *job = (steam_cloud_job *)arg;
-    if (!job) return NULL;
+    if (!job) {
+        steam_cloud_worker_mark_finished();
+        return NULL;
+    }
     int init = 0, enabled = 0, policy = CLOUD_POLICY_ASK, shutting = 0;
     pthread_mutex_lock(&g_steam_cloud_lock);
     init = g_steam_cloud.initialized;
@@ -1342,6 +1588,7 @@ static void *steam_cloud_worker(void *arg) {
         enabled = g_steam_cloud.sync_enabled ? 1 : 0;
         policy = g_steam_cloud.conflict_policy;
         shutting = g_steam_cloud.shutting_down;
+        g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
     }
     pthread_mutex_unlock(&g_steam_cloud_lock);
 
@@ -1350,6 +1597,7 @@ static void *steam_cloud_worker(void *arg) {
     res.transport_error = CLOUD_CAT_NONE;
     if (!init) {
         free(job);
+        steam_cloud_worker_mark_finished();
         return NULL;
     }
     int env_disabled = steam_sync_disabled();
@@ -1366,6 +1614,7 @@ static void *steam_cloud_worker(void *arg) {
         res.skip_error = skip;
         steam_cloud_worker_finish(&res);
         free(job);
+        steam_cloud_worker_mark_finished();
         return NULL;
     }
 
@@ -1376,67 +1625,98 @@ static void *steam_cloud_worker(void *arg) {
         res.skip_error = CLOUD_CAT_SAVE_INVALID;
         steam_cloud_worker_finish(&res);
         free(job);
+        steam_cloud_worker_mark_finished();
         return NULL;
     }
     res.backups = backups;
+    /* Re-check after the backup stage: a run may have started while the
+     * files were copied, and must defer before any network/save mutation. */
+    if (android_in_run_now()) {
+        res.skip_error = CLOUD_CAT_IN_RUN;
+        steam_cloud_worker_finish(&res);
+        free(job);
+        steam_cloud_worker_mark_finished();
+        return NULL;
+    }
     int rc = steam_sync_run_options(job->push, job->internal_game, job->saves,
                                     1, policy, &res);
     res.rc = rc;
     steam_cloud_worker_finish(&res);
     free(job);
+    steam_cloud_worker_mark_finished();
     return NULL;
 }
 
 static jint steam_cloud_request_manual(int push) {
+    steam_cloud_reap_worker();
     int env_disabled = steam_sync_disabled();
     int in_run = android_in_run_now();
     int token_state = 0;
     int rc;
-    char app[4096], saves[4096];
-    app[0] = 0;
-    saves[0] = 0;
+    steam_cloud_job *job = (steam_cloud_job *)calloc(1, sizeof *job);
+    if (!job) return (jint)(-CLOUD_ERR_IO);
     pthread_mutex_lock(&g_steam_cloud_lock);
     if (g_steam_cloud.initialized) {
         token_state = cloud_token_state_for_dir(g_steam_cloud.app_dir);
     }
     rc = cloud_request_manual(&g_steam_cloud, env_disabled, in_run, token_state);
     if (rc == CLOUD_OK) {
-        snprintf(app, sizeof app, "%s", g_steam_cloud.app_dir);
-        snprintf(saves, sizeof saves, "%s", g_steam_cloud.saves_dir);
+        job->push = push;
+        snprintf(job->internal_game, sizeof job->internal_game, "%s",
+                 g_steam_cloud.app_dir);
+        snprintf(job->saves, sizeof job->saves, "%s", g_steam_cloud.saves_dir);
+        g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
+        pthread_t worker;
+        int started = 0;
+        pthread_mutex_lock(&g_cloud_worker_lock);
+        g_cloud_worker_finished = 0;
+        if (pthread_create(&worker, NULL, steam_cloud_worker, job) == 0) {
+            g_cloud_worker_thread = worker;
+            g_cloud_worker_joinable = 1;
+            started = 1;
+        }
+        pthread_mutex_unlock(&g_cloud_worker_lock);
+        if (!started) {
+            if (g_steam_cloud.initialized) g_steam_cloud.operation_active = 0;
+            rc = -CLOUD_ERR_IO;
+        }
     }
     pthread_mutex_unlock(&g_steam_cloud_lock);
-    if (rc != CLOUD_OK) return (jint)rc;
-    steam_cloud_job *job = (steam_cloud_job *)calloc(1, sizeof *job);
-    if (!job) {
-        pthread_mutex_lock(&g_steam_cloud_lock);
-        if (g_steam_cloud.initialized) g_steam_cloud.operation_active = 0;
-        pthread_mutex_unlock(&g_steam_cloud_lock);
-        return (jint)(-CLOUD_ERR_IO);
-    }
-    job->push = push;
-    snprintf(job->internal_game, sizeof job->internal_game, "%s", app);
-    snprintf(job->saves, sizeof job->saves, "%s", saves);
-    pthread_t worker;
-    if (pthread_create(&worker, NULL, steam_cloud_worker, job) != 0) {
+    if (rc != CLOUD_OK) {
         free(job);
-        pthread_mutex_lock(&g_steam_cloud_lock);
-        if (g_steam_cloud.initialized) g_steam_cloud.operation_active = 0;
-        pthread_mutex_unlock(&g_steam_cloud_lock);
-        return (jint)(-CLOUD_ERR_IO);
+        return (jint)rc;
     }
-    pthread_detach(worker);
     return (jint)CLOUD_OK;
 }
 
 static void steam_cloud_shutdown(void) {
     pthread_mutex_lock(&g_steam_cloud_lock);
+    g_steam_cloud.shutting_down = 1;
+    g_steam_cloud.cancel_pending = 1;
+    cloud_cancel_prompt_choice(&g_steam_cloud);
+    pthread_cond_broadcast(&g_steam_cloud_cond);
+    pthread_mutex_unlock(&g_steam_cloud_lock);
+
+    /* Join any in-flight manual worker after cancellation so no
+     * save-mutating worker can outlive Java_start. */
+    pthread_t thread;
+    int have = 0;
+    pthread_mutex_lock(&g_cloud_worker_lock);
+    if (g_cloud_worker_joinable) {
+        thread = g_cloud_worker_thread;
+        g_cloud_worker_joinable = 0;
+        g_cloud_worker_finished = 0;
+        have = 1;
+    }
+    pthread_mutex_unlock(&g_cloud_worker_lock);
+    if (have) pthread_join(thread, NULL);
+
+    pthread_mutex_lock(&g_steam_cloud_lock);
     if (g_steam_cloud.initialized) {
-        g_steam_cloud.shutting_down = 1;
-        if (g_steam_cloud.pending_prompt_id != 0) {
-            g_steam_cloud.prompt_choice = 0;
-            g_steam_cloud.prompt_resolved = 1;
-            pthread_cond_broadcast(&g_steam_cloud_cond);
-        }
+        g_steam_cloud.operation_active = 0;
+        g_steam_cloud.cancel_pending = 0;
+        g_steam_cloud.cancel_on_run = 0;
+        cloud_prompt_reset(&g_steam_cloud);
         g_steam_cloud.initialized = 0;
     }
     pthread_mutex_unlock(&g_steam_cloud_lock);
@@ -1463,6 +1743,12 @@ Java_org_tboi_recomp_NativeBridge_steamCloudStatus(JNIEnv *env, jclass cls,
     pthread_mutex_lock(&g_steam_cloud_lock);
     if (g_steam_cloud.initialized) {
         token_state = cloud_token_state_for_dir(g_steam_cloud.app_dir);
+        g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
+        if (in_run && (g_steam_cloud.operation_active ||
+                       g_steam_cloud.pending_prompt_id != 0)) {
+            if (cloud_cancel_for_run(&g_steam_cloud))
+                pthread_cond_broadcast(&g_steam_cloud_cond);
+        }
     }
     cloud_fill_status(&g_steam_cloud, env_disabled, in_run, token_state, buf);
     pthread_mutex_unlock(&g_steam_cloud_lock);
@@ -1511,9 +1797,18 @@ Java_org_tboi_recomp_NativeBridge_steamCloudResolveConflict(JNIEnv *env, jclass 
                                                             jint promptId, jint choice) {
     (void)env; (void)cls;
     if (choice < 0 || choice > 2) return (jint)(-CLOUD_ERR_BAD_ARG);
+    /* Re-check before applying a choice: a run may have started while the
+     * prompt was on screen. Cancel/defer instead of mutating saves. */
+    int in_run = android_in_run_now();
     pthread_mutex_lock(&g_steam_cloud_lock);
-    int rc = cloud_resolve_prompt(&g_steam_cloud, (int)promptId, (int)choice);
-    if (rc == CLOUD_OK) pthread_cond_broadcast(&g_steam_cloud_cond);
+    int rc;
+    if (in_run) {
+        (void)cloud_cancel_for_run(&g_steam_cloud);
+        rc = -CLOUD_ERR_IN_RUN;
+    } else {
+        rc = cloud_resolve_prompt(&g_steam_cloud, (int)promptId, (int)choice);
+    }
+    pthread_cond_broadcast(&g_steam_cloud_cond);
     pthread_mutex_unlock(&g_steam_cloud_lock);
     return (jint)rc;
 }
@@ -2021,6 +2316,8 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
      * defaults (sync OFF, Ask) and keeps the bad file aside. */
     pthread_mutex_lock(&g_steam_cloud_lock);
     cloud_state_init(&g_steam_cloud, internal_game, saves);
+    g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
+    g_steam_cloud.cancel_poll_user = NULL;
     int cloud_init_ok = g_steam_cloud.initialized;
     int cloud_corrupt = g_steam_cloud.settings_corrupt;
     pthread_mutex_unlock(&g_steam_cloud_lock);

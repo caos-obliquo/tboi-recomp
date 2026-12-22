@@ -22,10 +22,15 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_PATH = SCRIPT_DIR / "push-steam-token.sh"
 REPO_ROOT = SCRIPT_DIR.parent
 JNI_C_PATH = REPO_ROOT / "android" / "android_jni.c"
+UPSTREAM_ROOT = REPO_ROOT / "src" / "erofey88"
 UPSTREAM_SYNC_C = (
-    REPO_ROOT / "src" / "erofey88" / "sources" / "isaac-switch-native"
+    UPSTREAM_ROOT / "sources" / "isaac-switch-native"
     / "host" / "native" / "native_steamsync.c"
 )
+UPSTREAM_SYNC_H = UPSTREAM_SYNC_C.with_suffix(".h")
+PATCH3_PATH = REPO_ROOT / "patches" / "0003-steamsync-conflict-defer.patch"
+README_PATH = REPO_ROOT / "README.md"
+CLOUD_DOC_PATH = REPO_ROOT / "docs" / "steam-cloud-menu.md"
 
 FAKE_ADB_SCRIPT = r"""#!/usr/bin/env python3
 import base64
@@ -482,6 +487,42 @@ int main(int argc, char **argv) {
                    (long long)cloud_parse_desc_mtime(argv[i]));
         return 0;
     }
+    if (!strcmp(cmd, "askmap")) {
+        for (int p = 0; p <= 3; ++p)
+            printf("choice %d=%d\n", p, cloud_ask_return_for_choice(p));
+        printf("auto=%d\n", cloud_auto_conflict_return());
+        return 0;
+    }
+    if (!strcmp(cmd, "cancel")) {
+        if (argc < 3) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+        pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+        int id = cloud_prompt_begin(&s, 1700000000, 1700000100);
+        int cancelled = cloud_cancel_for_run(&s);
+        int choice;
+        pthread_mutex_lock(&mu);
+        choice = cloud_prompt_wait(&s, &mu, &cv, id, 1000);
+        pthread_mutex_unlock(&mu);
+        int out[CLOUD_STATUS_LEN];
+        cloud_fill_status(&s, 0, 0, 1, out);
+        printf("cancel=%d choice=%d pending=%d cancel_pending=%d flags=%d\n",
+               cancelled, choice, s.pending_prompt_id, s.cancel_pending, out[1]);
+        return 0;
+    }
+    if (!strcmp(cmd, "slotcount")) {
+        for (int is_push = 0; is_push <= 1; ++is_push) {
+            int d = 0, u = 0, f = 0;
+            cloud_count_slot_status(is_push, CLOUD_SLOT_DOWNLOADED, &d, &u, &f);
+            cloud_count_slot_status(is_push, CLOUD_SLOT_UPLOAD, &d, &u, &f);
+            cloud_count_slot_status(is_push, CLOUD_SLOT_UPLOAD, &d, &u, &f);
+            cloud_count_slot_status(is_push, CLOUD_SLOT_FAILED, &d, &u, &f);
+            cloud_count_slot_status(is_push, CLOUD_SLOT_DEFERRED, &d, &u, &f);
+            printf("push=%d d=%d u=%d f=%d\n", is_push, d, u, f);
+        }
+        return 0;
+    }
     if (!strcmp(cmd, "prompt")) {
         if (argc < 3) return 2;
         steam_cloud_state s;
@@ -544,6 +585,10 @@ int main(int argc, char **argv) {
             r.rc = -1; r.transport_error = CLOUD_CAT_TIMEOUT;
         } else if (!strcmp(kind, "conflict")) {
             r.rc = 0; r.conflicts = 1; r.unresolved_conflict = 1; r.backups = 2;
+        } else if (!strcmp(kind, "resolved_conflict")) {
+            r.rc = 0; r.conflicts = 1; r.unresolved_conflict = 0; r.backups = 2;
+        } else if (!strcmp(kind, "deferred")) {
+            r.rc = CLOUD_SYNC_DEFERRED_RC; r.deferred = 1;
         } else if (!strcmp(kind, "skip_no_token")) {
             r.rc = -1; r.skip_error = CLOUD_CAT_NO_TOKEN;
         } else if (!strcmp(kind, "skip_in_run")) {
@@ -822,11 +867,13 @@ class SteamCloudNativeSettingsTest(unittest.TestCase):
         self.assertIn("norm 2=2", out)
         self.assertIn("norm 3=0", out)
         self.assertIn("norm 99=0", out)
-        self.assertIn("choice0 1=0", out)
-        self.assertIn("choice0 2=0", out)
-        # Upstream ask contract (native_steamsync.c:472): `g_ask(...) != 0`
-        # means "use the cloud copy"; 0 means "keep the console copy".
-        # keep_local must therefore be 0 and keep_remote nonzero (1).
+        # Missing sync cache is always defer (2), never an overwrite.
+        self.assertIn("choice0 0=2", out)
+        self.assertIn("choice0 1=2", out)
+        self.assertIn("choice0 2=2", out)
+        # Patched upstream ask contract (patch 0003): 0 = keep the phone copy,
+        # 1 = use the cloud copy, 2 = defer with no mutation. keep_local must
+        # therefore be 0 and keep_remote 1.
         self.assertIn("choice1 1=0", out)
         self.assertIn("choice1 2=1", out)
         self.assertIn("askmode 0 0=0", out)
@@ -835,6 +882,33 @@ class SteamCloudNativeSettingsTest(unittest.TestCase):
         self.assertIn("askmode 1 0=2", out)
         self.assertIn("askmode 1 1=1", out)
         self.assertIn("askmode 1 2=1", out)
+
+    def test_ask_choice_maps_to_upstream_boolean_and_defer(self) -> None:
+        app, _ = self.make_dirs()
+        out = self.harness.run("askmap", app).stdout
+        # Java choices: 0=cancel, 1=keep_local, 2=keep_remote.
+        # Patched upstream ask return: 0=keep_local, 1=use_cloud, 2=defer.
+        self.assertIn("choice 0=2", out)
+        self.assertIn("choice 1=0", out)
+        self.assertIn("choice 2=1", out)
+        self.assertIn("choice 3=2", out)
+        # Automatic startup/quit path always defers on conflict.
+        self.assertIn("auto=2", out)
+
+    def test_cancel_for_run_resolves_pending_prompt_without_mutation(self) -> None:
+        app, _ = self.make_dirs()
+        out = self.harness.run("cancel", app).stdout.strip()
+        # Prompt resolved as cancel (choice 0), pending reset, cancel flag set,
+        # and conflict-pending flag cleared from the status snapshot.
+        self.assertEqual(out, "cancel=1 choice=0 pending=0 cancel_pending=1 flags=12")
+
+    def test_slot_status_counting_ignores_pull_upload_pending(self) -> None:
+        app, _ = self.make_dirs()
+        out = self.harness.run("slotcount", app).stdout
+        # A pull's ISAAC_SYNC_SLOT_UPLOAD is "pending upload at exit", not an
+        # upload that already happened; only a push counts uploaded slots.
+        self.assertIn("push=0 d=1 u=0 f=1", out)
+        self.assertIn("push=1 d=1 u=2 f=1", out)
 
     def test_manual_request_gates(self) -> None:
         app, _ = self.make_dirs()
@@ -875,6 +949,8 @@ class SteamCloudNativeSettingsTest(unittest.TestCase):
             ("partial", 2, 9),
             ("timeout", 6, 2),
             ("conflict", 3, 8),
+            ("resolved_conflict", 3, 8),
+            ("deferred", 4, 7),
             ("skip_no_token", 5, 3),
             ("skip_in_run", 4, 7),
         ):
@@ -969,6 +1045,31 @@ class SteamCloudNativeSettingsTest(unittest.TestCase):
         dirs = sorted(p.name for p in base.iterdir() if p.is_dir())
         self.assertEqual(len(dirs), 2)
         self.assertIn("20231114T221320Z-1", dirs)
+
+    def test_backup_includes_all_six_synced_slot_files(self) -> None:
+        app, saves = self.make_dirs()
+        names = [
+            "persistentgamedata1.dat", "persistentgamedata2.dat",
+            "persistentgamedata3.dat", "gamestate1.dat",
+            "gamestate2.dat", "gamestate3.dat",
+        ]
+        for idx, name in enumerate(names, start=1):
+            (saves / name).write_bytes(f"save-{idx}".encode("ascii"))
+        now = 1700000000
+        result = self.harness.run("backup", app, saves, "pull", now)
+        self.assertEqual(result.stdout.strip(), "count=6")
+        stamp = app / "steam-cloud-backup" / "20231114T221320Z"
+        for idx, name in enumerate(names, start=1):
+            copy = stamp / name
+            self.assertTrue(copy.is_file(), f"missing backup copy {name}")
+            self.assertEqual(copy.read_bytes(), f"save-{idx}".encode("ascii"))
+            self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
+        manifest = (stamp / "manifest.txt").read_text(encoding="utf-8")
+        self.assertEqual(
+            manifest,
+            "schema=1\nside=local\noperation=pull\nstamp=20231114T221320Z\n"
+            "slot=1\nslot=2\nslot=3\nslot=4\nslot=5\nslot=6\ncopies=6\n",
+        )
 
     def test_uninitialized_state_fails_closed(self) -> None:
         state = self.harness.state_fields("load", "")
@@ -1085,7 +1186,14 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
     def test_ask_hook_marshalled_and_auto_non_interactive(self) -> None:
         self.assertIn("isaac_steamsync_set_ask(steam_sync_ask, &ask_ctx)", self.source)
         self.assertIn("isaac_steamsync_set_ask(NULL, NULL)", self.source)
-        self.assertIn("cfg.prompt = (mode != CLOUD_ASK_MODE_NONE) ? 1 : 0", self.source)
+        # Both manual and automatic paths install the ask hook with prompt=1;
+        # automatic mode returns the patched defer code without waiting on UI.
+        self.assertIn("cfg.prompt = 1;", self.source)
+        self.assertNotIn("cfg.prompt = (mode != CLOUD_ASK_MODE_NONE) ? 1 : 0",
+                         self.source)
+        self.assertIn("return cloud_auto_conflict_return();", self.source)
+        self.assertIn("isaac_steamsync_set_cancel(steam_sync_cancel_requested, NULL)",
+                      self.source)
         self.assertIn("steam_sync_run_options(push, internal_game, saves, 0,",
                       self.source)
         self.assertIn("CLOUD_POLICY_ASK, &res)", self.source)
@@ -1212,6 +1320,103 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
             body,
             "policy choice codes must be translated to upstream use_cloud",
         )
+        self.assertIn("int ret = cloud_ask_return_for_choice(choice);", body)
+        self.assertIn("return CLOUD_ASK_RET_DEFER;", body)
+        self.assertIn("cloud_auto_conflict_return()", body)
+        self.assertIn("cloud_ask_return_for_choice", self.cloud_block)
+        self.assertIn("cloud_auto_conflict_return", self.cloud_block)
+
+    def test_patch_0003_defers_without_mutation_and_applies_to_upstream(self) -> None:
+        patch = PATCH3_PATH.read_text(encoding="utf-8")
+        self.assertIn(
+            "sources/isaac-switch-native/host/native/native_steamsync.c", patch
+        )
+        self.assertIn("ISAAC_STEAMSYNC_DEFERRED (-3)", patch)
+        self.assertIn("isaac_steamsync_set_cancel", patch)
+        self.assertIn("if (ask_ret == 2)", patch)
+        self.assertIn("ISAAC_SYNC_SLOT_DEFERRED", patch)
+        self.assertIn("if (deferred)", patch)
+        self.assertIn("return ISAAC_STEAMSYNC_DEFERRED;", patch)
+        # Deferral returns before state_write/marker_write, so no state/marker
+        # mutation (and no pending=1) happens for deferred pull slots.
+        defer_at = patch.index("    if (deferred) {")
+        state_at = patch.index("     state_write(cfg);", defer_at)
+        marker_at = patch.index("     marker_write(cfg, now);", state_at)
+        self.assertLess(defer_at, state_at)
+        self.assertLess(state_at, marker_at)
+        self.assertNotIn("deferred", patch[state_at:state_at + 40])
+        # Every hunk applies cleanly to the pinned upstream tree (checked on a
+        # temp copy so the gitignored upstream clone is never modified).
+        git = shutil.which("git")
+        if git is None:
+            self.skipTest("git not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_root = Path(tmp) / "upstream"
+            temp_root.mkdir()
+            for rel in (
+                "sources/isaac-switch-native/host/native/native_steamsync.h",
+                "sources/isaac-switch-native/host/native/native_steamsync.c",
+            ):
+                src = UPSTREAM_ROOT / rel
+                dst = temp_root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+            check = subprocess.run(
+                [git, "apply", "--check", str(PATCH3_PATH)],
+                cwd=str(temp_root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertEqual(
+                check.returncode,
+                0,
+                "patch 0003 must apply cleanly to pinned upstream:\n"
+                + check.stdout + check.stderr,
+            )
+
+    def test_run_recheck_shutdown_join_and_worker_lifecycle(self) -> None:
+        self.assertIn("if (ctx->manual && android_in_run_now()) {", self.source)
+        self.assertIn("if (android_in_run_now()) {", self.source)
+        self.assertIn("int in_run = android_in_run_now();", self.source)
+        self.assertIn("cloud_cancel_for_run(&g_steam_cloud)", self.source)
+        self.assertIn("cloud_prompt_abort(&g_steam_cloud, prompt_id)", self.source)
+        self.assertIn("pthread_mutex_lock(&g_cloud_worker_lock)", self.source)
+        self.assertIn("if (have) pthread_join(thread, NULL);", self.source)
+        self.assertNotIn("pthread_detach(worker)", self.source)
+        self.assertIn("g_steam_cloud.cancel_pending = 1;", self.source)
+        self.assertIn("cloud_cancel_prompt_choice(&g_steam_cloud);", self.source)
+        # Before applying a resolved conflict choice, re-check in-run.
+        resolve_start = self.source.index(
+            "Java_org_tboi_recomp_NativeBridge_steamCloudResolveConflict"
+        )
+        resolve_end = self.source.index("\n}\n", resolve_start)
+        resolve_body = self.source[resolve_start:resolve_end]
+        self.assertIn("android_in_run_now()", resolve_body)
+        self.assertIn("-CLOUD_ERR_IN_RUN", resolve_body)
+
+    def test_runbook_and_docs_record_patch_order_and_backup_coverage(self) -> None:
+        readme = README_PATH.read_text(encoding="utf-8")
+        p1 = readme.index("0001-native-steamcm-android-tls.patch")
+        p2 = readme.index("0002-steam-achievements-android.patch", p1)
+        p3 = readme.index("0003-steamsync-conflict-defer.patch", p2)
+        self.assertLess(p1, p2)
+        self.assertLess(p2, p3)
+        self.assertIn(
+            "git -C src/erofey88 apply ../../patches/0003-steamsync-conflict-defer.patch",
+            readme,
+        )
+        self.assertIn(
+            "git -C src/erofey88 apply --check ../../patches/0003-steamsync-conflict-defer.patch",
+            readme,
+        )
+        docs = CLOUD_DOC_PATH.read_text(encoding="utf-8")
+        self.assertIn("patches/0003-steamsync-conflict-defer.patch", docs)
+        self.assertIn("gamestate1-3.dat", docs)
+        self.assertIn("keep_remote -> 1", docs)
 
 
 if __name__ == "__main__":
