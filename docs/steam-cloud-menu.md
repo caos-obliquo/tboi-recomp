@@ -580,7 +580,7 @@ Add to `NativeBridge.java` and `android_jni.c`:
 
 Extend the existing fake-adb/unittest harness deterministically (no real
 device, network, token, or saves; follow the synthetic fixture style already
-in `scripts/test_steam_cloud.py:63-90, 92-135` and the optional C-host-harness
+in `scripts/test_steam_cloud.py:101-127, 130-182` and the optional C-host-harness
 pattern of `scripts/test_achievements.py:1-8, 22-29`):
 
 1. Existing token-install tests keep passing (stdin only, mode 600, reject

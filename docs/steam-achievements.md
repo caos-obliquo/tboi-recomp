@@ -32,7 +32,7 @@ locally only and remain untracked (`.gitignore:2-12`).
 
 | Finding | Evidence |
 |---|---|
-| The token file is app-private `files/game/steam-token.txt`, two lines (`steamid=` and `token=`). It is installed by `scripts/push-steam-token.sh`, streamed over adb stdin without a temp file, verified as mode `600`, and never echoed. | `scripts/push-steam-token.sh:9-11, 24-27, 32-44`; install path and mode assertions in `scripts/test_steam_cloud.py:148-180, 247-253` |
+| The token file is app-private `files/game/steam-token.txt`, two lines (`steamid=` and `token=`). It is installed by `scripts/push-steam-token.sh`, streamed over adb stdin without a temp file, verified as mode `600`, and never echoed. | `scripts/push-steam-token.sh:9-11, 24-27, 32-44`; install path and mode assertions in `scripts/test_steam_cloud.py:208-270` |
 | The token is a Steam refresh token used to log on to the Steam CM websocket. It is parsed/consumed by the upstream `native_steamsync.c` and passed to the CM client as `steamid` + `token`. | `android/android_jni.c:1439-1506` (specifically `:1467-1478, 1505-1506`); spike probe of `src/erofey88/sources/isaac-switch-native/host/native/native_steamsync.c` (gitignored upstream tree; see `android/build_android.py:45`) |
 | Android already compiles the real CM/sync transport: `native_steamcm.c`, `native_steamproto.c`, `native_steamsync.c`, `native_steamauth.c`, `native_qr.c`, `native_sha1.c`, `native_zip.c`, without `ISAAC_NO_STEAM`. | `android/build_android.py:58-60, 78-80, 179-182`; `CHANGELOG.md:142-146`; `PLAN.md:147-155` |
 | The CM transport resolves CM hosts (`CMListForConnect`) and speaks a TLS websocket. On Android the TLS layer is Java `SSLSocket` through `SteamTls.java` and `android_steam_jni.c`; the upstream patch switches the `__SWITCH__` TLS path to `__ANDROID__` calls. | `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79`; `android/android_steam_tls.h:1-5, 19-29`; `android/android_steam_jni.c:1-8, 99-140`; `android/java/org/tboi/recomp/SteamTls.java:13-21, 34-56` |
@@ -142,7 +142,7 @@ message and UI surface:
 1. **Never log, print, commit or document** the token value or the raw
    `steamid`. This document contains neither. Existing token tests already
    assert that script output and adb arguments do not leak either value
-   (`scripts/test_steam_cloud.py:1-6, 148-180, 247-253`).
+   (`scripts/test_steam_cloud.py:1-6, 208-217, 261-270`).
 2. Logs show **token presence only**, for example `token present` or `no token
    file`, never the parsed identities. Current Cloud-sync code logs only token
    presence (`android/android_jni.c:1478`) and fixed skip/error categories
@@ -166,7 +166,7 @@ message and UI surface:
    present, achievement tracking remains local-only and never opens a network
    session.
 6. The upstream test fixture uses synthetic fragments and never a real token
-   (`scripts/test_steam_cloud.py:63-80`). Any new `scripts/test_achievements.py`
+   (`scripts/test_steam_cloud.py:101-127`). Any new `scripts/test_achievements.py`
    must follow the same synthetic-only rule.
 7. Do not add account identifiers or token material to CI logs, issue text or
    commit messages; privacy regressions are release blockers.
@@ -561,7 +561,7 @@ no personal absolute path or account data is included.
   - `android/java/org/tboi/recomp/SteamTls.java:13-21, 34-56, 88-98`
   - `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79, 162-214`
   - `scripts/push-steam-token.sh:6-11, 24-27, 30-44`
-  - `scripts/test_steam_cloud.py:1-6, 63-80, 148-180, 247-253`
+  - `scripts/test_steam_cloud.py:1-6, 101-127, 208-270`
   - `README.md:105-169`; `PLAN.md:147-155`; `CHANGELOG.md:142-146`;
     `android/AndroidManifest.xml:9`
 - Payload definitions/save format and PC-import provenance (Task 3.1 spike
