@@ -657,8 +657,10 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
 
     /* Local achievement state/backfill: runs after the Cloud pull so the
      * newest local save is visible. Never blocks game start on failure, and
-     * remains local-only without a token or with ISAAC_STEAM_SYNC=0. */
+     * remains local-only without a token or with ISAAC_STEAM_SYNC=0. The
+     * persist observer is only installed when state init succeeds. */
     android_achievements_set_log(achievements_log, NULL);
+    int ach_ready = 0;
     {
         char aerr[128] = "";
         int arc = android_achievements_init_state(
@@ -669,6 +671,7 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
                     aerr[0] ? aerr : "error");
             fflush(stderr);
         } else {
+            ach_ready = 1;
             char berr[128] = "";
             arc = android_achievements_backfill(root, saves, berr, sizeof berr);
             if (arc != AA_OK) {
@@ -680,11 +683,11 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
             (void)android_achievements_flush_request(0, ferr, sizeof ferr);
         }
     }
-    isaac_fs_set_persist_observer(android_save_observer);
+    if (ach_ready) isaac_fs_set_persist_observer(android_save_observer);
 
     int rc = isaac_native_main(4, argv);
     fprintf(stderr, "[android] isaac_native_main returned %d\n", rc);
-    isaac_fs_set_persist_observer(NULL);
+    if (ach_ready) isaac_fs_set_persist_observer(NULL);
 
     /* Clean-quit capture of any save bytes not already seen by the persist
      * observer, then the deferred/unverified flush request (no network). */

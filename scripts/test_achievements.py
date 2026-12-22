@@ -99,6 +99,178 @@ def _deflate_raw(data: bytes) -> bytes:
     return co.compress(data) + co.flush()
 
 
+MASK64 = 0xFFFFFFFFFFFFFFFF
+
+
+def _isaac_mix(v: list[int]) -> list[int]:
+    a, b, c, d, e, f, g, h = v
+    a = (a ^ ((b << 11) & MASK32)) & MASK32
+    d = (d + a) & MASK32
+    b = (b + c) & MASK32
+    b = (b ^ (c >> 2)) & MASK32
+    e = (e + b) & MASK32
+    c = (c + d) & MASK32
+    c = (c ^ ((d << 8) & MASK32)) & MASK32
+    f = (f + c) & MASK32
+    d = (d + e) & MASK32
+    d = (d ^ (e >> 16)) & MASK32
+    g = (g + d) & MASK32
+    e = (e + f) & MASK32
+    e = (e ^ ((f << 10) & MASK32)) & MASK32
+    h = (h + e) & MASK32
+    f = (f + g) & MASK32
+    f = (f ^ (g >> 4)) & MASK32
+    a = (a + f) & MASK32
+    g = (g + h) & MASK32
+    g = (g ^ ((h << 8) & MASK32)) & MASK32
+    b = (b + g) & MASK32
+    h = (h + a) & MASK32
+    h = (h ^ (a >> 9)) & MASK32
+    c = (c + h) & MASK32
+    a = (a + b) & MASK32
+    return [a, b, c, d, e, f, g, h]
+
+
+class _IsaacKeystream:
+    """Python port of the archive v2 ISAAC keystream (see android_achievements.c)."""
+
+    def __init__(self, seed: int) -> None:
+        seed &= MASK32
+        low = ((((seed << 15) & MASK32) ^ seed) << 8) & MASK32
+        low = (low ^ (seed >> 9) ^ seed) & MASK32
+        state = ((seed << 32) | low) & MASK64
+        rsl = [0] * 256
+        for i in range(256):
+            xs = ((state ^ (state >> 18)) >> 27) & MASK32
+            rot = (state >> 59) & 31
+            rsl[i] = ((xs >> rot) | ((xs << ((32 - rot) & 31)) & MASK32)) & MASK32
+            state = (state * 0x5851F42D4C957F2D + 0x7F) & MASK64
+        v = [0x9E3779B9] * 8
+        for _ in range(4):
+            v = _isaac_mix(v)
+        mm = [0] * 256
+        src = rsl
+        for _pass in range(2):
+            for i in range(0, 256, 8):
+                for j in range(8):
+                    v[j] = (v[j] + src[i + j]) & MASK32
+                v = _isaac_mix(v)
+                for j in range(8):
+                    mm[i + j] = v[j]
+            src = mm
+        self.rsl = rsl
+        self.mm = mm
+        self.aa = 0
+        self.bb = 0
+        self.cc = 0
+        self.idx = 0
+        self._generate()
+
+    def _generate(self) -> None:
+        self.cc = (self.cc + 1) & MASK32
+        self.bb = (self.bb + self.cc) & MASK32
+        for i in range(256):
+            x = self.mm[i]
+            sel = i & 3
+            if sel == 0:
+                self.aa = (self.aa ^ ((self.aa << 13) & MASK32)) & MASK32
+            elif sel == 1:
+                self.aa = (self.aa ^ (self.aa >> 6)) & MASK32
+            elif sel == 2:
+                self.aa = (self.aa ^ ((self.aa << 2) & MASK32)) & MASK32
+            else:
+                self.aa = (self.aa ^ (self.aa >> 16)) & MASK32
+            self.aa = (self.aa + self.mm[(i + 128) & 0xFF]) & MASK32
+            y = (self.mm[(x >> 2) & 0xFF] + self.aa + self.bb) & MASK32
+            self.mm[i] = y
+            self.bb = (self.mm[(y >> 10) & 0xFF] + x) & MASK32
+            self.rsl[i] = self.bb
+
+    def apply(self, data: bytes) -> bytes:
+        out = bytearray()
+        i = 0
+        n = len(data)
+        while i < n:
+            if self.idx > 0xFF:
+                self._generate()
+                self.idx = 0
+            w = self.rsl[self.idx]
+            for j in range(4):
+                if i >= n:
+                    break
+                out.append(data[i] ^ ((w >> (8 * j)) & 0xFF))
+                i += 1
+            self.idx += 1
+        return bytes(out)
+
+
+def _v2_stored_entry_raw(data: bytes, h2: int) -> tuple[bytes, int]:
+    """Build a v2 stored-keystream entry (first piece full non-final block)."""
+    if len(data) <= ARCH_BLOCK:
+        raise ValueError("stored v2 fixture requires more than one block")
+    pieces = (len(data) + ARCH_BLOCK - 1) // ARCH_BLOCK
+    ks = _IsaacKeystream(h2)
+    raw = bytearray()
+    for i in range(pieces):
+        chunk = data[i * ARCH_BLOCK:(i + 1) * ARCH_BLOCK]
+        enc = ks.apply(chunk)
+        fin = 0x80000000 if i == pieces - 1 else 0
+        raw += struct.pack("<I", len(enc) | fin)
+        raw += enc
+    return bytes(raw), len(data)
+
+
+def _v1_lzw_entry_raw(data: bytes) -> tuple[bytes, int]:
+    """Build a v1 LZW entry using literal codes (decoder-compatible bit packing).
+
+    Mirrors the C decoder's width growth across pieces; literal codes stay
+    valid while the decoder's dictionary fills in the background.
+    """
+    pieces = max(1, (len(data) + ARCH_BLOCK - 1) // ARCH_BLOCK)
+    next_code = 0x100
+    width = 8
+    raw = bytearray()
+    pos = 0
+    for pi in range(pieces):
+        chunk = data[pos:pos + ARCH_BLOCK]
+        pos += len(chunk)
+        out = bytearray()
+        buf = 0
+        nbits = 0
+
+        def emit(code: int, w: int) -> None:
+            nonlocal buf, nbits
+            buf = (buf << w) | code
+            nbits += w
+            while nbits >= 8:
+                nbits -= 8
+                out.append((buf >> nbits) & 0xFF)
+
+        if chunk:
+            emit(chunk[0], width)
+            for byte in chunk[1:]:
+                if next_code + 1 > 0xFFF:
+                    next_code = 0x100
+                    width = 8
+                    emit(byte, 8)
+                    continue
+                while (1 << width) <= next_code:
+                    if width < 12:
+                        width += 1
+                    else:
+                        break
+                emit(byte, width)
+                next_code += 1
+        if nbits:
+            out.append((buf << (8 - nbits)) & 0xFF)
+        if len(out) > ARCH_PIECE_MAX:
+            raise ValueError("synthetic LZW piece too large")
+        fin = 0x80000000 if pi == pieces - 1 else 0
+        raw += struct.pack("<I", len(out) | fin)
+        raw += bytes(out)
+    return bytes(raw), len(data)
+
+
 def _v2_entry_raw(data: bytes, h2: int) -> tuple[bytes, int]:
     comp = _deflate_raw(data)
     pieces = max(1, (len(data) + ARCH_BLOCK - 1) // ARCH_BLOCK)
@@ -120,8 +292,9 @@ def _v2_entry_raw(data: bytes, h2: int) -> tuple[bytes, int]:
     return bytes(raw), len(data)
 
 
-def build_archive(version: int, entries: dict[str, bytes]) -> bytes:
-    """Build a minimal synthetic KAGE ARCH000 archive (v0 raw or v2 deflate)."""
+def build_archive(version: int, entries: dict[str, bytes], *,
+                  stored: bool = False) -> bytes:
+    """Build a minimal synthetic KAGE ARCH000 archive (v0/v1/v2)."""
     records = []
     blob = bytearray()
     pos = ARCH_HEADER_SIZE
@@ -131,10 +304,15 @@ def build_archive(version: int, entries: dict[str, bytes]) -> bytes:
         if version == 0:
             raw = _raw_encode(data, h2)
             size = len(data)
+        elif version == 1:
+            raw, size = _v1_lzw_entry_raw(data)
         elif version == 2:
-            raw, size = _v2_entry_raw(data, h2)
+            if stored:
+                raw, size = _v2_stored_entry_raw(data, h2)
+            else:
+                raw, size = _v2_entry_raw(data, h2)
         else:
-            raise ValueError("build_archive supports synthetic v0/v2 only")
+            raise ValueError("build_archive supports synthetic v0/v1/v2 only")
         records.append((h1, h2, pos, size))
         blob += raw
         pos += len(raw)
@@ -303,6 +481,7 @@ int main(int argc, char **argv) {
     const char *cmd = argv[1];
     if (!strcmp(cmd, "defs") && argc >= 3) {
         android_achievement_definitions defs;
+        memset(&defs, 0xAA, sizeof defs);
         char err[256] = "";
         int rc = android_achievements_parse_definitions(argv[2], &defs, err, sizeof err);
         printf("rc=%d\n", rc);
@@ -351,12 +530,14 @@ int main(int argc, char **argv) {
         android_achievement_definitions defs;
         android_achievement_save save;
         android_achievement_names names;
+        memset(&defs, 0xAA, sizeof defs);
+        memset(&save, 0, sizeof save);
+        memset(&names, 0xAA, sizeof names);
         char err[256] = "";
         int rc = android_achievements_parse_definitions(argv[2], &defs, err, sizeof err);
         printf("defs_rc=%d\n", rc);
         if (err[0]) printf("defs_err=%s\n", err);
         if (rc != AA_OK) return 0;
-        memset(&save, 0, sizeof save);
         size_t len = 0;
         unsigned char *buf = read_all(argv[3], &len);
         if (!buf) { printf("save_rc=%d\n", AA_ERR_IO); android_achievements_definitions_free(&defs); return 0; }
@@ -466,6 +647,8 @@ int main(int argc, char **argv) {
         if (rc == AA_OK) {
             android_achievement_save before;
             android_achievement_save after;
+            memset(&before, 0, sizeof before);
+            memset(&after, 0, sizeof after);
             rc = android_achievements_read_save_file(argv[4], &before, err, sizeof err);
             if (rc == AA_OK)
                 rc = android_achievements_read_save_file(argv[5], &after, err, sizeof err);
@@ -653,6 +836,32 @@ class AchievementStaticTest(unittest.TestCase):
                 cwd=str(root), capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 0,
                              result.stdout + result.stderr)
+
+    def test_readme_runbook_applies_both_patches_in_order(self) -> None:
+        text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        cmd1 = "git -C src/erofey88 apply ../../patches/0001-native-steamcm-android-tls.patch"
+        cmd2 = "git -C src/erofey88 apply ../../patches/0002-steam-achievements-android.patch"
+        self.assertIn(cmd1, text)
+        self.assertIn(cmd2, text)
+        self.assertLess(text.index(cmd1), text.index(cmd2),
+                        "patch 0001 must be applied before patch 0002")
+        self.assertIn("0002-steam-achievements-android.patch", text)
+
+    def test_jni_persist_observer_only_installed_after_init(self) -> None:
+        text = JNI_C.read_text(encoding="utf-8")
+        self.assertIn("int ach_ready = 0;", text)
+        install = "if (ach_ready) isaac_fs_set_persist_observer(android_save_observer);"
+        clear = "if (ach_ready) isaac_fs_set_persist_observer(NULL);"
+        self.assertIn(install, text)
+        self.assertIn(clear, text)
+        self.assertIn("ach_ready = 1;", text)
+        self.assertLess(text.index("ach_ready = 1;"), text.index(install),
+                        "observer must be installed only after init_state succeeds")
+
+    def test_header_documents_parser_output_contracts(self) -> None:
+        text = ACH_H.read_text(encoding="utf-8")
+        self.assertIn("zeroed on entry", text)
+        self.assertIn("left untouched on failure", text)
 
     def test_jni_privacy_token_log_and_internal_path(self) -> None:
         text = JNI_C.read_text(encoding="utf-8")
@@ -1097,6 +1306,98 @@ class AchievementCoreCTest(unittest.TestCase):
         self.assertEqual(flush2["kv"]["flush_rc"], "1")
         self.assertEqual(flush2["status"]["local_only"], "1")
         self.assertEqual(flush2["status"]["last_flush"], "local-only")
+
+    def test_definition_xml_utf8_verbatim_and_numeric_references(self) -> None:
+        utf8_xml = make_achievements_xml([
+            {"id": 70, "text": "Café — “curly” … naïve", "gfx": "é.png",
+             "steam_name": "Café “The Lamb” — naïve", "steam_description": "déjà vu"},
+        ])
+        payload1 = make_payload(
+            self._case_dir / "payload_utf8",
+            {"afterbirthp.a": build_archive(2, {"resources/achievements.xml": utf8_xml})})
+        _, info = self.run_tool("defs", payload1)
+        self.assertEqual(info["kv"]["rc"], "0")
+        self.assertEqual(info["kv"]["count"], "1")
+        d = info["defs"][0]
+        self.assertEqual(d["steam_name"], "Café “The Lamb” — naïve")
+        self.assertEqual(d["text"], "Café — “curly” … naïve")
+        self.assertEqual(d["gfx"], "é.png")
+        self.assertEqual(d["steam_description"], "déjà vu")
+
+        numeric_xml = (
+            '<achievements>\r\n'
+            '  <achievement id="71" text="caf&#233; &#x2019;q&#x2019; &#x2014;" '
+            'gfx="x.png" steam_name="Caf&#233; Num&#xE9;rique" '
+            'steam_description="&#x201C;ok&#x201D;" />\r\n'
+            '</achievements>\r\n'
+        ).encode("utf-8")
+        payload2 = make_payload(
+            self._case_dir / "payload_numeric",
+            {"afterbirthp.a": build_archive(2, {"resources/achievements.xml": numeric_xml})})
+        _, info2 = self.run_tool("defs", payload2)
+        self.assertEqual(info2["kv"]["rc"], "0")
+        d2 = info2["defs"][0]
+        self.assertEqual(d2["steam_name"], "Café Numérique")
+        self.assertEqual(d2["text"], "café ’q’ —")
+        self.assertEqual(d2["steam_description"], "“ok”")
+
+    def test_parse_definitions_uninitialized_out_and_malformed_xml_fail_closed(self) -> None:
+        # The harness fills the output struct with 0xAA before the call; a
+        # missing payload must fail without touching/freeing garbage.
+        _, missing = self.run_tool("defs", self._case_dir / "does_not_exist")
+        self.assertNotEqual(missing["kv"]["rc"], "0")
+        self.assertEqual(missing["defs"], [])
+
+        malformed_cases = {
+            "truncated mid-tag": b'<achievements>\r\n  <achievement id="1" steam_name="Cut',
+            "missing closing root": b'<achievements><achievement id="1" steam_name="Ok"/>',
+            "unterminated comment": (
+                b'<achievements><!-- open <achievement id="1" steam_name="Ok"/> '
+                b'</achievements>'),
+            "unterminated quote": (
+                b'<achievements><achievement id="1" steam_name="Unterminated/>'
+                b'</achievements>'),
+            "empty document": b'',
+        }
+        for idx, (label, xml) in enumerate(malformed_cases.items()):
+            with self.subTest(case=label):
+                payload = make_payload(
+                    self._case_dir / f"payload_bad_{idx}",
+                    {"afterbirthp.a": build_archive(
+                        2, {"resources/achievements.xml": xml})})
+                _, info = self.run_tool("defs", payload)
+                self.assertNotEqual(info["kv"]["rc"], "0", label)
+                self.assertEqual(info["defs"], [], label)
+
+    def test_archive_v1_lzw_and_v2_stored_and_multipiece_deflate(self) -> None:
+        entries = [
+            {"id": 100 + i,
+             "text": f"Entry number {i} — variant {(i * 37) % 97}",
+             "gfx": f"g{i}.png",
+             "steam_name": f"Synthetic Name {i}",
+             "steam_description": f"desc {i}"}
+            for i in range(48)
+        ]
+        big_xml = make_achievements_xml(entries)
+        self.assertGreater(len(big_xml), 2 * ARCH_BLOCK)
+
+        cases = {
+            "v1 LZW": build_archive(1, {"resources/achievements.xml": big_xml}),
+            "v2 stored keystream": build_archive(
+                2, {"resources/achievements.xml": big_xml}, stored=True),
+            "v2 multi-piece deflate": build_archive(
+                2, {"resources/achievements.xml": big_xml}),
+        }
+        for label, archive in cases.items():
+            with self.subTest(case=label):
+                payload = make_payload(
+                    self._case_dir / ("payload_" + label.replace(" ", "_")),
+                    {"afterbirthp.a": archive})
+                _, info = self.run_tool("defs", payload)
+                self.assertEqual(info["kv"]["rc"], "0", label)
+                self.assertEqual(info["kv"]["count"], "48", label)
+                self.assertEqual(info["defs"][0]["steam_name"], "Synthetic Name 0")
+                self.assertEqual(info["defs"][-1]["steam_name"], "Synthetic Name 47")
 
     def test_enqueue_dedup_and_name_validation(self) -> None:
         state = self._case_dir / "state"

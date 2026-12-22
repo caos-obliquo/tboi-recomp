@@ -195,6 +195,8 @@ static int hex_val(int c) {
 }
 
 /* Decodes the five common XML entities and simple numeric references.
+ * Non-entity input bytes (including UTF-8 sequences >= 0x80) are copied
+ * verbatim; only entity references go through the code-point encoder.
  * Sets *truncated when the decoded value did not fit in cap-1. */
 static void xml_unescape(const char *src, size_t len, char *dst, size_t cap,
                          int *truncated) {
@@ -239,10 +241,13 @@ static void xml_unescape(const char *src, size_t len, char *dst, size_t cap,
             }
         }
         if (!consumed) {
-            cp = (unsigned char)src[i++];
-        } else {
-            i += (size_t)consumed;
+            /* Raw input byte: copy verbatim so UTF-8 is not double-encoded. */
+            if (j + 1 < cap) dst[j++] = src[i];
+            else trunc = 1;
+            ++i;
+            continue;
         }
+        i += (size_t)consumed;
         if (cp < 0x80) {
             if (j + 1 < cap) dst[j++] = (char)cp;
             else trunc = 1;
@@ -936,6 +941,15 @@ static int find_packed_dir(const char *payload_dir, char *out, size_t cap) {
     return 0;
 }
 
+static int bytes_contains(const char *hay, size_t hay_len, const char *needle) {
+    size_t nlen = strlen(needle);
+    if (nlen == 0 || hay_len < nlen) return 0;
+    for (size_t i = 0; i + nlen <= hay_len; ++i) {
+        if (memcmp(hay + i, needle, nlen) == 0) return 1;
+    }
+    return 0;
+}
+
 static int parse_definitions_xml(const uint8_t *xml, size_t len,
                                  android_achievement_definitions *out,
                                  char *err, size_t errcap) {
@@ -946,9 +960,11 @@ static int parse_definitions_xml(const uint8_t *xml, size_t len,
     if (!items) return AA_ERR_MEMORY;
     int count = 0;
     int rejected_empty = 0, rejected_dup = 0, rejected_invalid = 0;
+    int malformed = 0;
+    if (!bytes_contains(s, len, "</achievements>")) malformed = 1;
 
     size_t i = 0;
-    while (i < len) {
+    while (!malformed && i < len) {
         if (s[i] != '<') { ++i; continue; }
         if (i + 3 < len && s[i + 1] == '!' && s[i + 2] == '-' && s[i + 3] == '-') {
             size_t j = i + 4;
@@ -961,7 +977,10 @@ static int parse_definitions_xml(const uint8_t *xml, size_t len,
                 }
                 ++j;
             }
-            if (!done) break;
+            if (!done) {
+                malformed = 1;
+                break;
+            }
             continue;
         }
         const char tag[] = "achievement";
@@ -985,12 +1004,14 @@ static int parse_definitions_xml(const uint8_t *xml, size_t len,
                     ++j;
                 }
                 if (j >= len) {
-                    rejected_invalid++;
+                    malformed = 1;
                     break;
                 }
                 parsed_tag tagv;
-                if (parse_achievement_tag(s + after, j - after, &tagv) != 0 ||
-                    !tagv.has_id) {
+                if (parse_achievement_tag(s + after, j - after, &tagv) != 0) {
+                    malformed = 1;
+                    break;
+                } else if (!tagv.has_id) {
                     rejected_invalid++;
                 } else if (tagv.name_too_long) {
                     rejected_invalid++;
@@ -1044,6 +1065,11 @@ static int parse_definitions_xml(const uint8_t *xml, size_t len,
         ++i;
     }
 
+    if (malformed) {
+        free(items);
+        set_err(err, errcap, "definitions: malformed xml");
+        return AA_ERR_INVALID;
+    }
     out->items = items;
     out->count = count;
     out->rejected_empty_name = rejected_empty;
@@ -1056,7 +1082,7 @@ int android_achievements_parse_definitions(const char *payload_dir,
                                            android_achievement_definitions *out,
                                            char *err, size_t errcap) {
     if (!out) return AA_ERR_INVALID;
-    definitions_free_contents(out);
+    memset(out, 0, sizeof *out);
     if (!payload_dir || !*payload_dir) {
         set_err(err, errcap, "definitions: payload dir missing");
         return AA_ERR_INVALID;
@@ -1106,8 +1132,11 @@ int android_achievements_parse_definitions(const char *payload_dir,
             set_err(err, errcap, local_err[0] ? local_err : "definitions: decode failed");
             return rc;
         }
-        rc = parse_definitions_xml(xml, xml_len, out, err, errcap);
+        android_achievement_definitions fresh;
+        memset(&fresh, 0, sizeof fresh);
+        rc = parse_definitions_xml(xml, xml_len, &fresh, err, errcap);
         free(xml);
+        if (rc == AA_OK) *out = fresh;
         return rc;
     }
     set_err(err, errcap, found_any_archive ? "definitions: achievements.xml missing"

@@ -109,7 +109,16 @@ typedef struct {
 typedef void (*android_achievement_log_fn)(void *user, const char *line);
 void android_achievements_set_log(android_achievement_log_fn fn, void *user);
 
-/* Parser / mapping API (offline, deterministic). */
+/* Parser / mapping API (offline, deterministic).
+ *
+ * Output-struct contracts (callers may pass uninitialized stack structs):
+ *   - android_achievements_parse_definitions: *out is zeroed on entry and
+ *     populated only on AA_OK; after either outcome it is safe to pass to
+ *     android_achievements_definitions_free.
+ *   - android_achievements_parse_save: *out is written only on AA_OK and is
+ *     left untouched on failure (no partial unlocks).
+ *   - android_achievements_map_unlocked: *out is zeroed on entry and
+ *     populated only on AA_OK; free with android_achievements_names_free. */
 int android_achievements_parse_definitions(const char *payload_dir,
                                            android_achievement_definitions *out,
                                            char *err, size_t errcap);
