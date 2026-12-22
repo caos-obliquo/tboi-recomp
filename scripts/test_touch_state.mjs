@@ -605,6 +605,11 @@ function mViewSettled(state, lastViewY) {
   if (!mMenuCaps(state)) return true;
   return mMenuViewY(state) === (lastViewY | 0);
 }
+function mPageKey(inRun, screen, pauseState) {
+  return ((inRun !== 0 ? 1 : 0) << 24)
+    | ((((screen | 0) & 0xfff) << 12) >>> 0)
+    | ((pauseState | 0) & 0xfff);
+}
 function mRowTapConfirms(target, cursor, pitchCss) {
   pitchCss = f(pitchCss);
   return target >= 0 && (target === (cursor | 0) || pitchCss >= f(M.FINGER));
@@ -1288,6 +1293,11 @@ class Recorder {
   viewSettled(state, lastViewY) {
     const r = mViewSettled(state, lastViewY) ? 1 : 0;
     this._add(['viewsettled', lastViewY, state.join(',')].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  pageKey(inRun, screen, pauseState) {
+    const r = mPageKey(inRun, screen, pauseState);
+    this._add(['pagekey', inRun ? '1' : '0', screen, pauseState].join('\t'), String(r));
     return r;
   }
   rowConfirm(target, cursor, pitch) {
@@ -2575,6 +2585,24 @@ function testMenuSwipeHoldBack(R) {
   eq(R.backRelease(bs, 10, 10, 2, 30, 36), 0, 'BACK never fires in run');
 }
 
+function testMenuPageKeyAndSettle(R) {
+  // Composed page key: run/menu mode, screen id and pause paper state.
+  const menuTitle = R.pageKey(0, 1, 0);
+  eq(R.pageKey(0, 1, 0), menuTitle, 'pageKey stable for identical state');
+  ok(R.pageKey(0, 2, 0) !== menuTitle, 'pageKey changes with screen id');
+  ok(R.pageKey(1, 1, 0) !== menuTitle, 'pageKey changes on run transition');
+  ok(R.pageKey(0, 1, 1) !== R.pageKey(0, 1, 2),
+    'pause paper and pause options share a screen id but have distinct page keys');
+  ok(R.pageKey(0, 3, 0) !== R.pageKey(0, 3, 1),
+    'entering pause paper resets the page key');
+  ok(R.pageKey(0, 3, 1) !== R.pageKey(0, 3, 2),
+    'pause paper -> pause options resets the page key');
+  ok(R.pageKey(0, 3, 2) !== R.pageKey(0, 3, 0),
+    'leaving pause paper resets the page key');
+  ok(R.pageKey(0, 1, 4095) !== R.pageKey(0, 2, 0),
+    'pause state bits stay in their field and do not collide with the screen id');
+}
+
 function testPausePaperGeometry(R) {
   const act = (s, gx, gy, sc) => R.pauseTap(s, gx, gy, sc).join(',');
 
@@ -3010,9 +3038,45 @@ function testStaticJavaSource() {
     || /if \(!pauseCapsAvailable\(state\)\)/.test(src),
     'pause cursor/scroll reads gated by CAP_PAUSE');
   ok(/TouchState\.pauseTap\(/.test(src) && /TouchState\.viewSettled\(/.test(src),
-    'menuTap routes pause paper geometry and viewSettled guard');
-  ok(/if \(stCinematic\) \{[\s\S]{0,200}?KEYCODE_ENTER/.test(methodBody(src, 'private void menuTap(float x, float y)')),
-    'cutscene tap emits Enter before menu routing');
+    'pause paper geometry and per-poll viewSettled guard wired');
+  ok(/if \(stCinematic\) \{[\s\S]{0,350}?KEYCODE_ENTER/.test(methodBody(src, 'private void menuTap(float x, float y)')),
+    'deferred Task 2.4 cutscene hook (unreachable until wired) emits Enter before menu routing');
+  ok(!/stCinematic\s*=/.test(src),
+    'stCinematic has no invented source and stays false until Task 2.4');
+
+  // Reviewer fix 1: viewSettled refreshed per pollState; menuTap only consults it.
+  const pollBody = methodBody(src, 'private void pollState()');
+  ok(/int prevViewY = lastMenuViewY;[\s\S]{0,120}?lastMenuViewY = TouchState\.menuViewY\(stateBuf\);[\s\S]{0,120}?menuViewSettled = TouchState\.viewSettled\(stateBuf, prevViewY\);/
+    .test(pollBody),
+    'pollState computes menuViewSettled from the prior poll viewY');
+  const menuTapBody = methodBody(src, 'private void menuTap(float x, float y)');
+  ok(/if \(!menuViewSettled\)/.test(menuTapBody) && !/lastMenuViewY\s*=/.test(menuTapBody),
+    'menuTap consults menuViewSettled without mutating lastMenuViewY');
+  has(/private boolean menuViewSettled = true;/, 'menuViewSettled field initialized');
+
+  // Reviewer fix 2: composed page key resets menuPaperAt + pending walk/confirm.
+  ok(/int pageKey = TouchState\.pageKey\(inRun, screen, TouchState\.pauseState\(stateBuf\)\);/.test(pollBody)
+    && /if \(pageKey != menuPageKey\) \{[\s\S]{0,120}?menuPageKey = pageKey;[\s\S]{0,80}?resetMenuSettle\(\);/.test(pollBody),
+    'pollState resets menu settle state on composed page-key change');
+  const resetSettleBody = methodBody(src, 'private void resetMenuSettle()');
+  ok(/menuPaperAt = SystemClock\.uptimeMillis\(\);/.test(resetSettleBody)
+    && /menuCursorAt = Long\.MIN_VALUE;/.test(resetSettleBody)
+    && /menuWalkPressed = false;/.test(resetSettleBody)
+    && /cancelMenuWalk\(\);/.test(resetSettleBody),
+    'resetMenuSettle clears paper/cursor guards and cancels pending walk/confirm');
+  const clearTouchBody = methodBody(src, 'private void clearTouch()');
+  ok(/resetMenuSettle\(\);/.test(clearTouchBody),
+    'clearTouch resets the menu paper and pending settle state');
+  has(/static int pageKey\(int inRun, int screen, int pauseState\)/,
+    'TouchState.pageKey composes run mode, screen id and pause state');
+
+  // Reviewer fix 3: 12-frame cursor guard only after an actual walk press.
+  const stepWalkBody = methodBody(src, 'private void stepMenuWalk()');
+  ok(/menuCursorAt = SystemClock\.uptimeMillis\(\);[\s\S]{0,60}?menuWalkPressed = true;/.test(stepWalkBody),
+    'stepMenuWalk marks cursor movement only after an actual press');
+  const confirmBody = methodBody(src, 'private void requestMenuConfirm()');
+  ok(/!menuWalkPressed \|\| menuCursorAt == Long\.MIN_VALUE/.test(confirmBody),
+    'requestMenuConfirm applies the cursor guard only after an actual walk press');
   ok(/TouchState\.backReleaseFires\(/.test(pointerUp),
     'BACK hotspot fires on lift over sticker and cancels off it');
   ok(/TouchState\.twoFingerTap\(/.test(pointerUp),
@@ -3345,6 +3409,10 @@ public final class TouchStateDriver {
         if ("viewsettled".equals(op)) {
             return b(TouchState.viewSettled(parseState(a[2]), Integer.parseInt(a[1])));
         }
+        if ("pagekey".equals(op)) {
+            return Integer.toString(TouchState.pageKey(Integer.parseInt(a[1]),
+                    Integer.parseInt(a[2]), Integer.parseInt(a[3])));
+        }
         if ("rowconfirm".equals(op)) {
             return b(TouchState.rowTapConfirms(Integer.parseInt(a[1]), Integer.parseInt(a[2]),
                     Float.parseFloat(a[3])));
@@ -3652,6 +3720,7 @@ testAtlasBackAndManifest(recorder);
 testMenuCoreSchemaAndReadLayer(recorder);
 testMenuRowWalk(recorder);
 testMenuSwipeHoldBack(recorder);
+testMenuPageKeyAndSettle(recorder);
 testPausePaperGeometry(recorder);
 testStaticJavaSource();
 testStaticNoReferenceOffsets();

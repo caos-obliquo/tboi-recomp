@@ -81,12 +81,17 @@ public class ControlsView extends View {
     /* Read-only run state from NativeBridge.readGameState (schema v1). */
     private final int[] stateBuf = new int[NativeBridge.STATE_LEN];
     private int stInRun, stScreen = -1;
-    private boolean stCinematic; /* hook for Task 2.3+ cutscene/menu routing */
+    /* Deferred Task 2.4 cutscene hook: no verified 1.9.7.20 source exists yet,
+     * so this stays false and is never assigned until Task 2.4 wires one. */
+    private boolean stCinematic;
     private long stateFingerprint = Long.MIN_VALUE;
     /* Shared menu core state (walk + settle guards). */
     private int lastMenuViewY;
+    private boolean menuViewSettled = true;
+    private int menuPageKey = Integer.MIN_VALUE;
     private long menuPaperAt = Long.MIN_VALUE;
     private long menuCursorAt = Long.MIN_VALUE;
+    private boolean menuWalkPressed;
     private TouchState.MenuWalk menuWalk;
     private boolean menuWalkConfirm;
     private int menuWalkFrame;
@@ -299,9 +304,18 @@ public class ControlsView extends View {
         int prevRun = stInRun, prevScreen = stScreen;
         stInRun = inRun;
         stScreen = screen;
-        if (screen != prevScreen) {
-            menuPaperAt = SystemClock.uptimeMillis();
-            cancelMenuWalk();
+        /* viewSettled is refreshed every poll from the prior poll's viewY;
+         * menuTap only consults the flag and never mutates the comparison. */
+        int prevViewY = lastMenuViewY;
+        lastMenuViewY = TouchState.menuViewY(stateBuf);
+        menuViewSettled = TouchState.viewSettled(stateBuf, prevViewY);
+        /* Reference shownAt resets on any composed page-key change (mode,
+         * screen id, pause paper state, run transition). Pause paper and pause
+         * options share one screen id, so a screen check alone goes stale. */
+        int pageKey = TouchState.pageKey(inRun, screen, TouchState.pauseState(stateBuf));
+        if (pageKey != menuPageKey) {
+            menuPageKey = pageKey;
+            resetMenuSettle();
         }
         if (inRun != prevRun || screen != prevScreen) {
             Log.i("IsaacRecomp", "[touch] run=" + inRun + " screen=" + screen);
@@ -444,6 +458,8 @@ public class ControlsView extends View {
          * pointers. The full per-screen routing is Task 2.4; the shared menu
          * core (walk/swipe/BACK/settle/pause) is wired here. */
         cancelMenuWalk();
+        menuCursorAt = Long.MIN_VALUE;
+        menuWalkPressed = false;
         if (TouchState.backShown(stateBuf) && !hasOtherPointers(i)) {
             float gx = toGameX(x), gy = toGameY(y);
             if (TouchState.backHit(gx, gy, stageScaleCss(), backSrcW(), backSrcH())) {
@@ -753,7 +769,7 @@ public class ControlsView extends View {
 
     private void clearTouch() {
         handler.removeCallbacks(fadeRun);
-        cancelMenuWalk();
+        resetMenuSettle();
         for (int i = 0; i < MAXP; i++) {
             handler.removeCallbacks(holdRun[i]);
             releasePointerKey(i);
@@ -832,8 +848,19 @@ public class ControlsView extends View {
         menuWalkFrame = 0;
     }
 
+    /** Paper change / touch reset: restart the 32-frame paper guard and drop
+     * pending row-walk and confirm timers plus any cursor-move settle state. */
+    private void resetMenuSettle() {
+        menuPaperAt = SystemClock.uptimeMillis();
+        menuCursorAt = Long.MIN_VALUE;
+        menuWalkPressed = false;
+        cancelMenuWalk();
+    }
+
     private void startMenuWalk(int target, boolean vertical, boolean confirmOnArrive) {
         cancelMenuWalk();
+        menuCursorAt = Long.MIN_VALUE;
+        menuWalkPressed = false;
         int cursor = menuCursorForScreen(stScreen);
         if (cursor < 0 || target < 0) return;
         if (cursor == target) {
@@ -858,6 +885,7 @@ public class ControlsView extends View {
             int code = keyCodeFor(key);
             if (code != 0) pulseKey(code);
             menuCursorAt = SystemClock.uptimeMillis();
+            menuWalkPressed = true;
         }
         menuWalkFrame++;
         if (menuWalk.done) {
@@ -877,7 +905,10 @@ public class ControlsView extends View {
         long now = SystemClock.uptimeMillis();
         int paperFrames = menuPaperAt == Long.MIN_VALUE ? TouchState.CONFIRM_SETTLE_FRAMES
                 : (int) ((now - menuPaperAt) / TouchState.FRAME_MS);
-        int cursorFrames = menuCursorAt == Long.MIN_VALUE ? TouchState.CURSOR_SETTLE_FRAMES
+        /* The 12-frame cursor guard applies only after an actual walk press
+         * (reference nav.presses && frame < nav.moved + 12). */
+        int cursorFrames = !menuWalkPressed || menuCursorAt == Long.MIN_VALUE
+                ? TouchState.CURSOR_SETTLE_FRAMES
                 : (int) ((now - menuCursorAt) / TouchState.FRAME_MS);
         if (TouchState.confirmReady(paperFrames, cursorFrames)) {
             queueKey(KeyEvent.KEYCODE_ENTER);
@@ -920,7 +951,9 @@ public class ControlsView extends View {
         float gx = toGameX(x), gy = toGameY(y);
         int screen = stScreen;
         if (stCinematic) {
-            /* Cutscene tap skips (Enter) before page hooks / menu tap. */
+            /* Deferred Task 2.4 hook (unreachable until a verified 1.9.7.20
+             * source is wired): cutscene tap skips with Enter before page
+             * hooks / menu tap. */
             cancelMenuWalk();
             queueKey(KeyEvent.KEYCODE_ENTER);
             return;
@@ -931,13 +964,11 @@ public class ControlsView extends View {
             executeMenuAction(TouchState.pauseTap(stateBuf, gx, gy, stageScaleCss()));
             return;
         }
-        if (!TouchState.viewSettled(stateBuf, lastMenuViewY)) {
-            /* menu.viewY moved since the last tap: swallow this tap and
-             * remember the new view position (reference viewSettled). */
-            lastMenuViewY = TouchState.menuViewY(stateBuf);
+        if (!menuViewSettled) {
+            /* menu.viewY changed since the prior poll: swallow this tap
+             * (reference viewSettled, refreshed by pollState). */
             return;
         }
-        lastMenuViewY = TouchState.menuViewY(stateBuf);
         if (screen < 2) {
             queueKey(KeyEvent.KEYCODE_ENTER);
             return;
@@ -2288,6 +2319,15 @@ final class TouchState {
     static boolean viewSettled(int[] state, int lastViewY) {
         if (!menuCapsAvailable(state)) return true;
         return menuViewY(state) == lastViewY;
+    }
+
+    /** Composed menu page key: run/menu mode, screen id and pause paper state.
+     * The reference shownAt resets whenever this key changes; pause paper and
+     * pause options share one screen id but differ in pause state. */
+    static int pageKey(int inRun, int screen, int pauseState) {
+        return ((inRun != 0 ? 1 : 0) << 24)
+                | ((screen & 0xFFF) << 12)
+                | (pauseState & 0xFFF);
     }
 
     static int nearestRow(float[] rows, float gy, float reach) {
