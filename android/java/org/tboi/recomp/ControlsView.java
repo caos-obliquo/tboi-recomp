@@ -118,7 +118,8 @@ public class ControlsView extends View {
     /* touch state (source 0) */
     private static final int MAXP = 12;
     private static final int ROLE_FREE = 0, ROLE_LEFT = 1, ROLE_RIGHT = 2,
-                             ROLE_HOT = 4, ROLE_MENU = 5, ROLE_PAD = 6;
+                             ROLE_HOT = 4, ROLE_MENU = 5, ROLE_PAD = 6,
+                             ROLE_TOGGLE = 7;
     private static final int HOT_NONE = TouchState.HOT_NONE,
                              HOT_ACTIVE = TouchState.HOT_ACTIVE,
                              HOT_POCKET = TouchState.HOT_POCKET,
@@ -152,9 +153,10 @@ public class ControlsView extends View {
     private final int[] stickPid = {-1, -1};
     private boolean quitSent;
     private boolean mapLatch;
-    /* Optional on-screen pad: hidden by default (touch-only HUD). Task 2.6 adds
-     * the compact toggle icon; R only shows/fires in a run, and CTL/STR/SEL
-     * exist only in this optional pad (never in the default HUD). */
+    /* Optional on-screen pad: hidden by default (touch-only HUD). Task 2.6
+     * wires the compact always-visible toggle icon; R only shows/fires in a
+     * run, and CTL/STR/SEL exist only in this optional pad (never in the
+     * default HUD). */
     private boolean padVisible;
 
     /* one pending hold per pointer slot so simultaneous holds fire and cancel
@@ -436,6 +438,14 @@ public class ControlsView extends View {
         pWipePointerKeys(i);
         pDownTime[i] = now;
         float gx = toGameX(x), gy = toGameY(y);
+        /* Compact pad toggle icon is checked first for the touch pointer so
+         * it never falls through to a pad button, HUD hotspot, BACK sticker,
+         * menu tap or stick. Works in menus and runs. */
+        if (TouchState.padToggleHit(gx, gy)) {
+            setPadVisible(TouchState.toggledPadVisible(padVisible));
+            if (pId[i] >= 0) pRole[i] = ROLE_TOGGLE;
+            return;
+        }
         if (padVisible) {
             int pad = TouchState.padHit(gx, gy, true, stInRun != 0);
             if (pad != TouchState.PAD_NONE) {
@@ -572,7 +582,7 @@ public class ControlsView extends View {
             s.move(x * inv, y * inv, getWidth() * inv, getHeight() * inv);
             return;
         }
-        if (role == ROLE_PAD) return;
+        if (role == ROLE_PAD || role == ROLE_TOGGLE) return;
         if (role == ROLE_HOT) {
             float inv = 1f / density;
             if (!pMoved[i]
@@ -1071,8 +1081,10 @@ public class ControlsView extends View {
     }
 
     public boolean handleMotion(MotionEvent e) {
-        if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK)
-            return false;
+        int src = e.getSource();
+        boolean joystick = (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+        boolean gamepad = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+        if (!joystick && !gamepad) return false;
         float x = e.getAxisValue(MotionEvent.AXIS_X);
         float y = e.getAxisValue(MotionEvent.AXIS_Y);
         float ax = e.getAxisValue(MotionEvent.AXIS_Z);
@@ -1085,17 +1097,12 @@ public class ControlsView extends View {
         padLy = (int) (-TouchState.clamp(y) * 32767f);
         padRx = (int) (TouchState.clamp(ax) * 32767f);
         padRy = (int) (-TouchState.clamp(ay) * 32767f);
-        float lt = e.getAxisValue(MotionEvent.AXIS_LTRIGGER);
-        float rt = e.getAxisValue(MotionEvent.AXIS_RTRIGGER);
-        if (lt > 0f) padLt = (int) (TouchState.clamp(lt) * 255f);
-        if (rt > 0f) padRt = (int) (TouchState.clamp(rt) * 255f);
-        float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X);
-        float hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
-        int hat = 0;
-        if (hy < -0.5f) hat |= DP_UP;
-        if (hy > 0.5f) hat |= DP_DOWN;
-        if (hx < -0.5f) hat |= DP_LEFT;
-        if (hx > 0.5f) hat |= DP_RIGHT;
+        /* Always assign from the axis value so releasing a trigger returns to
+         * 0 instead of sticking at 255. */
+        padLt = TouchState.triggerAxis(e.getAxisValue(MotionEvent.AXIS_LTRIGGER));
+        padRt = TouchState.triggerAxis(e.getAxisValue(MotionEvent.AXIS_RTRIGGER));
+        int hat = TouchState.hatBits(e.getAxisValue(MotionEvent.AXIS_HAT_X),
+                e.getAxisValue(MotionEvent.AXIS_HAT_Y));
         int bits = 0;
         for (Integer v : held.values()) if (v > 0) bits |= v;
         padButtons = bits | hat;
@@ -1151,6 +1158,7 @@ public class ControlsView extends View {
             drawBackSticker(c);
         }
         if (padVisible) drawPad(c);
+        drawPadToggle(c);
 
         /* Port credit, bottom-left of the picture (like browsing-of-isaac's
          * "ported by xreamm"): on the title screen (screen 1) and main menu
@@ -1207,6 +1215,13 @@ public class ControlsView extends View {
     private boolean padPressed(int button) {
         for (int i = 0; i < MAXP; i++) {
             if (pId[i] >= 0 && pRole[i] == ROLE_PAD && pPad[i] == button) return true;
+        }
+        return false;
+    }
+
+    private boolean togglePressed() {
+        for (int i = 0; i < MAXP; i++) {
+            if (pId[i] >= 0 && pRole[i] == ROLE_TOGGLE) return true;
         }
         return false;
     }
@@ -1625,6 +1640,41 @@ public class ControlsView extends View {
                     gameToScreenX(r[0] + r[2] * 0.5f),
                     gameToScreenY(r[1] + dy + r[3] * 0.62f), hudText);
         }
+    }
+
+    /** Compact always-visible gamepad toggle glyph (top-center-left, clear of
+     * BACK, HUD corners and the optional pad buttons). Highlighted while the
+     * optional pad is visible and nudged 1 px while pressed. */
+    private void drawPadToggle(Canvas c) {
+        float ss = gameScaleScreen();
+        float[] r = TouchState.padToggleRect();
+        boolean pressed = togglePressed();
+        float gx = r[0], gy = r[1] + (pressed ? 1f : 0f), gw = r[2], gh = r[3];
+        setGameRect(gx, gy, gw, gh);
+        hudFill.setColor(padVisible ? (pressed ? 0xFFFFFFFF : 0xE6FFFFFF)
+                : (pressed ? 0xAA333333 : 0x66222222));
+        hudStroke.setColor(padVisible ? 0xFF111111 : 0xAAFFFFFF);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        float rad = Math.max(2f, 6f * ss);
+        c.drawRoundRect(hudDst, rad, rad, hudFill);
+        c.drawRoundRect(hudDst, rad, rad, hudStroke);
+        int glyph = padVisible ? 0xFF111111 : 0xFFFFFFFF;
+        /* gamepad body outline */
+        setGameRect(gx + 4f, gy + 9f, gw - 8f, gh - 16f);
+        float bodyRad = Math.max(1.5f, 4f * ss);
+        hudStroke.setColor(glyph);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        c.drawRoundRect(hudDst, bodyRad, bodyRad, hudStroke);
+        /* d-pad cross on the left, two face dots on the right */
+        hudFill.setColor(glyph);
+        setGameRect(gx + 7f, gy + 12f, 6f, 2f);
+        c.drawRect(hudDst, hudFill);
+        setGameRect(gx + 9f, gy + 10f, 2f, 6f);
+        c.drawRect(hudDst, hudFill);
+        setGameRect(gx + 19f, gy + 11f, 2.5f, 2.5f);
+        c.drawOval(hudDst, hudFill);
+        setGameRect(gx + 21.5f, gy + 13.5f, 2.5f, 2.5f);
+        c.drawOval(hudDst, hudFill);
     }
 
     private void drawStick(Canvas c, TouchState.Stick s, float alpha) {
@@ -2299,6 +2349,37 @@ final class TouchState {
             if (inside(gx, gy, r[0], r[1], r[2], r[3])) return b;
         }
         return PAD_NONE;
+    }
+
+    /** Compact always-visible optional-pad toggle icon rect (game px).
+     * Sits right of the active corner/BACK sticker and left of pad STR. */
+    static float[] padToggleRect() {
+        return new float[]{116f, 8f, 30f, 28f};
+    }
+
+    static boolean padToggleHit(float gx, float gy) {
+        float[] r = padToggleRect();
+        return inside(gx, gy, r[0], r[1], r[2], r[3]);
+    }
+
+    /** Toggle target visibility for the optional on-screen pad. */
+    static boolean toggledPadVisible(boolean current) {
+        return !current;
+    }
+
+    /** Trigger axis -> 0..255 (released axis 0 returns 0). */
+    static int triggerAxis(float v) {
+        return (int) (clampRange(v, 0f, 1f) * 255f);
+    }
+
+    /** D-pad hat axes -> direction bits (same bits as physical pad). */
+    static int hatBits(float hx, float hy) {
+        int hat = 0;
+        if (hy < -0.5f) hat |= DIR_UP;
+        if (hy > 0.5f) hat |= DIR_DOWN;
+        if (hx < -0.5f) hat |= DIR_LEFT;
+        if (hx > 0.5f) hat |= DIR_RIGHT;
+        return hat;
     }
 
     static String bombCountText(int bombs) {

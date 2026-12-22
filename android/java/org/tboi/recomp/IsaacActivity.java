@@ -26,6 +26,8 @@ import android.widget.FrameLayout;
  *     game/guest/resources/...
  */
 public class IsaacActivity extends Activity {
+    private static final String PREFS_TOUCH = "isaac_touch";
+    private static final String PREF_PAD_VISIBLE = "pad_visible";
     private SurfaceView surfaceView;
     private ControlsView controls;
     private boolean started;
@@ -42,6 +44,8 @@ public class IsaacActivity extends Activity {
         root.addView(surfaceView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         controls = new ControlsView(this);
+        controls.setPadVisible(getSharedPreferences(PREFS_TOUCH, MODE_PRIVATE)
+                .getBoolean(PREF_PAD_VISIBLE, false));
         root.addView(controls, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -121,6 +125,8 @@ public class IsaacActivity extends Activity {
     protected void onPause() {
         super.onPause();
         NativeBridge.setPaused(1);
+        getSharedPreferences(PREFS_TOUCH, MODE_PRIVATE).edit()
+                .putBoolean(PREF_PAD_VISIBLE, controls.isPadVisible()).apply();
         controls.releaseAll();
     }
 

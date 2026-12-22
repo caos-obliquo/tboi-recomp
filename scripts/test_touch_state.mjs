@@ -21,6 +21,7 @@ import { spawnSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONTROLS_PATH = path.join(ROOT, 'android/java/org/tboi/recomp/ControlsView.java');
+const ACTIVITY_PATH = path.join(ROOT, 'android/java/org/tboi/recomp/IsaacActivity.java');
 const NATIVE_PATH = path.join(ROOT, 'android/java/org/tboi/recomp/NativeBridge.java');
 const FONT_PATH = path.join(ROOT, 'android/java/org/tboi/recomp/IsaacFont.java');
 
@@ -635,6 +636,28 @@ function mPadHit(gx, gy, padOn, inRun) {
     if (mInside(gx, gy, r[0], r[1], r[2], r[3])) return b;
   }
   return H.PAD_NONE;
+}
+function mPadToggleRect() {
+  return [116, 8, 30, 28];
+}
+function mPadToggleHit(gx, gy) {
+  const r = mPadToggleRect();
+  return mInside(gx, gy, r[0], r[1], r[2], r[3]);
+}
+function mToggledPadVisible(current) {
+  return !current;
+}
+function mTriggerAxis(v) {
+  return Math.trunc(f(mClampRange(v, 0, 1) * 255));
+}
+function mHatBits(hx, hy) {
+  hx = f(hx); hy = f(hy);
+  let hat = 0;
+  if (hy < -0.5) hat |= M.DIR_UP;
+  if (hy > 0.5) hat |= M.DIR_DOWN;
+  if (hx < -0.5) hat |= M.DIR_LEFT;
+  if (hx > 0.5) hat |= M.DIR_RIGHT;
+  return hat;
 }
 function mBombCountText(bombs) {
   const b = bombs < 0 ? 0 : (bombs > 99 ? 99 : bombs);
@@ -1535,6 +1558,30 @@ class Recorder {
     const r = mPadHit(gx, gy, padOn, inRun);
     this._add(['padhit', this._num(gx), this._num(gy), padOn ? '1' : '0',
       inRun ? '1' : '0'].join('\t'), String(r));
+    return r;
+  }
+  padToggleRect() {
+    const r = mPadToggleRect();
+    return this._add('padtogglerect', r.map(fmt).join(','));
+  }
+  padToggleHit(gx, gy) {
+    const r = mPadToggleHit(gx, gy) ? 1 : 0;
+    this._add(['padtogglehit', this._num(gx), this._num(gy)].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  toggledPadVisible(current) {
+    const r = mToggledPadVisible(current) ? 1 : 0;
+    this._add(['toggledpadvisible', current ? '1' : '0'].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  triggerAxis(v) {
+    const r = mTriggerAxis(v);
+    this._add(['triggeraxis', this._num(v)].join('\t'), String(r));
+    return r;
+  }
+  hatBits(hx, hy) {
+    const r = mHatBits(hx, hy);
+    this._add(['hatbits', this._num(hx), this._num(hy)].join('\t'), String(r));
     return r;
   }
   sourceRect(atX, atY, cell) {
@@ -2779,6 +2826,99 @@ function testPadGatingAndHotInteractions(R) {
     'Jacob/Esau twin mark tap has no pulse (held until lift)');
   eq(R.hotConverts(H.HOT_TWIN, R.twinRole(je)), 0,
     'Jacob/Esau freeze mark never converts to stick');
+}
+
+function testPadToggleIcon(R) {
+  const rect = numsCsv(R.padToggleRect());
+  close(rect[0], 116, 1e-6, 'padToggleRect x');
+  close(rect[1], 8, 1e-6, 'padToggleRect y');
+  close(rect[2], 30, 1e-6, 'padToggleRect w');
+  close(rect[3], 28, 1e-6, 'padToggleRect h');
+
+  eq(R.padToggleHit(116, 8), 1, 'pad toggle hit top-left inclusive');
+  eq(R.padToggleHit(145.9, 35.9), 1, 'pad toggle hit bottom-right inside');
+  eq(R.padToggleHit(146, 36), 0, 'pad toggle hit bottom-right exclusive');
+  eq(R.padToggleHit(115.9, 20), 0, 'pad toggle hit left outside');
+  eq(R.padToggleHit(130, 7.9), 0, 'pad toggle hit above outside');
+  eq(R.padToggleHit(130, 36), 0, 'pad toggle hit below outside');
+
+  eq(R.toggledPadVisible(false), 1, 'toggle hidden -> visible');
+  eq(R.toggledPadVisible(true), 0, 'toggle visible -> hidden');
+
+  ok(rect[0] >= 76, 'pad toggle starts clear of BACK sticker padded hit');
+  ok(rect[0] + rect[2] <= 170, 'pad toggle ends left of pad STR button');
+  for (let b = H.PAD_A; b <= H.PAD_CTL; b++) {
+    const pr = numsCsv(R.padRect(b));
+    const overlap = !(rect[0] + rect[2] <= pr[0] || pr[0] + pr[2] <= rect[0]
+      || rect[1] + rect[3] <= pr[1] || pr[1] + pr[3] <= rect[1]);
+    ok(!overlap, `pad toggle rect does not overlap pad button ${b}`);
+  }
+
+  const probePoints = [
+    [rect[0], rect[1]], [rect[0] + rect[2], rect[1]],
+    [rect[0], rect[1] + rect[3]], [rect[0] + rect[2], rect[1] + rect[3]],
+    [rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5],
+  ];
+  for (const sc of [1, 1.5, 2, 3]) {
+    for (const [sw, sh] of [[30, 36], [96, 48]]) {
+      for (const [x, y] of probePoints) {
+        eq(R.backHit(x, y, sc, sw, sh), 0,
+          `pad toggle clear of BACK hit at scale ${sc} src ${sw}x${sh}`);
+      }
+    }
+  }
+
+  const hudStates = [];
+  const single = newState();
+  setCount(single, 1);
+  setActive(single, 0, 0, 10, 2, 4);
+  setPocket(single, 0, 0, 5, H.POCKET_CARD);
+  setTrinket(single, 0, 0, 7);
+  setBombs(single, 0, 3, 0);
+  hudStates.push(['single', single]);
+  const twins = newState();
+  setCount(twins, 2);
+  twins[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  setType(twins, 0, H.PLAYER_JACOB);
+  setType(twins, 1, H.PLAYER_ESAU);
+  setActive(twins, 0, 0, 10, 2, 4);
+  setPocket(twins, 0, 0, 5, H.POCKET_CARD);
+  setBombs(twins, 0, 3, 0);
+  setActive(twins, 1, 0, 20, 2, 4);
+  hudStates.push(['twins', twins]);
+  for (const [name, st] of hudStates) {
+    for (const raw of [0, 0x3f000000, 0x3f800000]) {
+      const hs = st.slice();
+      hs[H.ST_CAPS] |= H.CAP_MGR_OPTIONS;
+      hs[H.ST_HUD_OFFSET] = raw;
+      for (const [x, y] of probePoints) {
+        eq(R.hudHit(hs, x, y, 2), H.HOT_NONE,
+          `pad toggle clear of HUD hotspots (${name} offset ${raw})`);
+        eq(R.barHit(hs, x, y, 2), 'NONE',
+          `pad toggle clear of item bar (${name} offset ${raw})`);
+      }
+    }
+  }
+}
+
+function testPhysicalPadMapping(R) {
+  eq(R.triggerAxis(0), 0, 'trigger released axis 0 resets to 0');
+  eq(R.triggerAxis(1), 255, 'trigger full axis -> 255');
+  eq(R.triggerAxis(-1), 0, 'trigger negative clamps to 0');
+  eq(R.triggerAxis(2), 255, 'trigger >1 clamps to 255');
+  eq(R.triggerAxis(0.5), 127, 'trigger half axis -> 127');
+  eq(R.triggerAxis(0.25), 63, 'trigger quarter axis -> 63');
+  eq(R.triggerAxis(0.1), 25, 'trigger small axis -> 25');
+
+  eq(R.hatBits(0, 0), 0, 'hat neutral');
+  eq(R.hatBits(0, -1), 1, 'hat up');
+  eq(R.hatBits(0, 1), 2, 'hat down');
+  eq(R.hatBits(-1, 0), 4, 'hat left');
+  eq(R.hatBits(1, 0), 8, 'hat right');
+  eq(R.hatBits(-1, -1), 5, 'hat up-left diagonal');
+  eq(R.hatBits(1, 1), 10, 'hat down-right diagonal');
+  eq(R.hatBits(0.4, 0.4), 0, 'hat inside deadzone');
+  eq(R.hatBits(0.6, 0.6), 10, 'hat above threshold diagonal');
 }
 
 function testAtlasBackAndManifest(R) {
@@ -4049,6 +4189,94 @@ function testStaticJavaSource() {
   const packBlock = src.slice(src.indexOf('final class HudAssets'), src.indexOf('final class HudFont'));
   ok(!/getAssets\(\)|R\.raw|R\.drawable|openRawResource/.test(packBlock),
     'HUD pack loader never reads APK assets/raw resources');
+
+  // Task 2.6 compact gamepad toggle icon + physical pad coexistence
+  has(/static float\[\] padToggleRect\(\)/, 'TouchState.padToggleRect defined');
+  has(/static boolean padToggleHit\(float gx, float gy\)/, 'TouchState.padToggleHit defined');
+  has(/static boolean toggledPadVisible\(boolean current\)/, 'TouchState.toggledPadVisible defined');
+  has(/static int triggerAxis\(float v\)/, 'TouchState.triggerAxis defined');
+  has(/static int hatBits\(float hx, float hy\)/, 'TouchState.hatBits defined');
+  ok(precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.padHit(')
+    && precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.barHit(')
+    && precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.hudHit(')
+    && precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.backHit(')
+    && precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'pRole[i] = ROLE_MENU'),
+    'pointerDown checks pad toggle before pad, bar, HUD, BACK and menu routing');
+  ok(/pRole\[i\] = ROLE_TOGGLE;/.test(pointerDown)
+    && /setPadVisible\(TouchState\.toggledPadVisible\(padVisible\)\);/.test(pointerDown),
+    'pad toggle hit toggles pad visibility and consumes the pointer');
+  ok(/if \(role == ROLE_PAD \|\| role == ROLE_TOGGLE\) return;/.test(pointerMove),
+    'pad toggle pointer never converts to a stick or menu swipe');
+  ok(/drawPadToggle\(c\);/.test(onDrawBody) && !/if \(padVisible\) drawPadToggle/.test(onDrawBody),
+    'pad toggle drawn in menus and runs regardless of pad visibility');
+  const drawToggleBody = methodBody(src, 'private void drawPadToggle(Canvas c)');
+  ok(drawToggleBody.length > 0 && /TouchState\.padToggleRect\(\)/.test(drawToggleBody)
+    && /drawRoundRect/.test(drawToggleBody) && !/drawText/.test(drawToggleBody)
+    && /padVisible \?/.test(drawToggleBody),
+    'pad toggle drawn as a vector glyph with active highlight, no text');
+  const releaseAllBody = methodBody(src, 'public void releaseAll()');
+  ok(releaseAllBody.length > 0 && !/padVisible\s*=/.test(releaseAllBody),
+    'releaseAll never resets padVisible');
+  ok(!/padVisible/.test(handleKey) && !/padVisible/.test(handleMotion)
+    && !/padVisible/.test(pushPad),
+    'physical keyboard/controller paths never gated on padVisible');
+  ok(!/padVisible/.test(pushTouch), 'touch source 0 path never gated on padVisible');
+  ok(/InputDevice\.SOURCE_JOYSTICK/.test(handleMotion)
+    && /InputDevice\.SOURCE_GAMEPAD/.test(handleMotion),
+    'handleMotion accepts both joystick and gamepad motion sources');
+  ok(/padLt = TouchState\.triggerAxis\(e\.getAxisValue\(MotionEvent\.AXIS_LTRIGGER\)\);/.test(handleMotion)
+    && /padRt = TouchState\.triggerAxis\(e\.getAxisValue\(MotionEvent\.AXIS_RTRIGGER\)\);/.test(handleMotion)
+    && !/if \(lt > 0f\)/.test(handleMotion) && !/if \(rt > 0f\)/.test(handleMotion),
+    'handleMotion always assigns triggers from axes so release resets to 0');
+  ok(/int hat = TouchState\.hatBits\(e\.getAxisValue\(MotionEvent\.AXIS_HAT_X\)/.test(handleMotion)
+    && /padButtons = bits \| hat;/.test(handleMotion),
+    'handleMotion combines D-pad hat with held button bits');
+  ok(/case KeyEvent\.KEYCODE_BUTTON_L2: return -1;/.test(src)
+    && /case KeyEvent\.KEYCODE_BUTTON_R2: return -2;/.test(src)
+    && /else if \(b == -1\) lt = 255;/.test(src)
+    && /else if \(b == -2\) rt = 255;/.test(src),
+    'L2/R2 key events map to trigger values');
+  ok(/case KeyEvent\.KEYCODE_BUTTON_START: return BTN_START;/.test(src)
+    && /case KeyEvent\.KEYCODE_BUTTON_SELECT: return BTN_SELECT;/.test(src)
+    && /case KeyEvent\.KEYCODE_BUTTON_A: return BTN_A;/.test(src)
+    && /case KeyEvent\.KEYCODE_BUTTON_L1: return BTN_L1;/.test(src)
+    && /case KeyEvent\.KEYCODE_DPAD_UP: return DP_UP;/.test(src),
+    'physical Start/Select/face/bumper/D-pad mappings preserved');
+  ok(/NativeBridge\.setPad\(padLx, padLy, padRx, padRy, padButtons, padLt, padRt\);/.test(pushPad),
+    'physical pad bits and triggers reach NativeBridge.setPad');
+  ok(/NativeBridge\.keyEvent\(code, down \? 1 : 0\);/.test(handleKey),
+    'physical keyboard keys reach NativeBridge.keyEvent');
+}
+
+function testStaticActivitySource() {
+  let src;
+  try {
+    src = fs.readFileSync(ACTIVITY_PATH, 'utf8');
+  } catch (err) {
+    ok(false, `cannot read IsaacActivity.java: ${err.message}`);
+    return;
+  }
+  const has = (re, msg) => ok(re.test(src), `static activity: ${msg}`);
+  has(/PREFS_TOUCH\s*=\s*"isaac_touch"/, 'app-private touch prefs name isaac_touch');
+  has(/PREF_PAD_VISIBLE\s*=\s*"pad_visible"/, 'pad visibility key is pad_visible');
+  const onCreateBody = methodBody(src, 'protected void onCreate(Bundle savedInstanceState)');
+  ok(/controls\.setPadVisible\(getSharedPreferences\(PREFS_TOUCH, MODE_PRIVATE\)[\s\S]{0,160}?getBoolean\(PREF_PAD_VISIBLE, false\)\)/
+    .test(onCreateBody),
+    'onCreate reads pad_visible (default false) and applies setPadVisible');
+  const onPauseBody = methodBody(src, 'protected void onPause()');
+  ok(/getSharedPreferences\(PREFS_TOUCH, MODE_PRIVATE\)\.edit\(\)[\s\S]{0,160}?putBoolean\(PREF_PAD_VISIBLE, controls\.isPadVisible\(\)\)\.apply\(\)/
+    .test(onPauseBody),
+    'onPause persists controls.isPadVisible() to pad_visible');
+  ok(/controls\.releaseAll\(\);/.test(onPauseBody),
+    'onPause still releases touch/pad state');
+  const dispatchKeyBody = methodBody(src, 'public boolean dispatchKeyEvent(KeyEvent event)');
+  ok(/controls\.handleKey\(event\)/.test(dispatchKeyBody)
+    && !/padVisible/.test(dispatchKeyBody),
+    'dispatchKeyEvent forwards physical keys regardless of pad visibility');
+  const dispatchMotionBody = methodBody(src, 'public boolean dispatchGenericMotionEvent(MotionEvent event)');
+  ok(/controls\.handleMotion\(event\)/.test(dispatchMotionBody)
+    && !/padVisible/.test(dispatchMotionBody),
+    'dispatchGenericMotionEvent forwards physical motion regardless of pad visibility');
 }
 
 // ============================================================================
@@ -4466,6 +4694,22 @@ public final class TouchStateDriver {
             return Integer.toString(TouchState.padHit(Float.parseFloat(a[1]),
                     Float.parseFloat(a[2]), flag(a[3]), flag(a[4])));
         }
+        if ("padtogglerect".equals(op)) {
+            return fmtArr(TouchState.padToggleRect());
+        }
+        if ("padtogglehit".equals(op)) {
+            return b(TouchState.padToggleHit(Float.parseFloat(a[1]), Float.parseFloat(a[2])));
+        }
+        if ("toggledpadvisible".equals(op)) {
+            return b(TouchState.toggledPadVisible(flag(a[1])));
+        }
+        if ("triggeraxis".equals(op)) {
+            return Integer.toString(TouchState.triggerAxis(Float.parseFloat(a[1])));
+        }
+        if ("hatbits".equals(op)) {
+            return Integer.toString(TouchState.hatBits(Float.parseFloat(a[1]),
+                    Float.parseFloat(a[2])));
+        }
         if ("atlasrect".equals(op)) {
             int[] r = TouchState.sourceRect(Integer.parseInt(a[1]), Integer.parseInt(a[2]),
                     Integer.parseInt(a[3]));
@@ -4676,6 +4920,8 @@ testBarKindRouting(recorder);
 testChargeBarAndBombs(recorder);
 testTwinActionsAndHotConverts(recorder);
 testPadGatingAndHotInteractions(recorder);
+testPadToggleIcon(recorder);
+testPhysicalPadMapping(recorder);
 testAtlasBackAndManifest(recorder);
 testMenuCoreSchemaAndReadLayer(recorder);
 testMenuRowWalk(recorder);
@@ -4684,6 +4930,7 @@ testMenuPageKeyAndSettle(recorder);
 testPausePaperGeometry(recorder);
 testMenuPerScreenRouting(recorder);
 testStaticJavaSource();
+testStaticActivitySource();
 testStaticNoReferenceOffsets();
 
 if (failures.length) {
