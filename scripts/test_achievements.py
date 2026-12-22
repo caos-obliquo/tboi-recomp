@@ -1,0 +1,1112 @@
+#!/usr/bin/env python3
+"""Deterministic offline tests for the local achievement core.
+
+Synthetic fixtures only: no live Steam, no network, no adb, no real saves or
+game definitions. The C implementation is compiled into a tiny harness under
+/tmp/opencode when a host C compiler is available; otherwise only the static
+checks run and the C tests are skipped with a clear message.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent
+ANDROID_DIR = REPO_ROOT / "android"
+ACH_C = ANDROID_DIR / "android_achievements.c"
+ACH_H = ANDROID_DIR / "android_achievements.h"
+JNI_C = ANDROID_DIR / "android_jni.c"
+BUILD_PY = ANDROID_DIR / "build_android.py"
+PATCH = REPO_ROOT / "patches" / "0002-steam-achievements-android.patch"
+
+SAVE_MAGIC = b"ISAACNGSAVE10R  "
+SAVE_MAGIC_OLD = b"ISAACNGSAVE09R  "
+SAVE_COUNT = 642
+MASK32 = 0xFFFFFFFF
+ARCH_MAGIC = b"ARCH000"
+ARCH_HEADER_SIZE = 14
+ARCH_TABLE_RECORD = 20
+ARCH_BLOCK = 0x400
+ARCH_PIECE_MAX = 0x7FF
+ARCH_RAW_XOR_CONST = 0xF9524287
+
+
+def _fold_byte(c: int) -> int:
+    if 65 <= c <= 90:
+        c += 32
+    if c == 92:
+        c = 47
+    return c
+
+
+def _djb2(path: str) -> int:
+    h = 0x1505
+    for c in path.encode("utf-8"):
+        h = (h * 33 + _fold_byte(c)) & MASK32
+    return h
+
+
+def _fnv1a(path: str) -> int:
+    h = 0x5BB2220E
+    for c in path.encode("utf-8"):
+        h = ((h ^ _fold_byte(c)) * 0x1000193) & MASK32
+    return h
+
+
+def _raw_keys(h2: int, ndw: int) -> list[int]:
+    k = ((h2 ^ ARCH_RAW_XOR_CONST) | 1) & MASK32
+    keys: list[int] = []
+    for _ in range(ndw):
+        keys.append(k)
+        k ^= (k << 8) & MASK32
+        k ^= k >> 9
+        k ^= (k << 23) & MASK32
+    return keys
+
+
+def _reorder_word(b: bytes, sel: int) -> bytes:
+    if sel == 2:
+        return bytes((b[3], b[2], b[1], b[0]))
+    if sel == 9:
+        return bytes((b[1], b[0], b[3], b[2]))
+    if sel == 13:
+        return bytes((b[2], b[3], b[0], b[1]))
+    return b
+
+
+def _raw_encode(data: bytes, h2: int) -> bytes:
+    padded = data + b"\0" * ((-len(data)) % 4)
+    ndw = len(padded) // 4
+    keys = _raw_keys(h2, ndw)
+    out = bytearray()
+    for i, k in enumerate(keys):
+        word = padded[i * 4:(i + 1) * 4]
+        transformed = _reorder_word(word, k & 0xF)
+        out += (int.from_bytes(transformed, "little") ^ k).to_bytes(4, "little")
+    return bytes(out)
+
+
+def _deflate_raw(data: bytes) -> bytes:
+    co = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return co.compress(data) + co.flush()
+
+
+def _v2_entry_raw(data: bytes, h2: int) -> tuple[bytes, int]:
+    comp = _deflate_raw(data)
+    pieces = max(1, (len(data) + ARCH_BLOCK - 1) // ARCH_BLOCK)
+    base = len(comp) // pieces
+    rem = len(comp) % pieces
+    chunks: list[bytes] = []
+    pos = 0
+    for i in range(pieces):
+        take = base + (1 if i < rem else 0)
+        chunks.append(comp[pos:pos + take])
+        pos += take
+    raw = bytearray()
+    for i, chunk in enumerate(chunks):
+        if len(chunk) > ARCH_PIECE_MAX:
+            raise ValueError("synthetic deflate piece too large")
+        fin = 0x80000000 if i == pieces - 1 else 0
+        raw += struct.pack("<I", len(chunk) | fin)
+        raw += chunk
+    return bytes(raw), len(data)
+
+
+def build_archive(version: int, entries: dict[str, bytes]) -> bytes:
+    """Build a minimal synthetic KAGE ARCH000 archive (v0 raw or v2 deflate)."""
+    records = []
+    blob = bytearray()
+    pos = ARCH_HEADER_SIZE
+    for path, data in entries.items():
+        h1 = _djb2(path)
+        h2 = _fnv1a(path)
+        if version == 0:
+            raw = _raw_encode(data, h2)
+            size = len(data)
+        elif version == 2:
+            raw, size = _v2_entry_raw(data, h2)
+        else:
+            raise ValueError("build_archive supports synthetic v0/v2 only")
+        records.append((h1, h2, pos, size))
+        blob += raw
+        pos += len(raw)
+    table_offset = ARCH_HEADER_SIZE + len(blob)
+    header = ARCH_MAGIC + bytes((version,)) + struct.pack("<I", table_offset)
+    header += struct.pack("<H", len(records))
+    table = b"".join(struct.pack("<IIIII", h1, h2, off, size, 0)
+                     for h1, h2, off, size in records)
+    return header + bytes(blob) + table
+
+
+def _xml_attr(value: str) -> str:
+    escaped = (value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    if '"' in value:
+        escaped = escaped.replace("'", "&apos;")
+        return "'" + escaped + "'"
+    escaped = escaped.replace('"', "&quot;")
+    return '"' + escaped + '"'
+
+
+def make_achievements_xml(defs: list[dict[str, object]]) -> bytes:
+    lines = ['<achievements gfxroot="gfx/ui/achievement/">']
+    for d in defs:
+        attrs = [f"id={_xml_attr(str(d['id']))}"]
+        for key, xml_key in (("text", "text"), ("gfx", "gfx"),
+                             ("steam_name", "steam_name"),
+                             ("steam_description", "steam_description")):
+            if key in d and d[key] is not None:
+                attrs.append(f"{xml_key}={_xml_attr(str(d[key]))}")
+        lines.append("  <achievement " + " ".join(attrs) + " />")
+    lines.append("</achievements>")
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+
+def make_payload(root: Path, archives: dict[str, bytes]) -> Path:
+    packed = root / "guest" / "resources" / "packed"
+    packed.mkdir(parents=True, exist_ok=True)
+    for name, data in archives.items():
+        (packed / name).write_bytes(data)
+    return root
+
+
+def _pgd_table_entry(index: int) -> int:
+    c = index & 0xFF
+    c = ((c >> 1) ^ (0xEDB88320 if c & 1 else 0)) & MASK32
+    for _ in range(7):
+        poly = 0xEDB88320 if c & 1 else 0
+        shifted = (c >> 1) | (0x80000000 if c & 0x80000000 else 0)
+        c = (shifted ^ poly) & MASK32
+    return c
+
+
+def pgd_crc(data: bytes) -> int:
+    reg = (~0xFEDCBA76) & MASK32
+    for b in data[0x10:]:
+        reg = ((reg >> 8) ^ _pgd_table_entry((reg ^ b) & 0xFF)) & MASK32
+    return (~reg) & MASK32
+
+
+def make_save(
+    unlocked_ids: tuple[int, ...] = (),
+    *,
+    magic: bytes = SAVE_MAGIC,
+    section_id: int = 1,
+    count: int = SAVE_COUNT,
+    cap: int = SAVE_COUNT,
+    extra: bytes = b"",
+    payload_bytes: bytes | None = None,
+    crc_override: int | None = None,
+) -> bytes:
+    header = magic + b"\0" * 4 + struct.pack("<III", section_id, count, cap)
+    if payload_bytes is None:
+        payload = bytearray(SAVE_COUNT)
+        for i in unlocked_ids:
+            if not 0 <= i < SAVE_COUNT:
+                raise ValueError(f"achievement id out of range: {i}")
+            payload[i] = 1
+        payload_bytes = bytes(payload)
+    raw = header + payload_bytes + extra
+    crc = pgd_crc(raw) if crc_override is None else crc_override
+    return raw + struct.pack("<I", crc & MASK32)
+
+
+DEFAULT_XML = make_achievements_xml([
+    {"id": 1, "text": "empty name entry", "gfx": "a.png"},
+    {"id": 41, "text": "Synthetic Lamb One", "gfx": "l1.png",
+     "steam_name": "Synthetic Lamb One", "steam_description": "l1"},
+    {"id": 221, "text": "Synthetic Lamb Two", "gfx": "l2.png",
+     "steam_name": "Synthetic Lamb Two", "steam_description": "l2"},
+    {"id": 239, "text": "Synthetic Lamb Three", "gfx": "l3.png",
+     "steam_name": "Synthetic Lamb Three", "steam_description": "l3"},
+    {"id": 348, "text": "Synthetic Lamb Four", "gfx": "l4.png",
+     "steam_name": "Synthetic Lamb Four", "steam_description": "l4"},
+    {"id": 484, "text": 'You unlocked "The Lost"', "gfx": "lost.png",
+     "steam_name": "The Baleful", "steam_description": "???"},
+])
+
+NORMAL_PAYLOAD_ARCHIVES = {"afterbirthp.a": build_archive(2, {"resources/achievements.xml": DEFAULT_XML})}
+
+
+HARNESS_C = r"""
+#include "android_achievements.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void log_cb(void *user, const char *line) {
+    (void)user;
+    printf("log\t%s\n", line);
+}
+
+static unsigned char *read_all(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long n = ftell(f);
+    if (n < 0) { fclose(f); return NULL; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    unsigned char *buf = (unsigned char *)malloc((size_t)n ? (size_t)n : 1u);
+    if (!buf) { fclose(f); return NULL; }
+    size_t got = fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    *len = got;
+    return buf;
+}
+
+static void print_status(void) {
+    android_achievement_status st;
+    if (android_achievements_status(&st) != AA_OK) return;
+    printf("status\ttotal=%d\tpending=%d\tconfirmed=%d\tretrying=%d\t"
+           "local_only=%d\tnetwork=%d\ttoken=%d\tverified=%d\tcorrupt=%d\t"
+           "last_added=%d\tlast_skipped=%d\tlast_rejected=%d\tlast_error=%s\tlast_flush=%s\n",
+           st.total, st.pending, st.confirmed, st.retrying, st.local_only,
+           st.network_sync_enabled, st.token_present, st.transport_verified,
+           st.state_corrupt_rejected, st.last_added, st.last_skipped_unknown,
+           st.last_rejected_achievements, st.last_error_category,
+           st.last_flush_status);
+}
+
+static void print_queue(void) {
+    int n = android_achievements_queue_count();
+    printf("queue_count=%d\n", n);
+    for (int i = 0; i < n; ++i) {
+        android_achievement_queue_entry e;
+        if (android_achievements_queue_get(i, &e) != AA_OK) continue;
+        printf("entry\t%s\t%s\t%d\t%lld\t%s\n", e.name,
+               e.state == AA_QUEUE_CONFIRMED ? "confirmed" : "pending",
+               e.attempts, (long long)e.next_retry_epoch, e.last_error);
+    }
+}
+
+static void print_init(int argc, char **argv) {
+    char err[256] = "";
+    int net = argc > 3 ? atoi(argv[3]) : 0;
+    int tok = argc > 4 ? atoi(argv[4]) : 0;
+    int rc = android_achievements_init_state(argv[2], net, tok, err, sizeof err);
+    printf("init_rc=%d\n", rc);
+    if (err[0]) printf("err=%s\n", err);
+    print_status();
+    print_queue();
+}
+
+int main(int argc, char **argv) {
+    android_achievements_set_log(log_cb, NULL);
+    if (argc < 2) return 2;
+    const char *cmd = argv[1];
+    if (!strcmp(cmd, "defs") && argc >= 3) {
+        android_achievement_definitions defs;
+        char err[256] = "";
+        int rc = android_achievements_parse_definitions(argv[2], &defs, err, sizeof err);
+        printf("rc=%d\n", rc);
+        if (err[0]) printf("err=%s\n", err);
+        if (rc == AA_OK) {
+            printf("count=%d\nempty=%d\ndup=%d\ninvalid=%d\n", defs.count,
+                   defs.rejected_empty_name, defs.rejected_duplicate_name,
+                   defs.rejected_invalid);
+            for (int i = 0; i < defs.count; ++i) {
+                android_achievement_definition *d = &defs.items[i];
+                printf("def\t%d\t%s\t%s\t%s\t%s\n", d->id, d->steam_name,
+                       d->text, d->gfx, d->steam_description);
+            }
+        }
+        android_achievements_definitions_free(&defs);
+        return 0;
+    }
+    if (!strcmp(cmd, "save") && argc >= 3) {
+        size_t len = 0;
+        unsigned char *buf = read_all(argv[2], &len);
+        if (!buf) { printf("rc=%d\nerr=read_failed\n", AA_ERR_IO); return 0; }
+        android_achievement_save out;
+        memset(&out, 0xAA, sizeof out);
+        out.unlocked_count = -12345;
+        char err[256] = "";
+        int rc = android_achievements_parse_save(buf, len, &out, err, sizeof err);
+        free(buf);
+        printf("rc=%d\n", rc);
+        if (err[0]) printf("err=%s\n", err);
+        if (rc == AA_OK) {
+            printf("unlocked=%d\nids=", out.unlocked_count);
+            int first = 1;
+            for (int i = 0; i < AA_SAVE_ACHIEVEMENT_COUNT; ++i) {
+                if (!out.unlocked[i]) continue;
+                printf("%s%d", first ? "" : ",", i);
+                first = 0;
+            }
+            printf("\n");
+        } else {
+            printf("untouched=%d\n",
+                   (out.unlocked_count == -12345 && out.unlocked[484] == 0xAA) ? 1 : 0);
+        }
+        return 0;
+    }
+    if (!strcmp(cmd, "map") && argc >= 4) {
+        android_achievement_definitions defs;
+        android_achievement_save save;
+        android_achievement_names names;
+        char err[256] = "";
+        int rc = android_achievements_parse_definitions(argv[2], &defs, err, sizeof err);
+        printf("defs_rc=%d\n", rc);
+        if (err[0]) printf("defs_err=%s\n", err);
+        if (rc != AA_OK) return 0;
+        memset(&save, 0, sizeof save);
+        size_t len = 0;
+        unsigned char *buf = read_all(argv[3], &len);
+        if (!buf) { printf("save_rc=%d\n", AA_ERR_IO); android_achievements_definitions_free(&defs); return 0; }
+        rc = android_achievements_parse_save(buf, len, &save, err, sizeof err);
+        free(buf);
+        printf("save_rc=%d\n", rc);
+        if (rc != AA_OK) { android_achievements_definitions_free(&defs); return 0; }
+        rc = android_achievements_map_unlocked(&defs, &save, &names, err, sizeof err);
+        printf("map_rc=%d\n", rc);
+        if (err[0]) printf("map_err=%s\n", err);
+        if (rc == AA_OK) {
+            printf("names_count=%d\nskipped=%d\n", names.count, names.skipped_unknown);
+            for (int i = 0; i < names.count; ++i) printf("name\t%s\n", names.names[i]);
+            android_achievements_names_free(&names);
+        }
+        android_achievements_definitions_free(&defs);
+        return 0;
+    }
+    if (!strcmp(cmd, "loaddefs") && argc >= 3) {
+        char err[256] = "";
+        int rc = android_achievements_load_definitions(argv[2], err, sizeof err);
+        printf("rc=%d\n", rc);
+        if (err[0]) printf("err=%s\n", err);
+        return 0;
+    }
+    if (!strcmp(cmd, "init") && argc >= 5) {
+        print_init(argc, argv);
+        return 0;
+    }
+    if (!strcmp(cmd, "load") && argc >= 5) {
+        print_init(argc, argv);
+        return 0;
+    }
+    if (!strcmp(cmd, "backfill") && argc >= 7) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], atoi(argv[5]),
+                                                 atoi(argv[6]), err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_backfill(argv[3], argv[4], err, sizeof err);
+            printf("backfill_rc=%d\n", rc);
+            if (err[0]) printf("err=%s\n", err);
+        } else if (err[0]) {
+            printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "capture") && argc >= 7) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], atoi(argv[5]),
+                                                 atoi(argv[6]), err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_load_definitions(argv[3], err, sizeof err);
+            printf("defs_rc=%d\n", rc);
+        }
+        if (rc == AA_OK) {
+            size_t len = 0;
+            unsigned char *buf = read_all(argv[4], &len);
+            if (!buf) {
+                rc = AA_ERR_IO;
+                printf("capture_rc=%d\nerr=read_failed\n", rc);
+            } else {
+                rc = android_achievements_capture_save(buf, len, err, sizeof err);
+                free(buf);
+                printf("capture_rc=%d\n", rc);
+                if (err[0]) printf("err=%s\n", err);
+            }
+        } else if (err[0]) {
+            printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "capture-saves") && argc >= 7) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], atoi(argv[5]),
+                                                 atoi(argv[6]), err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_load_definitions(argv[3], err, sizeof err);
+            printf("defs_rc=%d\n", rc);
+        }
+        if (rc == AA_OK) {
+            rc = android_achievements_capture_saves_dir(argv[4], err, sizeof err);
+            printf("capture_rc=%d\n", rc);
+            if (err[0]) printf("err=%s\n", err);
+        } else if (err[0]) {
+            printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "diff") && argc >= 8) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], atoi(argv[6]),
+                                                 atoi(argv[7]), err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_load_definitions(argv[3], err, sizeof err);
+            printf("defs_rc=%d\n", rc);
+        }
+        if (rc == AA_OK) {
+            android_achievement_save before;
+            android_achievement_save after;
+            rc = android_achievements_read_save_file(argv[4], &before, err, sizeof err);
+            if (rc == AA_OK)
+                rc = android_achievements_read_save_file(argv[5], &after, err, sizeof err);
+            printf("save_rc=%d\n", rc);
+            if (rc == AA_OK) {
+                rc = android_achievements_enqueue_save_diff(&before, &after, err, sizeof err);
+                printf("diff_rc=%d\n", rc);
+                if (err[0]) printf("err=%s\n", err);
+            }
+        } else if (err[0]) {
+            printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "flush") && argc >= 6) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], atoi(argv[4]),
+                                                 atoi(argv[5]), err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_flush_request(strtoll(argv[3], NULL, 10),
+                                                    err, sizeof err);
+            printf("flush_rc=%d\n", rc);
+            if (err[0]) printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "ack") && argc >= 4) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], 0, 0, err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_apply_ack(argv[3]);
+            printf("ack_rc=%d\n", rc);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "fail") && argc >= 6) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], 0, 0, err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_apply_failure(argv[3], argv[4],
+                                                    strtoll(argv[5], NULL, 10));
+            printf("fail_rc=%d\n", rc);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "enqueue") && argc >= 4) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], 0, 0, err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            rc = android_achievements_enqueue(argv[3], err, sizeof err);
+            printf("enqueue_rc=%d\n", rc);
+            if (err[0]) printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    return 3;
+}
+"""
+
+
+def parse_output(text: str) -> dict[str, object]:
+    info: dict[str, object] = {
+        "logs": [], "entries": [], "defs": [], "names": [],
+        "status": {}, "kv": {},
+    }
+    for line in text.splitlines():
+        if not line:
+            continue
+        if line.startswith("log\t"):
+            info["logs"].append(line.split("\t", 1)[1])
+            continue
+        parts = line.split("\t")
+        if parts[0] == "entry" and len(parts) >= 6:
+            info["entries"].append({
+                "name": parts[1],
+                "state": parts[2],
+                "attempts": int(parts[3]),
+                "next_retry": int(parts[4]),
+                "last_error": parts[5],
+            })
+            continue
+        if parts[0] == "def" and len(parts) >= 6:
+            info["defs"].append({
+                "id": int(parts[1]),
+                "steam_name": parts[2],
+                "text": parts[3],
+                "gfx": parts[4],
+                "steam_description": parts[5],
+            })
+            continue
+        if parts[0] == "name" and len(parts) >= 2:
+            info["names"].append(parts[1])
+            continue
+        if parts[0] == "status":
+            status = {}
+            for item in parts[1:]:
+                key, _, val = item.partition("=")
+                status[key] = val
+            info["status"] = status
+            continue
+        if "=" in line:
+            key, _, val = line.partition("=")
+            info["kv"][key] = val
+    return info
+
+
+class AchievementFixtureBuilder:
+    """Small helpers shared by the tests."""
+
+    @staticmethod
+    def write_saves(saves_dir: Path, slots: dict[int, bytes]) -> Path:
+        doc_dir = (saves_dir / "documents" / "my games" /
+                   "binding of isaac repentance+")
+        doc_dir.mkdir(parents=True, exist_ok=True)
+        for slot, data in slots.items():
+            (doc_dir / f"persistentgamedata{slot}.dat").write_bytes(data)
+        return saves_dir
+
+
+class AchievementStaticTest(unittest.TestCase):
+    def test_build_registration_includes_android_achievements(self) -> None:
+        text = BUILD_PY.read_text(encoding="utf-8")
+        self.assertIn('AND / "android_achievements.c"', text,
+                      "android_achievements.c must be registered in build_android.py")
+        self.assertTrue(ACH_C.is_file() and ACH_H.is_file(),
+                        "achievement core files missing")
+
+    def test_patch_has_provenance_and_upstream_headers(self) -> None:
+        text = PATCH.read_text(encoding="utf-8")
+        self.assertIn("Provenance:", text)
+        self.assertIn(
+            "diff --git a/sources/isaac-switch-native/host/native/native_main.c "
+            "b/sources/isaac-switch-native/host/native/native_main.c", text)
+        self.assertIn("--- a/sources/isaac-switch-native/host/native/native_main.c", text)
+        self.assertIn("+++ b/sources/isaac-switch-native/host/native/native_main.c", text)
+        self.assertIn("isaac_fs_set_persist_observer", text)
+        self.assertIn("g_persist_observer", text)
+        self.assertNotIn("/home/", text, "personal absolute path in patch")
+
+    def test_patch_applies_cleanly_to_context_copy(self) -> None:
+        git = shutil.which("git")
+        if not git:
+            self.skipTest("git not available for patch apply check")
+        upstream = (REPO_ROOT / "src" / "erofey88" / "sources" /
+                    "isaac-switch-native" / "host" / "native" / "native_main.c")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = (root / "sources" / "isaac-switch-native" / "host" /
+                      "native" / "native_main.c")
+            target.parent.mkdir(parents=True)
+            if upstream.is_file():
+                shutil.copyfile(upstream, target)
+            else:
+                lines = ["/* synthetic pinned-host context */"] * 490
+                lines[433 - 1] = ""
+                lines[434 - 1] = ("typedef int (*isaac_fs_persist_fn)(const char *key, "
+                                  "const char *src, const uint8_t *data, uint32_t len);")
+                lines[435 - 1] = "typedef int (*isaac_fs_unlink_fn)(const char *key, const char *src);"
+                lines[436 - 1] = "void isaac_fs_set_persist_hooks(isaac_fs_persist_fn p, isaac_fs_unlink_fn u);"
+                lines[437 - 1] = ""
+                lines[438 - 1] = "static unsigned g_persisted, g_unlinked, g_restored;"
+                lines[472 - 1] = "    if (ok) remove(path);                      /* the SD's rename does not replace a file */"
+                lines[473 - 1] = "#endif"
+                lines[474 - 1] = "    if (ok) ok = rename(tmp, path) == 0;        /* a crash never leaves half a save */"
+                lines[475 - 1] = "    if (ok) ++g_persisted;"
+                lines[476 - 1] = "    return ok;"
+                lines[477 - 1] = "}"
+                target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            result = subprocess.run(
+                [git, "apply", "--check", str(PATCH)],
+                cwd=str(root), capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0,
+                             result.stdout + result.stderr)
+
+    def test_jni_privacy_token_log_and_internal_path(self) -> None:
+        text = JNI_C.read_text(encoding="utf-8")
+        self.assertNotIn("account %llu", text,
+                         "numeric account id log must be removed")
+        self.assertIn(": token present", text,
+                      "token logging must be presence-only")
+        self.assertIn("steam_sync_run(0, internal_game, saves)", text)
+        self.assertIn("steam_sync_run(1, internal_game, saves)", text)
+        self.assertNotIn("steam_sync_run(0, root, saves)", text)
+        self.assertIn('"%s/steam-token.txt", internal_game', text)
+        self.assertIn("token_file_status", text)
+        self.assertIn("isaac_fs_set_persist_observer(android_save_observer)", text)
+        self.assertIn("isaac_fs_set_persist_observer(NULL)", text)
+        self.assertIn("android_achievements_backfill(root, saves", text)
+        self.assertIn("android_achievements_capture_saves_dir(saves", text)
+
+    def test_no_hardcoded_unlock_names_or_counts(self) -> None:
+        c_text = ACH_C.read_text(encoding="utf-8")
+        h_text = ACH_H.read_text(encoding="utf-8")
+        for text in (c_text, h_text):
+            self.assertNotIn("The Baleful", text)
+            self.assertNotIn("Lamb", text)
+            self.assertNotIn("588", text)
+        self.assertNotIn("webapi", c_text.lower())
+        self.assertNotIn("getaddrinfo", c_text)
+        self.assertNotIn("socket(", c_text)
+        self.assertNotIn("https://", c_text.lower())
+
+    def test_no_real_save_or_definition_artifacts_tracked(self) -> None:
+        forbidden_ext = {".dat", ".a"}
+        for path in (REPO_ROOT / "android").rglob("*"):
+            if path.is_file() and path.suffix in forbidden_ext:
+                self.fail(f"unexpected game-derived artifact in android/: {path.name}")
+
+    def test_crc_table_matches_verified_evidence(self) -> None:
+        self.assertEqual(_pgd_table_entry(1), 0x09073096,
+                         "non-standard arithmetic-shift CRC table evidence")
+        self.assertNotEqual(_pgd_table_entry(1), 0x77073096)
+
+
+class AchievementCoreCTest(unittest.TestCase):
+    tmp_root: Path
+    exe: str | None = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            cls.exe = None
+            return
+        base = Path("/tmp/opencode")
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            cls.tmp_root = Path(tempfile.mkdtemp(prefix="isaac-ach-", dir=str(base)))
+        except OSError:
+            cls.tmp_root = Path(tempfile.mkdtemp(prefix="isaac-ach-"))
+        harness = cls.tmp_root / "harness.c"
+        harness.write_text(HARNESS_C, encoding="utf-8")
+        exe = cls.tmp_root / "ach_harness"
+        cmd = [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-D_GNU_SOURCE",
+               "-I", str(ANDROID_DIR), str(ACH_C), str(harness), "-lz", "-o", str(exe)]
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            raise AssertionError(
+                "C test harness build failed:\n" + result.stdout + result.stderr)
+        cls.exe = str(exe)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if hasattr(cls, "tmp_root") and cls.tmp_root.is_dir():
+            shutil.rmtree(cls.tmp_root, ignore_errors=True)
+
+    def setUp(self) -> None:
+        if self.exe is None:
+            self.skipTest("no host C compiler available; static checks only")
+        self._case_dir = Path(tempfile.mkdtemp(prefix="case-", dir=str(self.tmp_root)))
+        self.addCleanup(shutil.rmtree, self._case_dir, True)
+
+    def run_tool(self, *args: object, env: dict[str, str] | None = None) -> tuple[str, dict[str, object]]:
+        assert self.exe is not None
+        run_env = os.environ.copy()
+        run_env.pop("ISAAC_STEAM_SYNC", None)
+        if env:
+            run_env.update(env)
+        result = subprocess.run(
+            [self.exe, *[str(a) for a in args]],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=run_env,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0,
+                         f"harness crashed: {' '.join(str(a) for a in args)}\n"
+                         f"{result.stdout}\n{result.stderr}")
+        combined = result.stdout + result.stderr
+        info = parse_output(combined)
+        info["raw"] = combined
+        return combined, info
+
+    def test_definition_parsing_and_archive_v2(self) -> None:
+        xml = make_achievements_xml([
+            {"id": 10, "text": 'A "quoted" text', "gfx": "ten.png",
+             "steam_name": "Ten & More", "steam_description": "desc & <tag>"},
+            {"id": 11, "text": "Single quote", "gfx": "eleven.png",
+             "steam_name": "Eleven's Name", "steam_description": ""},
+        ])
+        payload = make_payload(self._case_dir / "payload",
+                               {"afterbirthp.a": build_archive(2, {"resources/achievements.xml": xml})})
+        _, info = self.run_tool("defs", payload)
+        self.assertEqual(info["kv"]["rc"], "0")
+        self.assertEqual(info["kv"]["count"], "2")
+        defs = {d["id"]: d for d in info["defs"]}
+        self.assertEqual(defs[10]["steam_name"], "Ten & More")
+        self.assertEqual(defs[10]["text"], 'A "quoted" text')
+        self.assertEqual(defs[10]["steam_description"], "desc & <tag>")
+        self.assertEqual(defs[11]["steam_name"], "Eleven's Name")
+
+    def test_definition_rejects_empty_duplicate_and_invalid(self) -> None:
+        xml = make_achievements_xml([
+            {"id": 10, "text": "ok", "gfx": "a.png", "steam_name": "Unique"},
+            {"id": 11, "text": "dup", "gfx": "b.png", "steam_name": "Unique"},
+            {"id": 12, "text": "no name", "gfx": "c.png"},
+            {"id": 13, "text": "empty", "gfx": "d.png", "steam_name": ""},
+            {"id": 0, "text": "bad id", "gfx": "e.png", "steam_name": "Bad"},
+        ])
+        payload = make_payload(self._case_dir / "payload",
+                               {"afterbirthp.a": build_archive(0, {"resources/achievements.xml": xml})})
+        _, info = self.run_tool("defs", payload)
+        self.assertEqual(info["kv"]["rc"], "0")
+        self.assertEqual(info["kv"]["count"], "1")
+        self.assertEqual(info["kv"]["empty"], "2")
+        self.assertEqual(info["kv"]["dup"], "1")
+        self.assertEqual(info["kv"]["invalid"], "1")
+        self.assertEqual([d["steam_name"] for d in info["defs"]], ["Unique"])
+
+    def test_archive_precedence_and_fallback(self) -> None:
+        xml_p = make_achievements_xml([
+            {"id": 100, "text": "from afterbirthp", "gfx": "p.png",
+             "steam_name": "AfterbirthP Name"}])
+        xml_o = make_achievements_xml([
+            {"id": 100, "text": "from afterbirth", "gfx": "o.png",
+             "steam_name": "Afterbirth Name"},
+            {"id": 200, "text": "only older", "gfx": "o2.png",
+             "steam_name": "Older Only"}])
+        payload = make_payload(self._case_dir / "payload1", {
+            "afterbirthp.a": build_archive(2, {"resources/achievements.xml": xml_p}),
+            "afterbirth.a": build_archive(0, {"resources/achievements.xml": xml_o}),
+        })
+        _, info = self.run_tool("defs", payload)
+        self.assertEqual(info["kv"]["rc"], "0")
+        self.assertEqual(info["kv"]["count"], "1")
+        self.assertEqual(info["defs"][0]["steam_name"], "AfterbirthP Name")
+
+        payload2 = make_payload(self._case_dir / "payload2", {
+            "afterbirth.a": build_archive(0, {"resources/achievements.xml": xml_o}),
+        })
+        _, info2 = self.run_tool("defs", payload2)
+        self.assertEqual(info2["kv"]["rc"], "0")
+        self.assertEqual({d["steam_name"] for d in info2["defs"]},
+                         {"Afterbirth Name", "Older Only"})
+
+    def test_save_parsing_valid_and_checksum_scope(self) -> None:
+        extra = b"\x02\x00\x00\x00" + bytes(range(32))
+        save = make_save((41, 221, 348, 484), extra=extra)
+        path = self._case_dir / "save.dat"
+        path.write_bytes(save)
+        _, info = self.run_tool("save", path)
+        self.assertEqual(info["kv"]["rc"], "0")
+        self.assertEqual(info["kv"]["unlocked"], "4")
+        self.assertEqual(info["kv"]["ids"], "41,221,348,484")
+        # CRC covers bytes [0x10, len-4), including the trailing sections.
+        self.assertEqual(struct.unpack("<I", save[-4:])[0], pgd_crc(save[:-4]))
+
+    def test_save_rejections_leave_no_partial_unlocks(self) -> None:
+        base_ids = (41, 484)
+        cases = {
+            "bad magic": make_save(base_ids, magic=SAVE_MAGIC_OLD),
+            "old version magic": make_save(base_ids, magic=b"ISAACNGSAVE09R  "),
+            "wrong section id": make_save(base_ids, section_id=2),
+            "wrong count": make_save(base_ids, count=641),
+            "wrong cap": make_save(base_ids, cap=641),
+            "truncated payload": make_save(base_ids, payload_bytes=bytes(100)),
+            "truncated file": make_save(base_ids)[:-20],
+            "bad crc": make_save(base_ids, crc_override=0xDEADBEEF),
+        }
+        for label, data in cases.items():
+            with self.subTest(case=label):
+                path = self._case_dir / (label.replace(" ", "_") + ".dat")
+                path.write_bytes(data)
+                _, info = self.run_tool("save", path)
+                self.assertNotEqual(info["kv"]["rc"], "0", label)
+                self.assertEqual(info["kv"].get("untouched"), "1",
+                                 f"{label}: output modified on rejected save")
+
+    def test_stable_mapping_spike_cases_and_unknown_skipped(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        save = make_save((1, 41, 221, 239, 348, 484, 640))
+        path = self._case_dir / "save.dat"
+        path.write_bytes(save)
+        _, info = self.run_tool("map", payload, path)
+        self.assertEqual(info["kv"]["defs_rc"], "0")
+        self.assertEqual(info["kv"]["save_rc"], "0")
+        self.assertEqual(info["kv"]["map_rc"], "0")
+        self.assertEqual(info["kv"]["skipped"], "2")  # id 1 (no name) and unknown id 640
+        self.assertEqual(info["names"], [
+            "Synthetic Lamb One", "Synthetic Lamb Two", "Synthetic Lamb Three",
+            "Synthetic Lamb Four", "The Baleful",
+        ])
+
+    def test_capture_unlock_events_and_backfill_idempotency(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves", {1: make_save((484,))})
+        state = self._case_dir / "state"
+        state.mkdir()
+        _, info = self.run_tool("backfill", state, payload, saves, 1, 1)
+        self.assertEqual(info["kv"]["init_rc"], "0")
+        self.assertEqual(info["kv"]["backfill_rc"], "0")
+        self.assertEqual(info["kv"]["queue_count"], "1")
+        self.assertEqual(info["entries"][0]["name"], "The Baleful")
+        self.assertEqual(info["entries"][0]["state"], "pending")
+        self.assertEqual(info["status"]["verified"], "0")
+        self.assertEqual(info["status"]["last_flush"], "idle")
+
+        # A second backfill is idempotent.
+        _, info2 = self.run_tool("backfill", state, payload, saves, 1, 1)
+        self.assertEqual(info2["kv"]["queue_count"], "1")
+        self.assertEqual(info2["status"]["last_added"], "0")
+
+        # Confirm the backfilled entry; a later capture must not resurrect it.
+        _, ack = self.run_tool("ack", state, "The Baleful")
+        self.assertEqual(ack["kv"]["ack_rc"], "0")
+        self.assertEqual(ack["entries"][0]["state"], "confirmed")
+        self.assertEqual(ack["status"]["confirmed"], "1")
+
+        # A synthetic Tainted Lost + The Lamb unlock set arrives in a later save.
+        late_save = make_save((41, 221, 239, 348, 484, 640))
+        late_path = self._case_dir / "late.dat"
+        late_path.write_bytes(late_save)
+        _, cap = self.run_tool("capture", state, payload, late_path, 1, 1)
+        self.assertEqual(cap["kv"]["capture_rc"], "0")
+        self.assertEqual(cap["kv"]["queue_count"], "5")
+        by_name = {e["name"]: e for e in cap["entries"]}
+        self.assertEqual(by_name["The Baleful"]["state"], "confirmed")
+        for name in ("Synthetic Lamb One", "Synthetic Lamb Two",
+                     "Synthetic Lamb Three", "Synthetic Lamb Four"):
+            self.assertEqual(by_name[name]["state"], "pending")
+        self.assertEqual(cap["status"]["last_added"], "4")
+        self.assertEqual(cap["status"]["last_skipped"], "1")
+
+        # Capture from a saves directory also sees unlocked bytes (clean quit).
+        saves2 = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves2",
+            {1: make_save((41, 221, 239, 348, 484)),
+             2: make_save(()),
+             3: make_save((41,), crc_override=0x12345678)})
+        state2 = self._case_dir / "state2"
+        state2.mkdir()
+        _, cs = self.run_tool("capture-saves", state2, payload, saves2, 0, 0)
+        self.assertEqual(cs["kv"]["capture_rc"], "0")
+        self.assertEqual(cs["kv"]["queue_count"], "5")
+        self.assertEqual(cs["status"]["local_only"], "1")
+
+    def test_save_diff_enqueues_only_new_unlocks(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        before = self._case_dir / "before.dat"
+        after = self._case_dir / "after.dat"
+        before.write_bytes(make_save((484,)))
+        after.write_bytes(make_save((41, 484, 640)))
+        state = self._case_dir / "state"
+        state.mkdir()
+        _, info = self.run_tool("diff", state, payload, before, after, 0, 0)
+        self.assertEqual(info["kv"]["init_rc"], "0")
+        self.assertEqual(info["kv"]["save_rc"], "0")
+        self.assertEqual(info["kv"]["diff_rc"], "0")
+        self.assertEqual(info["kv"]["queue_count"], "1")
+        self.assertEqual([e["name"] for e in info["entries"]],
+                         ["Synthetic Lamb One"])
+        self.assertEqual(info["status"]["last_added"], "1")
+        self.assertEqual(info["status"]["last_skipped"], "1")
+
+    def test_backfill_absent_and_rejected_saves_fabricate_nothing(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        empty_saves = self._case_dir / "saves_empty"
+        empty_saves.mkdir()
+        state = self._case_dir / "state"
+        state.mkdir()
+        _, info = self.run_tool("backfill", state, payload, empty_saves, 0, 0)
+        self.assertEqual(info["kv"]["backfill_rc"], "0")
+        self.assertEqual(info["kv"]["queue_count"], "0")
+        self.assertEqual(info["status"]["total"], "0")
+
+        bad_saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves_bad", {1: make_save((484,), crc_override=0)})
+        state2 = self._case_dir / "state2"
+        state2.mkdir()
+        _, info2 = self.run_tool("backfill", state2, payload, bad_saves, 0, 0)
+        self.assertEqual(info2["kv"]["backfill_rc"], "0")
+        self.assertEqual(info2["kv"]["queue_count"], "0")
+        self.assertEqual(info2["status"]["total"], "0")
+        self.assertTrue(any("checksum" in line for line in info2["logs"]))
+
+        # Version mismatch in definitions: unlocked ids without local names skip.
+        xml = make_achievements_xml([
+            {"id": 484, "text": "lost", "gfx": "l.png", "steam_name": "The Baleful"}])
+        payload_small = make_payload(self._case_dir / "payload_small",
+                                     {"afterbirthp.a": build_archive(2, {"resources/achievements.xml": xml})})
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves_small", {1: make_save((41, 484))})
+        state3 = self._case_dir / "state3"
+        state3.mkdir()
+        _, info3 = self.run_tool("backfill", state3, payload_small, saves, 0, 0)
+        self.assertEqual(info3["kv"]["queue_count"], "1")
+        self.assertEqual([e["name"] for e in info3["entries"]], ["The Baleful"])
+
+    def test_state_persistence_atomic_and_corrupt_recovery(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves", {1: make_save((41, 484))})
+        state = self._case_dir / "state"
+        state.mkdir()
+        _, info = self.run_tool("backfill", state, payload, saves, 0, 0)
+        self.assertEqual(info["kv"]["queue_count"], "2")
+        qfile = state / "isaac-achievements-queue-v1.txt"
+        self.assertTrue(qfile.is_file())
+        content = qfile.read_text(encoding="utf-8")
+        self.assertTrue(content.startswith("ISAACACHQ1\n"))
+        self.assertNotIn("steamid", content.lower())
+        self.assertNotIn("token=", content.lower())
+        leftovers = list(state.glob("*.tmp.*"))
+        self.assertEqual(leftovers, [], "atomic temp file left behind")
+
+        _, reloaded = self.run_tool("load", state, 0, 0)
+        self.assertEqual(reloaded["kv"]["queue_count"], "2")
+        self.assertEqual([e["name"] for e in reloaded["entries"]],
+                         ["Synthetic Lamb One", "The Baleful"])
+
+        # Corrupt/truncated state is rejected safe and rebuilt from local bytes.
+        qfile.write_text("not a queue file\n", encoding="utf-8")
+        _, corrupt = self.run_tool("load", state, 0, 0)
+        self.assertEqual(corrupt["kv"]["queue_count"], "0")
+        self.assertEqual(corrupt["status"]["corrupt"], "1")
+        self.assertTrue(any("state: rejected" in line for line in corrupt["logs"]))
+        qfile.write_text("ISAACACHQ1\npending\t0\t0\tnone\tThe Baleful",
+                         encoding="utf-8")
+        _, truncated = self.run_tool("load", state, 0, 0)
+        self.assertEqual(truncated["kv"]["queue_count"], "0")
+        self.assertEqual(truncated["status"]["corrupt"], "1")
+        _, rebuilt = self.run_tool("backfill", state, payload, saves, 0, 0)
+        self.assertEqual(rebuilt["kv"]["queue_count"], "2")
+        self.assertEqual(rebuilt["status"]["corrupt"], "0")
+
+    def test_queue_failure_backoff_bounded_and_ack_only_confirms(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves", {1: make_save((484,))})
+        state = self._case_dir / "state"
+        state.mkdir()
+        self.run_tool("backfill", state, payload, saves, 1, 1)
+        delays = []
+        entry = {}
+        now = 10000
+        for _ in range(9):
+            _, info = self.run_tool("fail", state, "The Baleful", "unverified", now)
+            entry = info["entries"][0]
+            self.assertEqual(entry["state"], "pending")
+            delay = entry["next_retry"] - now
+            self.assertGreaterEqual(delay, 60)
+            self.assertLessEqual(delay, 3600)
+            delays.append(delay)
+            now += 100
+        self.assertEqual(entry["last_error"], "unverified")
+        self.assertEqual(delays[-1], 3600, "backoff must be bounded")
+        self.assertGreater(entry["attempts"], 1)
+
+        _, flush = self.run_tool("flush", state, 20000, 1, 1)
+        self.assertEqual(flush["kv"]["flush_rc"], "1")
+        self.assertEqual(flush["entries"][0]["state"], "pending",
+                         "unverified flush must not confirm")
+        self.assertEqual(flush["status"]["last_flush"], "deferred/unverified")
+        self.assertEqual(flush["status"]["verified"], "0")
+
+        _, ack = self.run_tool("ack", state, "The Baleful")
+        self.assertEqual(ack["kv"]["ack_rc"], "0")
+        self.assertEqual(ack["entries"][0]["state"], "confirmed")
+        self.assertEqual(ack["status"]["confirmed"], "1")
+
+        # Failure never demotes a confirmed entry.
+        _, fail_confirmed = self.run_tool("fail", state, "The Baleful", "error", 30000)
+        self.assertEqual(fail_confirmed["entries"][0]["state"], "confirmed")
+
+        _, missing_ack = self.run_tool("ack", state, "Not In Queue")
+        self.assertNotEqual(missing_ack["kv"]["ack_rc"], "0")
+
+    def test_local_only_mode_and_no_secrets_in_logs_queue_status(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves", {1: make_save((484,))})
+        state = self._case_dir / "state"
+        state.mkdir()
+        secret_id = "fixture-steamid-not-real"
+        secret_token = "fixture-token-not-real"
+        (state / "steam-token.txt").write_text(
+            f"steamid={secret_id}\ntoken={secret_token}\n", encoding="utf-8")
+        combined, info = self.run_tool("backfill", state, payload, saves, 1, 1)
+        self.assertEqual(info["kv"]["queue_count"], "1")
+        self.assertEqual(info["status"]["local_only"], "0")
+        self.assertEqual(info["status"]["token"], "1")
+        self.assertEqual(info["status"]["verified"], "0")
+        self.assertNotIn(secret_id, combined)
+        self.assertNotIn(secret_token, combined)
+        qtext = (state / "isaac-achievements-queue-v1.txt").read_text(encoding="utf-8")
+        self.assertNotIn(secret_id, qtext)
+        self.assertNotIn(secret_token, qtext)
+
+        # ISAAC_STEAM_SYNC=0 forces local-only even with network/token flags.
+        _, off = self.run_tool("flush", state, 12345, 1, 1,
+                               env={"ISAAC_STEAM_SYNC": "0"})
+        self.assertEqual(off["kv"]["flush_rc"], "1")
+        self.assertEqual(off["status"]["local_only"], "1")
+        self.assertEqual(off["status"]["network"], "0")
+        self.assertEqual(off["status"]["last_flush"], "local-only")
+
+        # Missing token is local-only and never opens a network session.
+        state2 = self._case_dir / "state2"
+        state2.mkdir()
+        _, missing = self.run_tool("backfill", state2, payload, saves, 1, 0)
+        self.assertEqual(missing["status"]["local_only"], "1")
+        self.assertEqual(missing["status"]["token"], "0")
+        _, flush2 = self.run_tool("flush", state2, 12345, 1, 0)
+        self.assertEqual(flush2["kv"]["flush_rc"], "1")
+        self.assertEqual(flush2["status"]["local_only"], "1")
+        self.assertEqual(flush2["status"]["last_flush"], "local-only")
+
+    def test_enqueue_dedup_and_name_validation(self) -> None:
+        state = self._case_dir / "state"
+        state.mkdir()
+        _, first = self.run_tool("enqueue", state, "Name With Spaces")
+        self.assertEqual(first["kv"]["enqueue_rc"], "0")
+        self.assertEqual(first["kv"]["queue_count"], "1")
+        self.assertEqual(first["entries"][0]["name"], "Name With Spaces")
+        _, again = self.run_tool("enqueue", state, "Name With Spaces")
+        self.assertEqual(again["kv"]["queue_count"], "1")
+        self.assertEqual(again["status"]["last_added"], "0")
+        qtext = (state / "isaac-achievements-queue-v1.txt").read_text(encoding="utf-8")
+        self.assertIn("Name%20With%20Spaces", qtext)
+        _, reloaded = self.run_tool("load", state, 0, 0)
+        self.assertEqual(reloaded["entries"][0]["name"], "Name With Spaces")
+        _, bad = self.run_tool("enqueue", state, "")
+        self.assertNotEqual(bad["kv"]["enqueue_rc"], "0")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

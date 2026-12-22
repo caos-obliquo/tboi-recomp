@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "android_achievements.h"
 #include "android_input.h"
 #include "android_steam_tls.h"
 #include "native_steamcm.h"
@@ -85,10 +86,11 @@ static void log_path(const char *tag, const char *dir) {
 /* ---- Steam Cloud saves ---------------------------------------------------
  * The same sync engine and CM transport the Switch build uses
  * (native_steamsync.c / native_steamcm.c): pull before the game opens its
- * saves, push after it closes them, against <root>/steam-token.txt. The token
- * file is the two-line format from STEAM-CLOUD.md; with no file the sync is
- * skipped silently and the game runs offline. All progress goes to logcat
- * (tag IsaacRecomp) through the stderr pipe. ISAAC_STEAM_SYNC=0 disables it.
+ * saves, push after it closes them, against the app-private internal game
+ * directory's steam-token.txt (never the external game root). The token file is
+ * the two-line format from STEAM-CLOUD.md; with no file the sync is skipped
+ * silently and the game runs offline. All progress goes to logcat (tag
+ * IsaacRecomp) through the stderr pipe. ISAAC_STEAM_SYNC=0 disables it.
  */
 static void steam_sync_log(void *user, const char *line) {
     (void)user;
@@ -118,21 +120,55 @@ static void steam_sync_own(void *user, int status, const char *missing) {
     fflush(stderr);
 }
 
-static int steam_sync_run(int push, const char *root, const char *saves) {
+static int steam_sync_disabled(void) {
     const char *off = getenv("ISAAC_STEAM_SYNC");
-    if (off && !strcmp(off, "0")) return 0;
+    return off && !strcmp(off, "0");
+}
+
+/* 0 = missing, 1 = private regular file, -1 = present but not private/regular. */
+static int token_file_status(const char *path) {
+    struct stat st;
+    if (!path || stat(path, &st) != 0) return 0;
+    if (!S_ISREG(st.st_mode)) return -1;
+    if (st.st_uid != geteuid()) return -1;
+    if ((st.st_mode & 0077) != 0) return -1;
+    return 1;
+}
+
+static int steam_sync_run(int push, const char *internal_game, const char *saves) {
+    if (steam_sync_disabled()) return 0;
     char tokpath[4096];
-    snprintf(tokpath, sizeof tokpath, "%s/steam-token.txt", root);
+    if (!internal_game ||
+        snprintf(tokpath, sizeof tokpath, "%s/steam-token.txt", internal_game) >=
+            (int)sizeof tokpath) {
+        fprintf(stderr, "[steam-sync] %s: token path unavailable (sync skipped)\n",
+                push ? "push" : "pull");
+        fflush(stderr);
+        return -1;
+    }
+    int tstate = token_file_status(tokpath);
+    if (tstate == 0) {
+        fprintf(stderr, "[steam-sync] %s: no token file (sync skipped)\n",
+                push ? "push" : "pull");
+        fflush(stderr);
+        return -1;
+    }
+    if (tstate < 0) {
+        fprintf(stderr, "[steam-sync] %s: token file not private or invalid (sync skipped)\n",
+                push ? "push" : "pull");
+        fflush(stderr);
+        return -1;
+    }
     uint64_t steamid = 0;
     char token[1000];
     char err[256] = "";
     if (isaac_steamsync_read_token(tokpath, &steamid, token, sizeof token, err, sizeof err) != 0) {
-        fprintf(stderr, "[steam-sync] %s: %s (sync skipped)\n", push ? "push" : "pull", err);
+        fprintf(stderr, "[steam-sync] %s: %s (sync skipped)\n", push ? "push" : "pull",
+                err[0] ? err : "token unreadable");
         fflush(stderr);
         return -1;
     }
-    fprintf(stderr, "[steam-sync] %s: account %llu\n", push ? "push" : "pull",
-            (unsigned long long)steamid);
+    fprintf(stderr, "[steam-sync] %s: token present\n", push ? "push" : "pull");
     fflush(stderr);
 
     isaac_steamcm_set_log(steam_sync_log, NULL);
@@ -154,6 +190,48 @@ static int steam_sync_run(int push, const char *root, const char *saves) {
     fflush(stderr);
     memset(token, 0, sizeof token);
     return rc;
+}
+
+/* ---- achievements local capture ------------------------------------------
+ * The upstream host patch adds isaac_fs_set_persist_observer(); the callback
+ * sees bytes after a successful atomic save rename. Only direct
+ * persistentgamedata1..3.dat writes feed the local queue; backup copies are
+ * ignored. Failures are logged by category and never interrupt the game.
+ */
+typedef void (*isaac_fs_persist_observer_fn)(const char *key, const char *src,
+                                             const uint8_t *data, uint32_t len);
+void isaac_fs_set_persist_observer(isaac_fs_persist_observer_fn fn);
+
+static void achievements_log(void *user, const char *line) {
+    (void)user;
+    fprintf(stderr, "[achievements] %s\n", line);
+    fflush(stderr);
+}
+
+static int is_persistent_save_path(const char *path) {
+    if (!path || !*path) return 0;
+    const char *base = path;
+    for (const char *q = path; *q; ++q) {
+        if (*q == '/' || *q == '\\') base = q + 1;
+    }
+    static const char prefix[] = "persistentgamedata";
+    if (strncmp(base, prefix, sizeof prefix - 1) != 0) return 0;
+    const char *rest = base + sizeof prefix - 1;
+    if (rest[0] < '1' || rest[0] > '3') return 0;
+    return strcmp(rest + 1, ".dat") == 0;
+}
+
+static void android_save_observer(const char *key, const char *src,
+                                  const uint8_t *data, uint32_t len) {
+    if (!data || len == 0) return;
+    if (!is_persistent_save_path(src) && !is_persistent_save_path(key)) return;
+    char err[96] = "";
+    int rc = android_achievements_capture_save(data, (size_t)len, err, sizeof err);
+    if (rc != AA_OK) {
+        fprintf(stderr, "[achievements] capture skipped (%s)\n",
+                err[0] ? err : "save rejected");
+        fflush(stderr);
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -529,6 +607,15 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
     snprintf(crash, sizeof crash, "%s/crash.txt", root);
     snprintf(mods, sizeof mods, "%s/mods", root);
 
+    /* The token and achievement state always live in the app-private internal
+     * game directory, even when the game payload/root is external. */
+    char internal_game[4096];
+    internal_game[0] = 0;
+    if (snprintf(internal_game, sizeof internal_game, "%s/game", internal) <
+        (int)sizeof internal_game) {
+        mkdir(internal_game, 0755);
+    }
+
     fprintf(stderr, "[android] game root: %s\n", root);
     fprintf(stderr, "[android] binary: %s (%s), payload: %s\n",
             "libisaac.so", "aarch64", segs);
@@ -558,13 +645,62 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
     if (external) (*env)->ReleaseStringUTFChars(env, jexternal, external);
 
     /* Save sync: pull before the game opens its saves, push after it closes
-     * them. Failures are logged and never keep the game from running. */
-    steam_sync_run(0, root, saves);
+     * them. Failures are logged and never keep the game from running. The
+     * token is resolved from the app-private internal game directory only. */
+    char tokpath[4096];
+    int token_present = 0;
+    if (snprintf(tokpath, sizeof tokpath, "%s/steam-token.txt", internal_game) <
+        (int)sizeof tokpath) {
+        token_present = token_file_status(tokpath) == 1;
+    }
+    steam_sync_run(0, internal_game, saves);
+
+    /* Local achievement state/backfill: runs after the Cloud pull so the
+     * newest local save is visible. Never blocks game start on failure, and
+     * remains local-only without a token or with ISAAC_STEAM_SYNC=0. */
+    android_achievements_set_log(achievements_log, NULL);
+    {
+        char aerr[128] = "";
+        int arc = android_achievements_init_state(
+            internal_game, steam_sync_disabled() ? 0 : 1, token_present,
+            aerr, sizeof aerr);
+        if (arc != AA_OK) {
+            fprintf(stderr, "[achievements] state init skipped (%s)\n",
+                    aerr[0] ? aerr : "error");
+            fflush(stderr);
+        } else {
+            char berr[128] = "";
+            arc = android_achievements_backfill(root, saves, berr, sizeof berr);
+            if (arc != AA_OK) {
+                fprintf(stderr, "[achievements] backfill skipped (%s)\n",
+                        berr[0] ? berr : "error");
+                fflush(stderr);
+            }
+            char ferr[128] = "";
+            (void)android_achievements_flush_request(0, ferr, sizeof ferr);
+        }
+    }
+    isaac_fs_set_persist_observer(android_save_observer);
 
     int rc = isaac_native_main(4, argv);
     fprintf(stderr, "[android] isaac_native_main returned %d\n", rc);
+    isaac_fs_set_persist_observer(NULL);
 
-    steam_sync_run(1, root, saves);
+    /* Clean-quit capture of any save bytes not already seen by the persist
+     * observer, then the deferred/unverified flush request (no network). */
+    {
+        char cerr[128] = "";
+        int crc = android_achievements_capture_saves_dir(saves, cerr, sizeof cerr);
+        if (crc != AA_OK) {
+            fprintf(stderr, "[achievements] clean-quit capture skipped (%s)\n",
+                    cerr[0] ? cerr : "error");
+            fflush(stderr);
+        }
+        char ferr[128] = "";
+        (void)android_achievements_flush_request(1, ferr, sizeof ferr);
+    }
+
+    steam_sync_run(1, internal_game, saves);
     fflush(stderr);
     return (jint)rc;
 }
