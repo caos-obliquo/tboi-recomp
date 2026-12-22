@@ -140,17 +140,19 @@ out of the box.
   input, is hidden/closed in a run, and an `Ask` conflict opens a Keep phone /
   Keep Steam / Cancel sync prompt. Settings and the last result are persisted
   atomically in the app-private game directory (not SharedPreferences).
-- **Backups and gating:** before any explicit pull/push replace, all six synced
-  slot files (`persistentgamedata1-3.dat`, `gamestate1-3.dat`) are copied to
-  app-private `files/game/steam-cloud-backup/<UTC-timestamp>/` with a
-  metadata-only manifest; conflicts also copy the side that would be replaced
-  before applying, and nothing is silently overwritten. Automatic startup pull
-  and clean-quit push run only when Sync is ON; `ISAAC_STEAM_SYNC=0` is the hard
-  override. A deferred or unresolved conflict leaves saves untouched, invalidates
-  any previous pull marker and skips the automatic clean-quit push until resolved
-  in the menu; a missing or corrupt `saves/steam-sync-state.txt` baseline defers
-  rather than overwrite. Offline, timeout, missing/invalid token and disabled
-  states report fixed categories and never claim success.
+- **Backups and gating:** before every pull/push replace, the app copies all
+  six local phone-side slot files (`persistentgamedata1-3.dat`,
+  `gamestate1-3.dat`) to app-private
+  `files/game/steam-cloud-backup/<UTC-timestamp>/` with a metadata-only
+  manifest. The Steam cloud copy is never pre-downloaded before a replace, so
+  for `Keep phone` (`keep_local`) only the local-side backup exists and nothing
+  is silently overwritten. Automatic startup pull and clean-quit push run only
+  when Sync is ON; `ISAAC_STEAM_SYNC=0` is the hard override. A deferred or
+  unresolved conflict leaves saves untouched, invalidates any previous pull
+  marker and skips the automatic clean-quit push until resolved in the menu; a
+  missing or corrupt `saves/steam-sync-state.txt` baseline defers rather than
+  overwrite. Offline, timeout, missing/invalid token and disabled states report
+  fixed categories and never claim success.
 - **Token and sign-in boundary:** on-device QR sign-in/token entry is not
   implemented yet, so first-time token provisioning still needs a PC/adb step;
   without a token the game stays playable offline and the panel shows
@@ -238,17 +240,15 @@ order to a fresh upstream clone (`src/erofey88`):
    ask/cancel hooks.
 
 ```sh
-git -C src/erofey88 apply ../../patches/0001-native-steamcm-android-tls.patch
-git -C src/erofey88 apply ../../patches/0002-steam-achievements-android.patch
-git -C src/erofey88 apply ../../patches/0003-steamsync-conflict-defer.patch
-```
-
-All three patches can be checked without touching the tree first:
-
-```sh
+# On a fresh upstream clone, check first that all three patches apply cleanly
+# (--check fails once a patch is already applied), then apply them in order:
 git -C src/erofey88 apply --check ../../patches/0001-native-steamcm-android-tls.patch
 git -C src/erofey88 apply --check ../../patches/0002-steam-achievements-android.patch
 git -C src/erofey88 apply --check ../../patches/0003-steamsync-conflict-defer.patch
+
+git -C src/erofey88 apply ../../patches/0001-native-steamcm-android-tls.patch
+git -C src/erofey88 apply ../../patches/0002-steam-achievements-android.patch
+git -C src/erofey88 apply ../../patches/0003-steamsync-conflict-defer.patch
 ```
 
 ```sh
@@ -357,18 +357,19 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 
 - Touch HUD (floating sticks, item bar, tappable HUD, tap/swipe menus,
   optional pad toggle, local icon pack with vector fallback; issue #17):
-  implemented and covered by the offline harness; a fresh APK build/verify and
-  updated on-device screenshots/smoke test are pending when the phone is
-  reconnected (Task 4.2).
+  implemented and covered by the offline harness and confirmed by the local
+  APK build/verify; updated on-device screenshots and the smoke test are
+  deferred to Task 4.2 when the phone is reconnected.
 - Steam Cloud control menu and automatic sync are implemented and offline
   tested; a real-token run on the phone has not been performed yet (#10).
 - Achievements: local definitions/save parser, stable-ID queue/backfill and the
   default-off verified-gated transport are implemented and offline tested; the
   live Steam CM achievement probe/transport and on-device validation are pending
   (Task 4.2 / issue #8). Absent local state must be re-earned, never fabricated.
-- The APK for this phase has not been rebuilt/verified in this worktree because
-  the gitignored upstream payload/toolchain is absent; the architect runs
-  `scripts/build-android.sh` and `scripts/verify-apk.py` in the main tree.
+- Build status: the APK was built and verified locally with
+  `bash scripts/build-android.sh` → `android/build/tboi-recomp-debug.apk`
+  (~54.0 MB) and `python3 scripts/verify-apk.py` (pass); no phone/adb smoke
+  test has been run for this phase yet (Task 4.2).
 - `CONTINUE` can be greyed with an imported PC gamestate; `scripts/check-latest.sh`
   is not written yet (#9).
 - Audible audio, Bluetooth gamepad, pause/resume and 30-minute soak/thermals

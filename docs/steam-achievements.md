@@ -52,7 +52,7 @@ offline (`:129-133`). The `INTERNET` permission is already declared
 
 | Finding | Evidence / provenance |
 |---|---|
-| Achievement definitions ship inside the user's own payload in `guest/resources/packed/afterbirthp.a` (641 entries, ids `1..641`, fields `text`, `gfx`, `steam_name`, `steam_description`). `afterbirth.a` has 276 entries and `config.a` has 179. The payload archive mount order prefers the earlier archive (`afterbirthp.a` first). | Task 3.1 spike probe of the local payload (`guest/resources/packed`); archive order recorded in `docs/touch-hud.md:272-275` and `scripts/make_hud_assets.py:42-43`. These game-derived files are never fetched at runtime and never committed. |
+| Achievement definitions ship inside the user's own payload in `guest/resources/packed/afterbirthp.a` (641 entries, ids `1..641`, fields `text`, `gfx`, `steam_name`, `steam_description`). `afterbirth.a` has 276 entries and `config.a` has 179. The payload archive mount order prefers the earlier archive (`afterbirthp.a` first). | Task 3.1 spike probe of the local payload (`guest/resources/packed`); archive order recorded in `docs/touch-hud.md:317-320` and `scripts/make_hud_assets.py:42-43`. These game-derived files are never fetched at runtime and never committed. |
 | `persistentgamedataN.dat` stores local unlocked state: magic `ISAACNGSAVE10R  ` (16 bytes), first section header at `0x14` with `id=1` and `count=642`, payload starting at `0x20` with one byte per achievement id (`0` unused, `1` unlocked), and a trailing CRC. | Task 3.1 spike probe of the local PC-imported save files staged under `logs/pc-sync/` (`scripts/sync-pc.sh:8-10, 20`); `logs/` is gitignored (`.gitignore:4`) |
 | The PC-imported local saves in that staging directory are **not phone state**. Slot 1 has `588/642` unlocked, including Tainted Lost (local XML id `484`, text `You unlocked "The Lost"`, `steam_name` `The Baleful`) and The Lamb achievements (local XML ids `41`, `348`, `221`, `239`). Slot 2 is locked. No Android on-device save/profile exists in the repository. | Task 3.1 spike probe; PC import workflow documented in `scripts/sync-pc.sh:8-10, 33-41` and `PLAN.md:136-144`; `logs/` ignored by `.gitignore:4` |
 
@@ -202,7 +202,7 @@ When the CM achievement transport is absent, disabled, unverified or failing:
 
 - Read the achievement definitions from the user's own local payload archive
   (`guest/resources/packed/afterbirthp.a` first, then the existing mount order
-  in `docs/touch-hud.md:272-275` / `scripts/make_hud_assets.py:42-43`).
+  in `docs/touch-hud.md:317-320` / `scripts/make_hud_assets.py:42-43`).
 - For each definition use the game's own `steam_name` field as the **stable
   Steam achievement ID**. Store and dedupe queue entries by `steam_name`.
 - Never use the local numeric XML id or the save byte offset as the primary
@@ -576,7 +576,7 @@ no personal absolute path or account data is included.
     locked; not phone state, not in repo): workflow in `scripts/sync-pc.sh:8-10,
     20, 33-41`; `.gitignore:4`
   - Local payload archive order and no-commit boundary:
-    `docs/touch-hud.md:272-290`; `scripts/make_hud_assets.py:4-17, 38-43`
+    `docs/touch-hud.md:300-335`; `scripts/make_hud_assets.py:4-17, 38-43`
 - Build/JNI surface:
   - `android/build_android.py:43-60, 65-80, 179-187`
   - `android/java/org/tboi/recomp/NativeBridge.java:1-171` (no achievement

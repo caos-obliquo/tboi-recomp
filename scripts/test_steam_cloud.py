@@ -23,14 +23,39 @@ SCRIPT_PATH = SCRIPT_DIR / "push-steam-token.sh"
 REPO_ROOT = SCRIPT_DIR.parent
 JNI_C_PATH = REPO_ROOT / "android" / "android_jni.c"
 UPSTREAM_ROOT = REPO_ROOT / "src" / "erofey88"
-UPSTREAM_SYNC_C = (
-    UPSTREAM_ROOT / "sources" / "isaac-switch-native"
-    / "host" / "native" / "native_steamsync.c"
+UPSTREAM_SYNC_C_REL = (
+    "sources/isaac-switch-native/host/native/native_steamsync.c"
 )
-UPSTREAM_SYNC_H = UPSTREAM_SYNC_C.with_suffix(".h")
+UPSTREAM_SYNC_H_REL = (
+    "sources/isaac-switch-native/host/native/native_steamsync.h"
+)
 PATCH3_PATH = REPO_ROOT / "patches" / "0003-steamsync-conflict-defer.patch"
 README_PATH = REPO_ROOT / "README.md"
 CLOUD_DOC_PATH = REPO_ROOT / "docs" / "steam-cloud-menu.md"
+
+
+def _upstream_head_bytes(rel: str) -> bytes | None:
+    """Return a tracked upstream file's pristine git-HEAD bytes if present.
+
+    The gitignored clone under src/erofey88 may already have patches 0001-0003
+    applied; reading HEAD keeps the upstream contract checks independent of the
+    working tree. Falls back to the on-disk file, or None when the upstream
+    tree is absent (for example in CI).
+    """
+    git = shutil.which("git")
+    if git is not None:
+        result = subprocess.run(
+            [git, "-C", str(UPSTREAM_ROOT), "show", f"HEAD:{rel}"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if result.returncode == 0:
+            return result.stdout
+    path = UPSTREAM_ROOT / rel
+    if path.is_file():
+        return path.read_bytes()
+    return None
 
 FAKE_ADB_SCRIPT = r"""#!/usr/bin/env python3
 import base64
@@ -1505,9 +1530,10 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
         # while the Java-facing choice codes are 0=cancel, 1=keep_local,
         # 2=keep_remote. Passing choice 1 (keep_local) straight through makes
         # upstream download the cloud copy over the phone save.
-        if not UPSTREAM_SYNC_C.is_file():
+        upstream_bytes = _upstream_head_bytes(UPSTREAM_SYNC_C_REL)
+        if upstream_bytes is None:
             self.skipTest("pinned upstream tree not present")
-        upstream = UPSTREAM_SYNC_C.read_text(encoding="utf-8")
+        upstream = upstream_bytes.decode("utf-8")
         self.assertIn(
             "use_cloud = g_ask(g_ask_user, SLOTS[slot].local, local_when, cloud_when) != 0;",
             upstream,
@@ -1591,23 +1617,24 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
         self.assertNotIn("deferred", patch[state_at:state_at + 40])
         self.assert_patch_hunks_consistent(patch)
         # Every hunk applies cleanly to the pinned upstream tree (checked on a
-        # temp copy so the gitignored upstream clone is never modified).
+        # temp copy of the pristine git-HEAD files so neither the gitignored
+        # upstream clone nor its patched working tree is touched).
         git = shutil.which("git")
         if git is None:
             self.skipTest("git not available")
-        if not (UPSTREAM_SYNC_C.is_file() and UPSTREAM_SYNC_H.is_file()):
-            self.skipTest("pinned upstream tree not present")
+        contents: dict[str, bytes] = {}
+        for rel in (UPSTREAM_SYNC_H_REL, UPSTREAM_SYNC_C_REL):
+            data = _upstream_head_bytes(rel)
+            if data is None:
+                self.skipTest("pinned upstream tree not present")
+            contents[rel] = data
         with tempfile.TemporaryDirectory() as tmp:
             temp_root = Path(tmp) / "upstream"
             temp_root.mkdir()
-            for rel in (
-                "sources/isaac-switch-native/host/native/native_steamsync.h",
-                "sources/isaac-switch-native/host/native/native_steamsync.c",
-            ):
-                src = UPSTREAM_ROOT / rel
+            for rel, data in contents.items():
                 dst = temp_root / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, dst)
+                dst.write_bytes(data)
             check = subprocess.run(
                 [git, "apply", "--check", str(PATCH3_PATH)],
                 cwd=str(temp_root),

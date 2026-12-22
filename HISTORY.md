@@ -213,8 +213,10 @@ The current release adds the public documentation, the R/CTL controls (in the
 optional pad), the Phase 2 touch HUD redesign (floating sticks, item bar, local
 icon pack with vector fallback, direct tap/swipe menus, optional pad toggle and
 controller coexistence) and the Phase 3 Steam achievements local core plus
-Steam Cloud control menu and no-adb runbook. Remaining work is tracked in the
-issue tracker: a fresh APK build/verify and on-device verification/screenshots
-for the touch HUD, Cloud menu and achievement probe (Task 4.2), real-token
-Steam Cloud verification (#10), the live Steam CM achievement probe/transport
-(#8), and the latest-version checker (#9).
+Steam Cloud control menu and no-adb runbook. The APK is built and verified
+locally (`bash scripts/build-android.sh` → `android/build/tboi-recomp-debug.apk`
+~54.0 MB; `python3 scripts/verify-apk.py` pass). Remaining work is tracked in
+the issue tracker: on-device validation/screenshots for the touch HUD, Cloud
+menu and achievement probe (Task 4.2), real-token Steam Cloud verification
+(#10), the live Steam CM achievement probe/transport (#8), and the
+latest-version checker (#9).

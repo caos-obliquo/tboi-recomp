@@ -936,6 +936,31 @@ class AchievementFixtureBuilder:
         return saves_dir
 
 
+def _upstream_head_text(rel: str) -> str | None:
+    """Return a tracked upstream file's pristine git-HEAD text if present.
+
+    The gitignored clone under src/erofey88 may already have patches 0001-0003
+    applied; reading HEAD keeps the patch context check independent of the
+    working tree. Falls back to the on-disk file, or None when the upstream
+    tree is absent (for example in CI).
+    """
+    upstream_root = REPO_ROOT / "src" / "erofey88"
+    git = shutil.which("git")
+    if git is not None:
+        result = subprocess.run(
+            [git, "-C", str(upstream_root), "show", f"HEAD:{rel}"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if result.returncode == 0:
+            return result.stdout.decode("utf-8")
+    path = upstream_root / rel
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
+    return None
+
+
 class AchievementStaticTest(unittest.TestCase):
     def test_build_registration_includes_android_achievements(self) -> None:
         text = BUILD_PY.read_text(encoding="utf-8")
@@ -960,15 +985,14 @@ class AchievementStaticTest(unittest.TestCase):
         git = shutil.which("git")
         if not git:
             self.skipTest("git not available for patch apply check")
-        upstream = (REPO_ROOT / "src" / "erofey88" / "sources" /
-                    "isaac-switch-native" / "host" / "native" / "native_main.c")
+        rel = "sources/isaac-switch-native/host/native/native_main.c"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = (root / "sources" / "isaac-switch-native" / "host" /
-                      "native" / "native_main.c")
+            target = root / rel
             target.parent.mkdir(parents=True)
-            if upstream.is_file():
-                shutil.copyfile(upstream, target)
+            pristine = _upstream_head_text(rel)
+            if pristine is not None:
+                target.write_text(pristine, encoding="utf-8")
             else:
                 lines = ["/* synthetic pinned-host context */"] * 490
                 lines[433 - 1] = ""

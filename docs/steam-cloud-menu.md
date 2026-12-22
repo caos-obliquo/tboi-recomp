@@ -48,7 +48,9 @@ Synthesis for TBOI Recomp:
 2. **Touch + controller parity:** both paths open and operate the same panel;
    the panel captures input while visible.
 3. **No silent overwrite:** conflicts stop and ask; Ask is the default policy;
-   either side is copied to an app-private conflict backup before a replace.
+   before any pull/push replace the app copies the six local phone-side slot
+   files to an app-private conflict backup (the remote copy is not
+   pre-downloaded).
 4. **Preserve and report:** persisted last-result status/counts/timestamps are
    counts-only; token state is presence-only.
 5. **Fail closed:** missing/corrupt state, offline/timeout, missing token, and
@@ -127,9 +129,9 @@ Synthesis for TBOI Recomp:
   drawn from `TouchState.padToggleRect()` (`ControlsView.java:1656` and
   `TouchState` at `:2362-2368`). The default touch-only HUD hides optional pad
   buttons; physical gamepad/keyboard routing remains independent
-  (`docs/touch-hud.md:34-57`; `ControlsView.java:1061-1117`).
+  (`docs/touch-hud.md:75-87`; `ControlsView.java:1061-1117`).
 - Existing menus use direct taps/swipes and native key events
-  (`docs/touch-hud.md:34-37`); `menuTap` handles title/back/rows
+  (`docs/touch-hud.md:47-58`); `menuTap` handles title/back/rows
   (`ControlsView.java:981-1017`), and touch is routed by `TouchState.menuTap`
   (`:2707`). Any overlay entry/panel must intercept input before those paths
   and never leak keys to the game.
@@ -152,9 +154,9 @@ schema index `ST_MENU_SCREEN`):
 - Logical rectangle: `x=152..222`, `y=8..36` in 480x270 game coordinates
   (`70x28` game px), immediately right of the optional-pad toggle icon
   (`padToggleRect`, `116..146 x 8..36`), clear of the top-left active slot
-  (`6..62 x 8..44`), pause `II` (`366..398 x 8..40`), and MAP
-  (`404..472 x 8..44`). Hit rectangle adds 4 game-px padding, matching the
-  existing touch HUD hit-rectangle convention (`docs/touch-hud.md:241-253`).
+  (`8..60 x 12..52`), pause `II` (`365..391 x 13..38`), and MAP
+  (`394..480 x 12..68`). Hit rectangle adds 4 game-px padding, matching the
+  existing touch HUD hit-rectangle convention (`docs/touch-hud.md:273-298`).
 - Touch: tap the chip to open the panel. The chip hit-test runs after the
   optional-pad toggle and before pad buttons, bar/HUD hotspots, BACK, menu taps
   and sticks, using the same no-tap-through precedence as the pad toggle.
@@ -192,7 +194,7 @@ footer. Content:
 | Sync | `Sync: OFF` / `Sync: ON` | Toggles persisted `sync_enabled`. Default is **OFF** on first install/corrupt state. Turned ON by explicit user action only. |
 | Pull now | button | Requests a pull from Steam. Enabled only when sync is ON, not in a run, no operation running, token is present/private, and `ISAAC_STEAM_SYNC` is not `0`. Otherwise shows the reason category and does nothing. |
 | Push now | button | Symmetric push request under the same gates. |
-| On conflict | `Ask` / `Keep phone` / `Keep Steam` | Cycles conflict policy. Default `Ask`. Policy is applied only to conflicts detected on both sides; `Ask` opens a prompt. All three policies copy the side that would be replaced to the conflict backup before applying. |
+| On conflict | `Ask` / `Keep phone` / `Keep Steam` | Cycles conflict policy. Default `Ask`. Policy is applied only to conflicts detected on both sides; `Ask` opens a prompt. Before any pull/push replace (all policies), the six local phone-side slot files are copied to the conflict backup; the Steam copy is not pre-downloaded, so `Keep phone` leaves only the local-side backup. |
 | Token | `Token: present` / `not installed` / `invalid` | Presence-only state from the existing private-file check; never value, size (except internal validation), account identifier, or path in user text. |
 | Last result | status/category + timestamp + counts, e.g. `Last: synced, 2026-12-22 14:03, pulled 2, pushed 1, backups 0` | Reads persisted last finished result; runtime-only `running`/`conflict` may show temporarily. Fixed categories only, never raw exception/TLS text. |
 | Close | button / Back / B / Esc | Closes panel and consumes input; no save mutation. Settings apply synchronously to the atomic settings file when changed. |
@@ -217,8 +219,8 @@ token, not SharedPreferences and not external storage:
 - No token, account identifier, email, raw error string, or personal path is
   stored. Conflict backups live separately under
   `<internal>/game/steam-cloud-backup/<UTC-timestamp>/` (app-private), with
-  copied local and/or remote save files and a small manifest containing only
-  side, slot, and timestamp metadata.
+  copies of the local phone-side slot files and a small manifest containing
+  only side, slot, and timestamp metadata.
 
 Persisted keys (UTF-8 `key=value`, one per line, `schema=1`):
 
@@ -290,9 +292,11 @@ not move it into this file.
 #### Conflict policy, backup, and no false success
 
 - `ask` is the default. `keep_local` and `keep_remote` are explicit user
-  policies; even they copy the side that would be replaced into
-  `steam-cloud-backup` before applying, so a policy is never a silent,
-  unrecoverable overwrite.
+  policies. Before every pull/push replace, regardless of policy, the native
+  worker copies the six local phone-side slot files into
+  `steam-cloud-backup`. The remote Steam copy is never pre-downloaded before a
+  replace; for `keep_local` only the local-side backup exists, so a policy is
+  explicit rather than silent but is not a full two-sided backup.
 - Missing sync cache/hash state is never treated as "safe to overwrite":
   compare per-file hashes/change numbers when available; if the actual
   upstream baseline file (`saves/steam-sync-state.txt`) is missing, empty,
@@ -326,13 +330,13 @@ not move it into this file.
 | Sync setting OFF | `disabled` / `sync_disabled` | none | none | User turns Sync ON in panel. |
 | `ISAAC_STEAM_SYNC=0` env override | `disabled` / `env_disabled` | none | none | Hard kill overrides panel setting; remove env only by explicit host action. |
 | In run (`stInRun != 0`) | chip hidden; manual API `deferred` / `in_run` | none from menu | none | Return to title/menu; automatic startup/quit sync is separate. |
-| Conflict with `ask` | `conflict`; prompt with timestamps | awaits answer | none until answer; both sides backed up before apply | Choose Keep phone / Keep Steam / Cancel. Unanswered/closed/timeout => cancel, no overwrite. |
-| Conflict with `keep_local`/`keep_remote` | `conflict` while unresolved; `synced` only after a later confirmed apply, else `partial`/`failed` | yes | replaced side copied to backup first | Explicit policy; status shows backup count; never silent. |
+| Conflict with `ask` | `conflict`; prompt with timestamps | awaits answer | none until answer; six local phone-side slot files backed up before apply (remote copy not pre-downloaded) | Choose Keep phone / Keep Steam / Cancel. Unanswered/closed/timeout => cancel, no overwrite. |
+| Conflict with `keep_local`/`keep_remote` | `conflict` while unresolved; `synced` only after a later confirmed apply, else `partial`/`failed` | yes | six local phone-side slot files copied to backup first (remote copy not pre-downloaded) | Explicit policy; status shows backup count; never silent. |
 | Conflict at automatic startup/quit | `conflict` / `deferred` | attempted | none; any existing pull marker invalidated, later automatic push skipped | Automatic path never waits on UI; resolve manually from menu later. |
 | Partial failure (some slots fail) | `partial` / `partial_failure` | partial | failed slots untouched; successful slots only if verified | Do not claim full sync; retry failed slots. |
 | Corrupt settings state | `failed` / `state_corrupt`; defaults restored (`sync_enabled=0`, `ask`) | none until user re-enables | none | Corrupt file kept/aside for diagnosis; re-enter settings explicitly. |
 | Corrupt/malformed save or CRC failure | `failed` / `save_invalid` | sync rejected | none; backup if one exists | Restore from backup/manual copy; do not overwrite with malformed data. |
-| Version mismatch (older PC build or non-1.9.7.20.J514 save) | `failed` / `version_mismatch` or `conflict` | pull/push rejected or stopped | none; backup both sides before any explicit resolution | Back up first; never claim cross-version save safety. See §6.3. |
+| Version mismatch (older PC build or non-1.9.7.20.J514 save) | `failed` / `version_mismatch` or `conflict` | pull/push rejected or stopped | none; six local phone-side slot files backed up before apply (remote copy not pre-downloaded) | Back up first; never claim cross-version save safety. See §6.3. |
 | Busy (another operation active) | control disabled / busy | none new | none | Wait for current operation; serialized worker. |
 
 ---
@@ -340,7 +344,7 @@ not move it into this file.
 ## 5. Touch and physical-controller operability
 
 All geometry uses the same 480x270 logical coordinate system and
-`ControlsView` viewport mapping as `docs/touch-hud.md:241-253`; physical
+`ControlsView` viewport mapping as `docs/touch-hud.md:273-298`; physical
 controller handling uses the existing `handleKey`/`handleMotion` paths
 (`ControlsView.java:1061-1117`) and does not depend on the optional pad being
 visible.
@@ -371,7 +375,7 @@ Input rules:
 - The clean-quit combo (`Start+Select`, `ControlsView.java:781-789`) still
   quits cleanly even while the panel is open and is not the Cloud shortcut.
 - During a run the entry is hidden and the panel cannot open; touch inputs go
-  only through the existing HUD/menu paths (`docs/touch-hud.md:8-57`).
+  only through the existing HUD/menu paths (`docs/touch-hud.md:21-89`).
 
 ---
 
@@ -380,7 +384,7 @@ Input rules:
 ### 6.1 Prerequisites and token reality
 
 - Android build: phone build matching the verified payload
-  **1.9.7.20.J514** (`docs/touch-hud.md:59-68`). Do not use an older or
+  **1.9.7.20.J514** (`docs/touch-hud.md:91-121`). Do not use an older or
   mismatched build with this save-sync menu.
 - App installed: package `org.tboi.recomp`. `INTERNET` permission is already
   declared (`android/AndroidManifest.xml:9`).
@@ -416,8 +420,10 @@ Input rules:
 4. Tap `Sync` to change it from `OFF` to `ON` (or focus it and press A). The
    setting is saved atomically immediately.
 5. Leave `On conflict` at `Ask` for the safest behavior. If you choose
-   `Keep phone` or `Keep Steam`, remember the replaced side is still copied to
-   the app-private conflict backup first.
+   `Keep phone` or `Keep Steam`, remember the app copies the six local
+   phone-side slot files to the app-private conflict backup before any
+   pull/push, but the Steam copy is not pre-downloaded: keep your own copy of
+   the remote side before choosing `Keep phone`.
 6. Tap `Pull now` to fetch Steam's saves. Wait for the Last result row to
    leave `running`; only a confirmed `synced` result means success. If the row
    says `conflict`, open the prompt and choose `Keep phone` or `Keep Steam` to
@@ -437,7 +443,7 @@ Input rules:
 
 - The Android build's verified target is the **1.9.7.20.J514** payload; the
   older 1.9.7.17 reference values are documentation-only and never used by
-  Android code (`docs/touch-hud.md:59-68, 192-193`;
+  Android code (`docs/touch-hud.md:91-121, 196-225`;
   `scripts/test_touch_state.mjs:3550-3582`). Save-sync work must not copy
   unverified 1.9.7.17 offsets or claim cross-version save compatibility.
 - An older PC build, or a save created by a different/newer PC version, may
@@ -568,7 +574,8 @@ pattern of `scripts/test_achievements.py:1-8, 22-29`):
    recovery, mode `0600`, atomic temp+rename behavior (simulated directory
    checks), settings file contains no token/account data.
 3. Policy mapping: `ask`/`keep_local`/`keep_remote`, unknown -> `ask`; backup
-   required before every replace including explicit policies.
+   of the six local phone-side slot files required before every pull/push
+   replace including explicit policies (remote copy not pre-downloaded).
 4. Token status matrix: missing -> `no_token`; invalid mode/owner/non-regular
    -> `token_invalid`; valid private file -> `present`; no content logged.
 5. Gates: `ISAAC_STEAM_SYNC=0`, sync OFF, in-run (`stInRun != 0`), busy, and
@@ -713,7 +720,7 @@ Repository-relative citations used in this document:
   - `scripts/push-steam-token.sh:1-44`
   - `scripts/test_steam_cloud.py:22-90, 92-135, 147-340`
   - `docs/steam-achievements.md:19-38, 104-160, 279-300, 405-491, 517-553`
-  - `docs/touch-hud.md:34-57, 59-193, 241-253`
+  - `docs/touch-hud.md:21-121, 123-251, 273-298`
 - Existing Android UI/input:
   - `android/java/org/tboi/recomp/ControlsView.java:107-113, 268-301, 305-336,
     338-350, 441-448, 781-789, 864-870, 981-1017, 1061-1117, 1136-1147,

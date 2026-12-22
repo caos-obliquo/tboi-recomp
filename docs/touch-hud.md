@@ -273,16 +273,29 @@ Nothing from `stash@{0}` is retained as verified in the Android code.
 ## HUD panel bounds and hit boxes
 
 The HUD panel bounds are painted inside the 480x270 game picture (mapped
-through the 16:9 letterboxed viewport, not the raw display). `hudHit` tests
-separate, expanded hit rectangles while `stInRun != 0`:
+through the 16:9 letterboxed viewport, not the raw display). `hudLayout(o)`
+clamps `o` to `0..1`; the values below are the `o = 1` layout used while the
+paired Manager HUD-offset field is gated at its reference default
+(`docs/touch-hud-spec.md` §2.1). `hudHit` tests these hit rectangles while
+`stInRun != 0`:
 
-| Control | Painted panel | `hudHit` rectangle |
+| Control | Painted layout bounds (game px, `o = 1`) | `hudHit` rectangle |
 |---|---|---|
-| MAP | `404..472 x 8..44` | `400..476 x 4..52` |
-| pause `II` | `366..398 x 8..40` | `362..398 x 4..44` |
-| active | `6..62 x 8..44` | `4..66 x 4..48` |
-| trinket | `6..62 x 230..262` | `4..66 x 224..266` |
-| pocket | `418..474 x 230..262` | `414..476 x 224..266` |
+| MAP | `394..480 x 12..68` | layout padded by 4 game px: `390..484 x 8..72` |
+| pause `II` | `365..391 x 13..38` | layout expanded by `markGrow(26, 25, scaleCss)` on every side |
+| twin mark | `337..363 x 13..38` | same `markGrow` expansion; hit only when `twinRole != TWIN_NONE` |
+| active item | `8..60 x 12..52` | exact layout bounds (not padded; skipped for twins) |
+| trinket | `24..80 x 210..270` | exact layout bounds (not padded) |
+| pocket | `408..480 x 214..270` | exact layout bounds (not padded; skipped for twins) |
+
+`markGrow(w, h, scaleCss)` is
+`max(4, (44 / scaleCss - min(w, h)) / 2)` game px per side, so the pause and
+twin marks grow to a 44 CSS-px minimum touch target but never by less than
+4 game px. Pause/twin marks are checked before MAP (when both mark rectangles
+match, the nearest mark centre wins), then MAP, active item, trinket and
+pocket. Active/pocket hotspots are disabled when twins are present; the
+player-type field that would enable the twin mark is gated, so `twinRole`
+returns `TWIN_NONE` and no twin hit is active in the current build.
 
 ## HUD icon pack (local payload only)
 

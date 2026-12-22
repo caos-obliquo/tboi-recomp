@@ -90,10 +90,11 @@
 - PR/issue templates and PLAN wording updated for the public-repository state.
 
 ### Pending verification
-- APK rebuild and `python3 scripts/verify-apk.py` run by the architect in the
-  main tree after landing; on-device touch HUD, real-token Steam Cloud and
-  achievement probe validation are deferred to Task 4.2. No phone/adb test was
-  run for this docs/CI update.
+- APK built and verified locally (`bash scripts/build-android.sh` →
+  `android/build/tboi-recomp-debug.apk` ~54.0 MB; `python3 scripts/verify-apk.py`
+  pass). On-device touch HUD, real-token Steam Cloud and achievement probe
+  validation are deferred to Task 4.2; no phone/adb test was run for this
+  update.
 
 ## [0.2.0] — 2026-12-20
 
@@ -116,8 +117,8 @@ Public community release of the Android arm64 port.
 
 ### Changed
 - Sanitized private/local data from tracked docs and scripts: personal paths,
-  phone serial, Steam userdata id, private repo links, and hardcoded
-  `/home/caos` defaults now use `$HOME`/`Path.home()`/script-relative paths.
+  phone serial, Steam userdata id, private repo links, and hardcoded user-home
+  paths now use `$HOME`/`Path.home()`/script-relative paths.
 - README now documents the actual on-screen controls, including STR+SEL quit,
   and links the browsing-style touch HUD roadmap in issue #17.
 - APK rebuild: 56,448,072 bytes, sha256
