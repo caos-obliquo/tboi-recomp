@@ -735,7 +735,7 @@ Repository-relative citations used in this document:
   - `android/java/org/tboi/recomp/SteamTls.java:13-21, 34-56, 88-98`
   - `android/java/org/tboi/recomp/NativeBridge.java:15-49, 51-151, 153-276, 299`
   - `scripts/push-steam-token.sh:1-44`
-  - `scripts/test_steam_cloud.py:22-90, 92-135, 147-340`
+  - `scripts/test_steam_cloud.py:22-34, 37-58, 60-100, 101-127, 130-182, 185-380`
   - `docs/steam-achievements.md:19-38, 104-160, 279-300, 405-491, 517-553`
   - `docs/touch-hud.md:21-121, 123-251, 273-298`
 - Existing Android UI/input:
