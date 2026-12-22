@@ -1,0 +1,675 @@
+# Steam Cloud control menu and Android settings survey
+
+Status: **Task 3.5 survey and design record** for Phase 3. This document is
+documentation-only: it records the Android Steam Cloud/settings control survey
+(observation date **2026-12-22**) and specifies the Steam Cloud control menu for
+TBOI Recomp plus implementation contracts for Tasks 3.6 and 3.7. No source file
+is changed by this task.
+
+Privacy boundary: this document contains no token value, raw account
+identifier, phone serial, or personal absolute path. It refers to the token
+file by its app-private relative path only and describes token state as
+**present** / **not installed** / **invalid** (presence-only wording).
+
+---
+
+## 1. Survey of Android ports/recomps (observed 2026-12-22)
+
+These findings were gathered from the public project pages and source listings
+below; they are used only as design references, not as claims about this
+repository's implementation.
+
+| Reference | Observed control / save-sync pattern | Takeaway for TBOI Recomp |
+|---|---|---|
+| [please-be-nice/Shipwright-android](https://github.com/please-be-nice/Shipwright-android) | Enhancements/settings opened by Back/Select/`-` controller button, touch controls, or controller navigation; touch overlay buttons appear as "Touch Overlay" in the controls editor; overlay D-pad and A/B navigate the settings menu; touch input is blocked while the overlay is visible. | Use one discoverable entry reachable by touch **and** physical controller; when the Cloud panel is open it must own input and block tap-through to the game menu. |
+| [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports) | Android back gesture / mapped controller menu button opens Settings; Settings has a Touch Controls section; layout editor controls are movable, resizable, hideable; touch options live in Settings; external settings/resource changes apply after restart; CloudKit save sync preserves conflicting saves for review (iOS/tvOS). | Put Cloud controls in a dedicated overlay/settings surface; conflict resolution must preserve both sides for review rather than overwriting. Persisted settings should be read only by the app and applied explicitly. |
+| [bhuiyah/ff7-recomp-android README](https://github.com/bhuiyah/ff7-recomp-android) | "Sync my saves with Steam Cloud" appears under Achievements -> Steam Cloud saves and is **OFF until the user turns it on**; modes are "With the PC game too" (default) and "Android devices only"; changed on one side only -> goes to the other; changed on both -> newer kept; any save about to be replaced is copied to `Android/data/com.ff7recomp/files/steam/cloud-backup`; token kept in private storage; QR sign-in; achievements sent at once or next time online. | Default manual sync setting **OFF** until explicit opt-in; private token storage; keep a conflict/local copy before replacing a save; show last-result status. Do not copy a QR sign-in claim: this repo has no in-app QR sign-in yet (see §2). |
+| [Hollow Knight Steam Cloud cross-platform announcement](https://store.steampowered.com/oldnews/367520) | When Steam prompts to keep/overwrite conflicting saves, the user is warned to choose carefully and back up first. | Never silently overwrite on conflict; default to Ask/Cancel and back up before applying an explicit choice. |
+| [utkarshdalal/GameNative](https://github.com/utkarshdalal/GameNative) (DeepWiki / GitHub source) | `SaveLocation` policy enum: Local (force upload/overwrite remote), Remote (force download/overwrite local), None (halt sync and report `SyncResult.Conflict` with local and remote timestamps for user intervention); per-file hashing detects local vs remote change; change-number comparison; manual ZIP save import/export; PR #1044 fixes crash when choosing keep-local with a missing cache; PR #1169 fixes silent cloud overwrite when the sync cache is missing; PR #1228 skips a spurious conflict when the cache is wiped but local matches cloud. | Implement explicit stay-local / stay-remote / stop-and-ask policies, report local and remote timestamps, compare hashes/change numbers, and fail closed when cache/state is missing or corrupt. Never treat missing cache as permission to overwrite. |
+
+Synthesis for TBOI Recomp:
+
+1. **Opt-in, off by default:** a persisted sync-enabled setting gates automatic
+   and manual network use, mirroring the FF7 port's default-off control.
+2. **Touch + controller parity:** both paths open and operate the same panel;
+   the panel captures input while visible.
+3. **No silent overwrite:** conflicts stop and ask; Ask is the default policy;
+   either side is copied to an app-private conflict backup before a replace.
+4. **Preserve and report:** persisted last-result status/counts/timestamps are
+   counts-only; token state is presence-only.
+5. **Fail closed:** missing/corrupt state, offline/timeout, missing token, and
+   disabled/environment-off states never report success or mutate saves.
+
+---
+
+## 2. Existing TBOI Recomp behavior and constraints
+
+### 2.1 Existing sync engine and token path
+
+- `android/android_jni.c:139-194` defines `steam_sync_run(int push, const char
+  *internal_game, const char *saves)`. It returns `0` on success and `-1` on
+  skipped/error paths; it does not return an error code for partial slot
+  results yet.
+- `android/android_jni.c:124-127` makes `ISAAC_STEAM_SYNC=0` a hard disable.
+- `android/android_jni.c:129-137` (`token_file_status`) accepts only a
+  regular file owned by the app effective UID with no group/other permission
+  bits: `0` = missing, `1` = private regular file, `-1` = present but invalid
+  or not private. The token path is resolved only from the **app-private
+  internal game directory** (`<internal>/game`, created at
+  `android/android_jni.c:626-633`), never the external game root; see
+  `android/android_jni.c:663-671`.
+- The token is read by `isaac_steamsync_read_token` at
+  `android/android_jni.c:166`; the only log line is
+  `[steam-sync] <pull|push>: token present` at `android/android_jni.c:172`.
+  Do not add values or account identifiers to logs.
+- `android/android_jni.c:179` currently clears the conflict-ask callback with
+  `isaac_steamsync_set_ask(NULL, NULL)`, and `android/android_jni.c:186` sets
+  `cfg.prompt = 0`. The config also sets `cfg.timeout_ms = 20000` and
+  `cfg.keep_pull_marker = 0` (`android/android_jni.c:181-189`). Therefore the
+  existing run has **no interactive conflict prompt**; the menu design below
+  must wire the ask hook explicitly (verified against the pinned upstream
+  header; the upstream tree is not tracked here).
+- Startup pull is `steam_sync_run(0, internal_game, saves)` at
+  `android/android_jni.c:672` before `isaac_native_main` (`:714`); clean-quit
+  push is `steam_sync_run(1, internal_game, saves)` at `:736` after the
+  achievement state capture/flush block (`:718-734`). Both run on the
+  `isaac-main` thread started by `IsaacActivity` (`IsaacActivity.java:55-78`).
+- Settings are **not** persisted by this code today: there is no enable flag,
+  conflict policy, or last-status file. The only existing app preference is
+  the optional touch pad (`IsaacActivity.java:29-30, 46-51, 125-131`).
+- Token installation is `scripts/push-steam-token.sh:1-44`: it requires the
+  source token file generated on a PC with the upstream login/token-file
+  commands (`:6-11, 18-23`), streams it over `adb` stdin into the app-private
+  `files/game/steam-token.txt` with `umask 077` and `chmod 600` (`:30-32`),
+  verifies mode `600` and exact size (`:33-43`), and never echoes contents
+  (`:44`). The script is optional and PC/adb-based.
+- Existing tests: `scripts/test_steam_cloud.py` runs against a fake `adb`
+  with synthetic token fragments (`:22-90`), checks stdin streaming, mode
+  `600`, reject-before-adb, and no secret leakage (`:147-340`). Tests never
+  use a device, network, or real token.
+- Existing achievement local state lives in the same app-private game
+  directory; its privacy rules (`docs/steam-achievements.md:125-160`) and
+  version-mismatch rule (`docs/steam-achievements.md:279-300`) apply to this
+  menu as well.
+
+### 2.2 Existing touch/menu HUD constraints
+
+- Touch geometry is authored in the game's 480x270 logical coordinates and
+  mapped through the letterboxed 16:9 viewport computed in
+  `ControlsView.java:268-301`; game coordinates are converted with
+  `toGameX`/`toGameY`, and CSS-pixel scaling uses `stageScaleCss()`
+  (`ControlsView.java:338-350`). Do not use raw display pixels for hit boxes.
+- The compact optional-pad toggle icon is checked before pad buttons, HUD
+  hotspots, BACK, menu taps, and sticks (`ControlsView.java:441-448`) and is
+  drawn from `TouchState.padToggleRect()` (`ControlsView.java:1656` and
+  `TouchState` at `:2362-2368`). The default touch-only HUD hides optional pad
+  buttons; physical gamepad/keyboard routing remains independent
+  (`docs/touch-hud.md:34-57`; `ControlsView.java:1061-1117`).
+- Existing menus use direct taps/swipes and native key events
+  (`docs/touch-hud.md:34-37`); `menuTap` handles title/back/rows
+  (`ControlsView.java:981-1017`), and touch is routed by `TouchState.menuTap`
+  (`:2707`). Any overlay entry/panel must intercept input before those paths
+  and never leak keys to the game.
+- The verified target payload/offset policy is 1.9.7.20.J514 only
+  (`docs/touch-hud.md:59-193`; static guard in
+  `scripts/test_touch_state.mjs:3550-3582`). This task adds no guest-memory
+  offsets; any future Cloud work must not use unverified 1.9.7.17 reference
+  offsets.
+
+---
+
+## 3. Steam Cloud control menu design (TBOI Recomp)
+
+### 3.1 Entry point and run gating
+
+The menu entry is a compact **`CLOUD`** chip in the top strip of the overlay,
+drawn/tappable only when `stInRun == 0` (title or menu screens; menu screen id
+is captured in `ControlsView.readGameState` schema index `ST_MENU_SCREEN`):
+
+- Logical rectangle: `x=152..222`, `y=8..36` in 480x270 game coordinates
+  (`70x28` game px), immediately right of the optional-pad toggle icon
+  (`padToggleRect`, `116..146 x 8..36`), clear of the top-left active slot
+  (`6..62 x 8..44`), pause `II` (`366..398 x 8..40`), and MAP
+  (`404..472 x 8..44`). Hit rectangle adds 4 game-px padding, matching the
+  existing touch HUD hit-rectangle convention (`docs/touch-hud.md:241-253`).
+- Touch: tap the chip to open the panel. The chip hit-test runs before menu
+  taps and after the optional-pad toggle, using the same no-tap-through
+  precedence as the pad toggle (`ControlsView.java:441-448`).
+- Physical controller: in a non-run screen, **long-press Select**
+  (`KeyEvent.KEYCODE_BUTTON_SELECT`, hold `>= 600 ms`, repeated `ACTION_DOWN`
+  ignored) opens the panel. A short Select tap is forwarded to the game
+  unchanged. `Start+Select` is reserved for clean quit
+  (`ControlsView.java:781-789`) and must never be repurposed. The shortcut
+  works whether or not the optional on-screen pad is visible.
+- In a run (`stInRun != 0`): the chip is hidden/disabled, long-press Select is
+  ignored, and an already-open panel closes immediately. The native API also
+  rejects manual pull/push with an in-run/deferred status.
+- Discovery text: the chip is labeled `CLOUD`; the panel header reads
+  `STEAM CLOUD`. No token/account value is ever drawn.
+
+### 3.2 Panel layout and controls
+
+Panel in 480x270 logical coordinates: `x=90..390`, `y=42..228` (`300x186`),
+centered within the 480x270 picture, with an opaque/dimmed backdrop and a
+1 game-px border. Rows are 26 game px high, inset 8 game px, with 4 game-px
+padding on hit boxes. Content:
+
+| Control | Display | Behavior |
+|---|---|---|
+| Sync | `Sync: OFF` / `Sync: ON` | Toggles persisted `sync_enabled`. Default is **OFF** on first install/corrupt state. Turned ON by explicit user action only. |
+| Pull now | button | Requests a pull from Steam. Enabled only when sync is ON, not in a run, no operation running, token is present/private, and `ISAAC_STEAM_SYNC` is not `0`. Otherwise shows the reason category and does nothing. |
+| Push now | button | Symmetric push request under the same gates. |
+| On conflict | `Ask` / `Keep phone` / `Keep Steam` | Cycles conflict policy. Default `Ask`. Policy is applied only to conflicts detected on both sides; `Ask` opens a prompt. All three policies copy the side that would be replaced to the conflict backup before applying. |
+| Token | `Token: present` / `not installed` / `invalid` | Presence-only state from the existing private-file check; never value, size (except internal validation), account identifier, or path in user text. |
+| Last result | status/category + timestamp + counts, e.g. `Last: synced, 2026-12-22 14:03, pulled 2, pushed 1, backups 0` | Reads persisted last finished result; runtime-only `running`/`conflict` may show temporarily. Fixed categories only, never raw exception/TLS text. |
+| Close | button / Back / B / Esc | Closes panel and consumes input; no save mutation. Settings apply synchronously to the atomic settings file when changed. |
+
+Buttons are independently focusable for controller navigation and directly
+tappable for touch. While the panel is open, all touch/key events are consumed
+by the panel (except the existing clean-quit combo via `checkQuit`).
+
+### 3.3 Persistence location and keys
+
+Persistence is in the **app-private internal game directory**, alongside the
+token, not SharedPreferences and not external storage:
+
+- File: `<internal>/game/steam-cloud-settings.txt` (app-relative
+  `files/game/steam-cloud-settings.txt`).
+- Owner/mode: app UID, mode `0600`; reject symlink/non-regular file.
+- Atomic write: write `<file>.tmp` in the same directory, `fsync`/close, then
+  `rename` over the target. Reject partial/truncated results.
+- Corrupt/unknown schema or unknown policy: fail closed to defaults
+  (`sync_enabled=0`, `conflict_policy=ask`), log only the category, and keep
+  the corrupt file for diagnosis (or rename aside) rather than trusting it.
+- No token, account identifier, email, raw error string, or personal path is
+  stored. Conflict backups live separately under
+  `<internal>/game/steam-cloud-backup/<UTC-timestamp>/` (app-private), with
+  copied local and/or remote save files and a small manifest containing only
+  side, slot, and timestamp metadata.
+
+Persisted keys (UTF-8 `key=value`, one per line, `schema=1`):
+
+| Key | Values | Default | Notes |
+|---|---|---|---|
+| `schema` | `1` | `1` | Unknown version rejects/falls back safely. |
+| `sync_enabled` | `0` / `1` | `0` | Opt-in gate for automatic startup/quit and manual pull/push. |
+| `conflict_policy` | `ask` / `keep_local` / `keep_remote` | `ask` | Unknown value maps to `ask`, never overwrite. |
+| `last_result_status` | `never` / `synced` / `partial` / `conflict` / `deferred` / `disabled` / `failed` | `never` | Last finished result only; runtime `running` is not persisted. |
+| `last_result_error` | `none` / `offline` / `timeout` / `no_token` / `token_invalid` / `sync_disabled` / `env_disabled` / `in_run` / `conflict` / `partial_failure` / `state_corrupt` / `save_invalid` / `version_mismatch` | `none` | Fixed category only; no raw exception text. |
+| `last_result_epoch` | integer epoch seconds (`0` = never) | `0` | Updated after a finished attempt. |
+| `last_success_epoch` | integer epoch seconds (`0` = never) | `0` | Updated only after a fully confirmed successful pull/push. |
+| `last_pulled` | integer count | `0` | Counts only (no names/ids/token). |
+| `last_pushed` | integer count | `0` | Counts only. |
+| `last_conflicts` | integer count | `0` | Conflicts detected by last run. |
+| `last_backups` | integer count | `0` | Conflict copies written by last run. |
+
+The existing `isaac_touch` / `pad_visible` preference remains unchanged; do
+not move it into this file.
+
+### 3.4 Safety semantics
+
+#### Run gating and serialization
+
+- Manual pull/push is allowed only when a run is **not** active
+  (`stInRun == 0`), as observed from `NativeBridge.readGameState` /
+  `ST_IN_RUN`, and while the panel is open in the foreground. Requests in a
+  run return a deferred/in-run status and do not start network work.
+- Only one sync operation (manual or automatic) runs at a time; use a native
+  mutex/queue. If an automatic startup pull or clean-quit push is in progress,
+  manual buttons show busy and do nothing. If a manual operation is running
+  when quit starts, signal cancellation and let the clean-quit push skip or
+  defer rather than blocking exit.
+- Manual pull/push runs on a dedicated native worker thread, never on the
+  Android UI thread and never inside the game frame loop. The UI polls a
+  status snapshot (e.g., from `ControlsView`'s existing 120 ms `statePoll`
+  handler) and updates the panel; it never opens save files or the network.
+
+#### Conflict prompt and thread marshalling
+
+- Wire the native sync engine's ask hook (`isaac_steamsync_set_ask`; currently
+  passed `NULL` at `android/android_jni.c:179`) to a Cloud bridge in
+  `android_jni.c`. The hook runs on the native sync worker. It must not touch
+  Java UI widgets, files, or saves directly.
+- The worker posts a prompt request to the Java UI thread through
+  `Handler(Looper.getMainLooper())` / `runOnUiThread` (via the JNI bridge).
+  The UI prompt shows local vs remote timestamps and offers **Keep phone**,
+  **Keep Steam**, or **Cancel sync**. Answering calls a native resolve method;
+  only the native worker performs backup/copy/commit. The UI thread never
+  writes saves.
+- If the prompt cannot be shown or answered (panel closed, app backgrounded,
+  run started, exit in progress, timeout, or policy is not `Ask`), the worker
+  must cancel/defer the conflict and make **no save mutation**. Manual prompts
+  use a bounded wait (e.g., 30 s); automatic startup/clean-quit sync must never
+  wait for UI input and instead defers on conflict or applies only an explicit
+  non-Ask policy. This keeps game start/exit unblocked even if the UI thread is
+  busy.
+- Prompt state includes a monotonically increasing prompt id so a stale UI
+  answer cannot resolve a newer conflict.
+
+#### Conflict policy, backup, and no false success
+
+- `ask` is the default. `keep_local` and `keep_remote` are explicit user
+  policies; even they copy the side that would be replaced into
+  `steam-cloud-backup` before applying, so a policy is never a silent,
+  unrecoverable overwrite.
+- Missing sync cache/hash state is never treated as "safe to overwrite":
+  compare per-file hashes/change numbers when available; if cache is missing
+  and local/remote differ, report conflict rather than overwrite (the
+  GameNative PR #1169/#1228 failure class).
+- Update `last_result_status=synced` only after the transport call returns a
+  verified success for every expected slot. If any slot fails or the transport
+  is unverified, report `partial` or `failed` with a fixed error category and
+  leave `last_success_epoch` unchanged. Never infer success from local
+  optimism or from the mere presence of a token.
+- Timeout/offline/transport errors leave saves unchanged, set
+  `failed` (with `timeout`/`offline`), log only category/redacted counts, and
+  allow later retry. `ISAAC_STEAM_SYNC=0` and sync OFF force `disabled` with
+  `env_disabled`/`sync_disabled` and perform no network I/O. Missing token
+  reports `disabled`/`no_token`; invalid private-file check reports
+  `disabled`/`token_invalid`.
+- Last status/log messages may include counts, categories, timestamps, and
+  token presence only. Never log or render token contents, the raw account
+  identifier, personal paths, or full exception strings.
+
+---
+
+## 4. Failure behavior table
+
+| Condition | UI/status result | Network | Save mutation | User action / notes |
+|---|---|---|---|---|
+| Offline / transport unreachable | `failed` / `offline` | attempted, failed | none; prior backups untouched | Retry later; status timestamp recorded; no success claim. |
+| Timeout (`cfg.timeout_ms=20000` existing) | `failed` / `timeout` | timed out | none | Retry; do not mark success or overwrite. |
+| Token file missing | `disabled` / `no_token` | none | none | Install token via PC/adb workflow; local play/achievements continue. |
+| Token file not private/regular/wrong owner | `disabled` / `token_invalid` | none | none | Fix mode `600`/ownership via the script; never print file content. |
+| Sync setting OFF | `disabled` / `sync_disabled` | none | none | User turns Sync ON in panel. |
+| `ISAAC_STEAM_SYNC=0` env override | `disabled` / `env_disabled` | none | none | Hard kill overrides panel setting; remove env only by explicit host action. |
+| In run (`stInRun != 0`) | chip hidden; manual API `deferred` / `in_run` | none from menu | none | Return to title/menu; automatic startup/quit sync is separate. |
+| Conflict with `ask` | `conflict`; prompt with timestamps | awaits answer | none until answer; both sides backed up before apply | Choose Keep phone / Keep Steam / Cancel. Unanswered/closed/timeout => cancel, no overwrite. |
+| Conflict with `keep_local`/`keep_remote` | `synced` only after confirmed apply, else `partial`/`failed` | yes | replaced side copied to backup first | Explicit policy; status shows backup count; never silent. |
+| Conflict at automatic startup/quit | `conflict` / `deferred` | attempted | none | Automatic path never waits on UI; resolve manually from menu later. |
+| Partial failure (some slots fail) | `partial` / `partial_failure` | partial | failed slots untouched; successful slots only if verified | Do not claim full sync; retry failed slots. |
+| Corrupt settings state | `failed` / `state_corrupt`; defaults restored (`sync_enabled=0`, `ask`) | none until user re-enables | none | Corrupt file kept/aside for diagnosis; re-enter settings explicitly. |
+| Corrupt/malformed save or CRC failure | `failed` / `save_invalid` | sync rejected | none; backup if one exists | Restore from backup/manual copy; do not overwrite with malformed data. |
+| Version mismatch (older PC build or non-1.9.7.20.J514 save) | `failed` / `version_mismatch` or `conflict` | pull/push rejected or stopped | none; backup both sides before any explicit resolution | Back up first; never claim cross-version save safety. See §6.3. |
+| Busy (another operation active) | control disabled / busy | none new | none | Wait for current operation; serialized worker. |
+
+---
+
+## 5. Touch and physical-controller operability
+
+All geometry uses the same 480x270 logical coordinate system and
+`ControlsView` viewport mapping as `docs/touch-hud.md:241-253`; physical
+controller handling uses the existing `handleKey`/`handleMotion` paths
+(`ControlsView.java:1061-1117`) and does not depend on the optional pad being
+visible.
+
+| Element | Logical geometry | Touch | Controller |
+|---|---|---|---|
+| `CLOUD` entry chip | `152..222 x 8..36`; hit with 4 px pad | Tap opens panel (non-run only); checked after pad toggle, before menu tap. | Long-press Select `>= 600 ms` (non-run only); short Select forwards. |
+| Panel backdrop | `0..480 x 0..270` | Consumes all touches while open; no click-through. | N/A |
+| Panel frame | `90..390 x 42..228` | Rows/buttons tappable. | D-pad/left stick moves focus; A/Enter/Space activates; Left/Right changes toggle/policy; B/Esc closes; focus wraps. |
+| Sync row | row 0 inside frame | Tap toggles ON/OFF and persists atomically. | Focus + A toggles; Left/Right also toggles. |
+| Pull/Push buttons | rows 1-2 | Tap when enabled; disabled state visibly dimmed and inert. | Focus + A when enabled; busy/disabled states inert. |
+| Conflict policy | row 3 | Tap cycles Ask -> Keep phone -> Keep Steam -> Ask. | Left/Right cycles; A cycles too. |
+| Token/status rows | rows 4-6 | Read-only display; Close tappable. | Focus can land only on interactive rows/Close; display rows skipped. |
+| Close | button in panel footer | Tap closes and clears panel input state. | B/Esc or focus+A closes. |
+| Conflict prompt | centered sub-panel inside panel | Tap Keep phone / Keep Steam / Cancel. | Left/Right selects choice; A confirms; B/Cancel cancels without mutation. |
+
+Input rules:
+
+- On open, focus starts on the Sync row; no game key is emitted by chip
+  activation or panel navigation.
+- On close/pause/run transition, call `cancel` release for any panel-held keys
+  and reset focus; `ControlsView.releaseAll()` must also close the panel and
+  clear pending status/prompt UI (`ControlsView.java:1136-1147`).
+- A conflict prompt is modal within the panel; touch/keyboard cannot activate
+  underlying rows or game input until answered/cancelled.
+- Panel state is transient; only persisted settings/last-result values
+  survive restart.
+- The clean-quit combo (`Start+Select`, `ControlsView.java:781-789`) still
+  quits cleanly even while the panel is open and is not the Cloud shortcut.
+- During a run the entry is hidden and the panel cannot open; touch inputs go
+  only through the existing HUD/menu paths (`docs/touch-hud.md:8-57`).
+
+---
+
+## 6. No-adb mobile-only runbook
+
+### 6.1 Prerequisites and token reality
+
+- Android build: phone build matching the verified payload
+  **1.9.7.20.J514** (`docs/touch-hud.md:59-68`). Do not use an older or
+  mismatched build with this save-sync menu.
+- App installed: package `org.tboi.recomp`. `INTERNET` permission is already
+  declared (`android/AndroidManifest.xml:9`).
+- Token state: the existing token provisioning workflow is
+  `scripts/push-steam-token.sh` (PC/adb-based, optional). It expects a token
+  file generated on a PC with the upstream `steam_cloud_cm.py login` /
+  `token-file` commands (`scripts/push-steam-token.sh:6-11, 18-23`) and
+  installs it into app-private `files/game/steam-token.txt` with mode `600`
+  (`:30-44`). **No on-device QR/sign-in or phone-only token-entry flow is
+  implemented in this repository yet.** Therefore:
+  - If the token is already installed (for example from a prior PC/adb
+    provisioning step), the complete menu workflow below needs **no PC and no
+    adb**.
+  - If no token is installed and there is truly no PC/adb at all, first-time
+    Steam sign-in/token installation cannot be completed with current repo
+    features; the menu reports `Token: not installed` and sync stays disabled.
+    A future in-app token flow would be required before this runbook covers
+    first-time setup. Do not confuse `Achievements` local tracking with Cloud
+    sync: local tracking continues offline.
+
+### 6.2 Phone-only steps (token already installed)
+
+1. Launch the game and stay on the title/main menu (do not enter a run). The
+   Cloud chip is visible only outside a run.
+2. Open the panel:
+   - Touch: tap the `CLOUD` chip at the top of the picture, right of the
+     optional pad toggle.
+   - Physical controller: hold Select for about 0.6 s (short press remains
+     Select).
+3. Confirm the `Token:` row says `present`. If it says `not installed` or
+   `invalid`, stop and follow §6.1 token installation; do not retry network
+   actions.
+4. Tap `Sync` to change it from `OFF` to `ON` (or focus it and press A). The
+   setting is saved atomically immediately.
+5. Leave `On conflict` at `Ask` for the safest behavior. If you choose
+   `Keep phone` or `Keep Steam`, remember the replaced side is still copied to
+   the app-private conflict backup first.
+6. Tap `Pull now` to fetch Steam's saves. Wait for the Last result row to
+   leave `running`; only a confirmed `synced` result means success. If the row
+   says `conflict`, open the prompt and choose `Keep phone` or `Keep Steam` to
+   apply one side, or `Cancel sync` to leave both sides untouched. If it says
+   `failed`/`offline`/`timeout`, play locally and retry later.
+7. Tap `Push now` to send phone saves to Steam. Confirm the Last result row
+   shows `synced` (or investigate `partial`/`failed`; do not assume success).
+8. Close the panel with Close, Back, Esc, or physical B. Enter a run or quit
+   normally; clean quit remains `Start+Select` and may push automatically when
+   Sync is ON.
+9. If the panel cannot open, confirm you are not in a run, the chip is not
+   covered by another overlay, and (for controller) hold Select long enough.
+   If `Token:` is invalid, fix the private file; mode/size failures are
+   reported without printing contents.
+
+### 6.3 Version-mismatch caveat (older PC builds vs verified Android build)
+
+- The Android build's verified target is the **1.9.7.20.J514** payload; the
+  older 1.9.7.17 reference values are documentation-only and never used by
+  Android code (`docs/touch-hud.md:59-68, 192-193`;
+  `scripts/test_touch_state.mjs:3550-3582`). Save-sync work must not copy
+  unverified 1.9.7.17 offsets or claim cross-version save compatibility.
+- An older PC build, or a save created by a different/newer PC version, may
+  produce different `persistentgamedataN.dat` bytes, definition counts, or
+  ids. Never claim that a pull/push between an older PC build and this
+  Android 1.9.7.20.J514 build is safe.
+- Before using Cloud sync when any version mismatch is possible: back up the
+  save (both sides if possible), leave conflict policy on `Ask`, pull first,
+  and inspect the Last result row. If the app reports `version_mismatch`,
+  `save_invalid`, or `conflict`, do not choose an overwrite; keep/restore the
+  backup and resolve manually. Achievement/backfill consequences follow
+  `docs/steam-achievements.md:279-300` (absent local state is re-earned, never
+  fabricated).
+- Conflict backups are app-private under `files/game/steam-cloud-backup/`;
+  there is no on-device backup restore UI yet, so preserve backups before
+  making destructive choices and use PC/adb or file-management tooling only
+  if explicitly available. Do not assume an automatic backup makes overwrite
+  risk-free.
+
+---
+
+## 7. Task 3.6 implementation contract (native/JNI/tests)
+
+Task 3.6 implements the native state machine and JNI entry points; Task 3.7
+implements the Java panel against these contracts.
+
+### 7.1 Native state and persistence
+
+- Add a small native Cloud state module (e.g., in `android/android_jni.c` or
+  a dedicated tracked `android_android_cloud_menu.c/.h` registered in
+  `android/build_android.py`'s explicit source tuple; follow the
+  `android_achievements.c` build-registration pattern). It owns the settings
+  file listed in §3.3 and serializes all settings/status writes with a mutex.
+- Resolve paths from the app-private `internal_game` directory passed by
+  `NativeBridge.start` (`android/android_jni.c:626-633`), never from the
+  external root. Use `token_file_status` (`:129-137`) for presence-only token
+  state. Never log or return token contents or account identifiers.
+- Extend `steam_sync_run`/its caller to consult persisted `sync_enabled` for
+  automatic startup pull and clean-quit push, while keeping
+  `ISAAC_STEAM_SYNC=0` as the hard override. Preserve existing timeout and
+  no-token skip behavior (`:124-194`).
+- Wire the conflict-ask hook (`isaac_steamsync_set_ask`, currently cleared at
+  `:179`) only for manual operations with `Ask`; automatic startup/quit uses
+  a non-interactive conflict policy (defer/no-overwrite, no UI wait). Verify
+  the upstream hook signature from the pinned upstream tree or add it in a
+  tracked upstream patch; do not guess a signature in code.
+- Back up both relevant sides to `files/game/steam-cloud-backup/<stamp>/`
+  before any explicit replace; missing cache is conflict, not overwrite.
+- Update persisted last result only after a finished attempt; `synced` and
+  `last_success_epoch` require confirmed transport success for all expected
+  slots. Counts/categories only.
+
+### 7.2 JNI entry points (names are the Task 3.6 contract)
+
+Add to `NativeBridge.java` and `android_jni.c`:
+
+- `steamCloudStatus(int[] out)` — fixed 16-int snapshot (schema v1; returns 0
+  on success, negative on bounds/short-array fail-closed). Suggested indices:
+  `0=schema(1)`, `1=flags` (`bit0 sync_enabled`, `bit1 env_disabled`,
+  `bit2 token_present`, `bit3 token_valid_private`, `bit4 in_run`,
+  `bit5 operation_active`, `bit6 conflict_pending`, `bit7 settings_corrupt`),
+  `2=conflict_policy` (`0=ask, 1=keep_local, 2=keep_remote`),
+  `3=live_status` (`0=never, 1=idle, 2=running, 3=conflict`),
+  `4=last_result_status`, `5=last_result_error`, `6=last_result_epoch`,
+  `7=last_success_epoch`, `8=last_pulled`, `9=last_pushed`,
+  `10=last_conflicts`, `11=last_backups`, `12=pending_prompt_id`,
+  `13=prompt_local_mtime`, `14=prompt_remote_mtime`, `15=reserved(0)`.
+  It never returns token/account data.
+- `steamCloudSetEnabled(boolean enabled)` / `steamCloudSetPolicy(int policy)` —
+  validate values (`policy` unknown -> ask), atomically persist, return 0 or a
+  fixed error code; no network call.
+- `steamCloudPullNow()` / `steamCloudPushNow()` — check not-in-run
+  (`stInRun == 0`), not busy, sync enabled, env not `0`, token present/private,
+  policy not currently prompting; return 0 when queued to the worker, or fixed
+  negative/status codes for `in_run`/`busy`/`disabled`/`no_token`/
+  `token_invalid`/`env_disabled`. Never start network on the UI thread.
+- Conflict bridge: native worker invokes a Java notification that only posts
+  to `Handler(Looper.getMainLooper())` and carries a prompt id + local/remote
+  timestamps; Java answers with `steamCloudResolveConflict(int promptId, int
+  choice)` (`0=cancel, 1=keep_local, 2=keep_remote`), which signals the worker.
+  Stale/unknown prompt ids return an error and never mutate saves. Automatic
+  auto-sync passes a null/no-prompt mode.
+- All calls must be safe when `NativeBridge.start` has not run, after exit, or
+  with guest memory unavailable; return defaults (`sync_enabled=0`, safe
+  categories) rather than throwing or blocking.
+
+### 7.3 Task 3.6 tests (`scripts/test_steam_cloud.py`)
+
+Extend the existing fake-adb/unittest harness deterministically (no real
+device, network, token, or saves; follow the synthetic fixture style already
+in `scripts/test_steam_cloud.py:63-90, 92-135` and the optional C-host-harness
+pattern of `scripts/test_achievements.py:1-8, 22-29`):
+
+1. Existing token-install tests keep passing (stdin only, mode 600, reject
+   malformed, no secret in stdout/stderr/adb argv).
+2. Settings parser/writer: defaults (`sync_enabled=0`, `policy=ask`), strict
+   key whitelist, unknown/invalid values fail closed, corrupt/truncated file
+   recovery, mode `0600`, atomic temp+rename behavior (simulated directory
+   checks), settings file contains no token/account data.
+3. Policy mapping: `ask`/`keep_local`/`keep_remote`, unknown -> `ask`; backup
+   required before every replace including explicit policies.
+4. Token status matrix: missing -> `no_token`; invalid mode/owner/non-regular
+   -> `token_invalid`; valid private file -> `present`; no content logged.
+5. Gates: `ISAAC_STEAM_SYNC=0`, sync OFF, in-run (`stInRun != 0`), busy, and
+   missing token all reject/defer manual requests without network or save
+   mutation; startup/quit respects persisted enable.
+6. Conflict bridge simulation: prompt posted off-UI, resolve choices
+   local/remote/cancel, stale prompt id, timeout/closed/panel-unavailable ->
+   cancel/no mutation; automatic path never waits for UI.
+7. Status/result semantics: partial failure does not advance
+   `last_success_epoch`; only verified full success sets `synced`; counts and
+   fixed categories only; no raw error/token/account strings.
+8. Static checks: JNI names/registration present in `android_jni.c`/
+   `NativeBridge.java`, `steam_sync_run` still uses internal token path,
+   no `ISAAC_STEAM_SYNC` regression, no unverified 1.9.7.17 offsets.
+
+Keep tests in `scripts/test_steam_cloud.py` (and register any new Python test
+file in CI only if Task 3.6 splits it; do not create CI assumptions beyond the
+existing check list).
+
+---
+
+## 8. Task 3.7 implementation contract (Java UI/tests)
+
+### 8.1 Files and responsibilities
+
+- **`ControlsView.java`**: add the Cloud chip, panel, focus/navigation and
+  prompt rendering; hit-test/consume input before game menu paths; draw only
+  using 480x270 logical coordinates through existing viewport helpers. Poll
+  `NativeBridge.steamCloudStatus` via the existing main-looper `Handler`
+  (the 120 ms `statePoll` pattern at `ControlsView.java:107-113, 305-336`)
+  and update the panel only on the UI thread. On open/close, call
+  `cancelMenuWalk`/key release patterns (`ControlsView.java:864-870,
+  1136-1147`). Never open files, call network, or wait on native worker from
+  the UI thread.
+- **`IsaacActivity.java`**: install/clear the Java conflict-notification
+  target for the native bridge on create/pause; on `onPause` close the panel,
+  release keys, and clear prompt UI (`IsaacActivity.java:125-131, 133-145`).
+  Keep existing `isaac_touch` pad preference untouched. Do not duplicate
+  settings persistence in SharedPreferences.
+- **`NativeBridge.java`**: declare the Task 3.6 native methods/constants and
+  a minimal static conflict-listener hook; no token/account fields, no
+  file/network code. Keep `STATE_LEN = 142` schema untouched
+  (`NativeBridge.java:51-171`).
+- **No changes to `SteamTls.java`** are required for this menu; reuse the
+  existing session/TLS path and ask bridge through `android_jni.c` /
+  `android_steam_jni.c` conventions (`SteamTls.java:12-21, 34-56`).
+
+### 8.2 UI state machine requirements
+
+- Entry visibility: `stInRun == 0` only; hide (not merely dim) and reject
+  touch/Select-long in a run. A transition to run closes the panel.
+- Open panel state: focus index, active prompt id/choice, status snapshot;
+  disabled controls are visibly dimmed and ignore activation.
+- Touch: chip hit precedence after pad toggle before menu tap; panel consumes
+  all multi-touch while open; tap outside rows does nothing except Close or
+  Back/Esc area if defined. Hit padding 4 logical px.
+- Controller: D-pad/left-stick repeat moves focus over enabled rows; A/Enter/
+  Space activates; Left/Right toggles/cycles; B/Esc/Back closes; Start+Select
+  still triggers `checkQuit` cleanly; no held keys leak on close/pause/run.
+- Conflict prompt: shows local/remote timestamps from status snapshot, offers
+  Keep phone / Keep Steam / Cancel; answer calls
+  `NativeBridge.steamCloudResolveConflict(promptId, choice)` and clears prompt
+  UI; closing/back cancels; stale prompt ids are ignored safely.
+- Last result rendering: fixed strings/categories, timestamp and counts only;
+  token row presence-only (`present`/`not installed`/`invalid`); no raw token,
+  account id, path, or exception text in any `TextView`/canvas/log.
+- Accessibility of the panel is via the same touch/controller focus model; no
+  new adb/PC dependency.
+
+### 8.3 Task 3.7 tests (`scripts/test_touch_state.mjs`)
+
+Extend the existing deterministic harness (compiles `ControlsView.java` with
+generated driver and runs static Java checks; see
+`scripts/test_touch_state.mjs:1-26`, JS mirror helpers `:56+`, pad toggle
+assertions `:2841-2852`, offset guard `:3550-3582`, source checks `:3584+`):
+
+1. Geometry mirror tests: Cloud chip rect `152..222 x 8..36` (plus 4 px hit
+   padding), panel rect/frame and row hit boxes; assert no overlap with pad
+   toggle, active, pause, MAP, and BACK; hit precedence after pad toggle and
+   before menu tap/hud/sticks.
+2. Run gating: `stInRun != 0` hides entry, rejects touch and long-Select,
+   closes an open panel, and leaves game input paths unchanged; transition
+   back to menu restores entry.
+3. Touch/controller navigation: tap opens/closes, row activation toggles
+   sync/cycles policy, disabled Pull/Push inert, D-pad/stick focus traversal
+   skips read-only rows, wrap behavior, A activates, B/Esc closes, clean-quit
+   combo still works, no key leak on close/pause/releaseAll.
+4. Prompt flow: prompt state appears only with pending prompt id, choices map
+   to native resolve calls, cancel/back cancels, stale ids ignored, underlying
+   rows/game input blocked while modal.
+5. Static Java/source checks: `NativeBridge` Cloud methods/constants exist
+   and remain free of token/account names; `ControlsView` contains no direct
+   file/network I/O for Cloud menu; UI handler/main-looper posting is present;
+   status text formatting uses fixed categories and presence-only token text;
+   no `/home` paths or secrets; no unverified 1.9.7.17 offsets.
+6. Existing harness assertions continue to pass (touch model, schema mirror,
+   optional pad independence, HUD geometry, no HUD art/`adb` literals).
+
+No device, network, token, or save fixture is used by these tests.
+
+---
+
+## 9. Acceptance checklist (Task 3.5 document)
+
+- [x] Survey cites the reference Android ports/recomps and save-sync patterns
+      with observation date 2026-12-22, without extra invented claims.
+- [x] Existing TBOI Recomp sync/token/touch/menu behavior is cited from
+      repository-relative files and line ranges.
+- [x] Design specifies a discoverable touch + physical-controller menu entry,
+      full control set (sync toggle, pull now, push now, conflict policy,
+      last result/status, token-presence display), and run gating.
+- [x] Persisted settings/status location is app-private internal
+      `files/game/steam-cloud-settings.txt` with atomic write and named keys.
+- [x] Safety semantics cover not-in-run pull/push, conflict ask marshalled from
+      the native worker to the Java UI thread, backup/no-silent-overwrite,
+      timeout/offline/env-disabled/missing-token behavior, and no false success.
+- [x] Touch/controller operability and geometry are consistent with
+      `docs/touch-hud.md` and existing `ControlsView` patterns.
+- [x] Failure behavior table covers offline, no token, sync disabled, conflict,
+      partial failure, corrupt state, and version mismatch.
+- [x] No-adb mobile-only runbook covers menu navigation, pull/push, conflict
+      resolution, token-install limitations per `scripts/push-steam-token.sh`,
+      and the older-PC vs 1.9.7.20.J514 version-mismatch caveat.
+- [x] Implementation contracts for Tasks 3.6 and 3.7 list native JNI entry
+      points, run gating, conflict bridge, Java UI responsibilities, and test
+      files (`scripts/test_steam_cloud.py`, `scripts/test_touch_state.mjs`).
+- [x] No token value, account identifier, personal absolute path, or secret
+      appears in this file; verification uses only existing repo checks
+      (`grep` for personal-path/token/account patterns and `git diff --check`).
+
+---
+
+## 10. Provenance and citations
+
+Repository-relative citations used in this document:
+
+- Existing Cloud sync/token/session:
+  - `android/android_jni.c:53-65, 87-194, 583, 626-633, 663-672, 674-738`
+  - `android/android_steam_jni.c:1-8, 99-140`
+  - `android/java/org/tboi/recomp/SteamTls.java:12-21, 34-56, 88-98`
+  - `android/java/org/tboi/recomp/NativeBridge.java:15-49, 51-171`
+  - `scripts/push-steam-token.sh:1-44`
+  - `scripts/test_steam_cloud.py:22-90, 92-135, 147-340`
+  - `docs/steam-achievements.md:19-38, 104-160, 279-300, 405-491, 517-553`
+  - `docs/touch-hud.md:34-57, 59-193, 241-253`
+- Existing Android UI/input:
+  - `android/java/org/tboi/recomp/ControlsView.java:107-113, 268-301, 305-336,
+    338-350, 441-448, 781-789, 864-870, 981-1017, 1061-1117, 1136-1147,
+    1656, 2362-2368, 2707`
+  - `android/java/org/tboi/recomp/IsaacActivity.java:29-30, 46-51, 55-78,
+    125-145`
+  - `scripts/test_touch_state.mjs:1-26, 2841-2852, 3550-3582, 3584+`
+  - `scripts/test_achievements.py:1-8, 22-29`
+- Build/manifest and current open-work references:
+  - `android/AndroidManifest.xml:9`
+  - `android/build_android.py:43-60, 65-80, 179-187`
+  - `README.md:108-120, 240-244`; `PLAN.md:147-155, 180-183`
+- Public survey references (observed 2026-12-22; not copied claims):
+  - [please-be-nice/Shipwright-android](https://github.com/please-be-nice/Shipwright-android)
+  - [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports)
+  - [bhuiyah/ff7-recomp-android](https://github.com/bhuiyah/ff7-recomp-android)
+  - [Hollow Knight Steam Cloud announcement](https://store.steampowered.com/oldnews/367520)
+  - [utkarshdalal/GameNative](https://github.com/utkarshdalal/GameNative)
+
+Verification for this documentation-only task (existing repository checks
+only; no nonexistent docs linter):
+
+```sh
+grep -nE "([/]home/|[s]teamid|[t]oken=)" docs/steam-cloud-menu.md
+git diff --check
+```
+
+The first command must report no matches (no personal path, raw account
+identifier key, or token assignment); `git diff --check` must report no
+whitespace errors. The bracketed characters above keep the literal patterns
+out of this document while still matching real leaks when run.
