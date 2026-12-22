@@ -34,7 +34,7 @@ locally only and remain untracked (`.gitignore:2-12`).
 |---|---|
 | The token file is app-private `files/game/steam-token.txt`, two lines (`steamid=` and `token=`). It is installed by `scripts/push-steam-token.sh`, streamed over adb stdin without a temp file, verified as mode `600`, and never echoed. | `scripts/push-steam-token.sh:9-11, 24-27, 32-44`; install path and mode assertions in `scripts/test_steam_cloud.py:148-180, 247-253` |
 | The token is a Steam refresh token used to log on to the Steam CM websocket. It is parsed/consumed by the upstream `native_steamsync.c` and passed to the CM client as `steamid` + `token`. | `android/android_jni.c:1439-1506` (specifically `:1467-1478, 1505-1506`); spike probe of `src/erofey88/sources/isaac-switch-native/host/native/native_steamsync.c` (gitignored upstream tree; see `android/build_android.py:45`) |
-| Android already compiles the real CM/sync transport: `native_steamcm.c`, `native_steamproto.c`, `native_steamsync.c`, `native_steamauth.c`, `native_qr.c`, `native_sha1.c`, `native_zip.c`, without `ISAAC_NO_STEAM`. | `android/build_android.py:58-60, 78-80, 179-182`; `CHANGELOG.md:72-77`; `PLAN.md:147-155` |
+| Android already compiles the real CM/sync transport: `native_steamcm.c`, `native_steamproto.c`, `native_steamsync.c`, `native_steamauth.c`, `native_qr.c`, `native_sha1.c`, `native_zip.c`, without `ISAAC_NO_STEAM`. | `android/build_android.py:58-60, 78-80, 179-182`; `CHANGELOG.md:142-146`; `PLAN.md:147-155` |
 | The CM transport resolves CM hosts (`CMListForConnect`) and speaks a TLS websocket. On Android the TLS layer is Java `SSLSocket` through `SteamTls.java` and `android_steam_jni.c`; the upstream patch switches the `__SWITCH__` TLS path to `__ANDROID__` calls. | `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79`; `android/android_steam_tls.h:1-5, 19-29`; `android/android_steam_jni.c:1-8, 99-140`; `android/java/org/tboi/recomp/SteamTls.java:13-21, 34-56` |
 | CM logon (`cm_logon`), session open (`isaac_steamcm_open`) and token revoke (`isaac_steamcm_revoke`) are the existing refresh-token paths. | `patches/0001-native-steamcm-android-tls.patch:162-170` (old `native_steamcm.c:733`, new `:812`), `:180-190` (old `:1150`, new `:1229`), `:192-203` (old `:1226`, new `:1302`) |
 | Implemented CM operations verified by the spike probe: `Cloud.EnumerateUserFiles`, `Cloud.ClientFileDownload`, `Cloud.BeginHTTPUpload`, `Cloud.CommitHTTPUpload`, ownership ticket `857`/`858`, and `Authentication.RevokeToken`. | Task 3.1 spike probe of the upstream `native_steamcm.c` (path above; patch hunks in `patches/0001-native-steamcm-android-tls.patch:162-214`) |
@@ -562,7 +562,7 @@ no personal absolute path or account data is included.
   - `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79, 162-214`
   - `scripts/push-steam-token.sh:6-11, 24-27, 30-44`
   - `scripts/test_steam_cloud.py:1-6, 63-80, 148-180, 247-253`
-  - `README.md:105-169`; `PLAN.md:147-155`; `CHANGELOG.md:72-77`;
+  - `README.md:105-169`; `PLAN.md:147-155`; `CHANGELOG.md:142-146`;
     `android/AndroidManifest.xml:9`
 - Payload definitions/save format and PC-import provenance (Task 3.1 spike
   probe, 2026-12-22; upstream/local artifacts ignored by `.gitignore:2-12`):

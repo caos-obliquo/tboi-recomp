@@ -125,7 +125,7 @@ Synthesis for TBOI Recomp:
   mapped through the letterboxed 16:9 viewport computed in
   `ControlsView.java:312-331`; game coordinates are converted with
   `toGameX`/`toGameY`, and CSS-pixel scaling uses `stageScaleCss()`
-  (`ControlsView.java:567-571`). Do not use raw display pixels for hit boxes.
+  (`ControlsView.java:562-563, 567-571`). Do not use raw display pixels for hit boxes.
 - The compact optional-pad toggle icon is checked before pad buttons, HUD
   hotspots, BACK, menu taps, and sticks (`ControlsView.java:673-680`) and is
   drawn from `TouchState.padToggleRect()` (`ControlsView.java:2007-2011` and
@@ -743,7 +743,7 @@ Repository-relative citations used in this document:
     416-450, 452-460, 567-571, 673-680, 1033-1042, 1117-1123, 1234-1270,
     1315-1391, 1393-1460, 1479-1498, 1518, 2007-2011, 2909-2911, 3254`
   - `android/java/org/tboi/recomp/IsaacActivity.java:29-30, 46-54, 55-80,
-    125-145`
+    125-144`
   - `scripts/test_touch_state.mjs:1-26, 59-63, 3432-3503, 4654+, 5356+, 4603-4635, 4968-4971`
   - `scripts/test_achievements.py:1-8, 22-29`
 - Build/manifest and current open-work references:
