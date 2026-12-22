@@ -56,12 +56,26 @@ static void *log_thread(void *arg) {
 }
 
 static void steam_cloud_bridge_init(void *vm);
+static int steam_cloud_bridge_warmup(JNIEnv *env);
 static int android_in_run_now(void);
+
+/* Explicit Java-thread warmup from android_steam_jni.c (definition is not in
+ * android_steam_tls.h yet because that header is intentionally jni.h-free). */
+int android_steam_jni_warmup(JNIEnv *env);
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     android_steam_jni_init((void *)vm);
     steam_cloud_bridge_init((void *)vm);
+    /* Prewarm the SteamTls/NativeBridge JNI caches on the Java thread loading
+     * this library. Never attach from here: if GetEnv fails, the explicit Java
+     * startup warmup retries on a later Java thread. */
+    JNIEnv *env = NULL;
+    if (vm && (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK &&
+        env) {
+        (void)android_steam_jni_warmup(env);
+        (void)steam_cloud_bridge_warmup(env);
+    }
     if (g_log_pipe[0] < 0 && pipe(g_log_pipe) == 0) {
         pthread_t t;
         if (pthread_create(&t, NULL, log_thread, NULL) == 0) pthread_detach(t);
@@ -1209,6 +1223,10 @@ static pthread_t g_cloud_worker_thread;
 static int g_cloud_worker_joinable;
 static int g_cloud_worker_finished;
 
+/* STEAM_CLOUD_BRIDGE_HOST_BEGIN
+ * Host-testable NativeBridge JNI cache/notification section. Caches the
+ * org.tboi.recomp.NativeBridge class and steamCloudOnConflict(IJJ)V method
+ * from a Java thread so the native Steam sync worker never calls FindClass. */
 #define CLOUD_BRIDGE_CLASS "org/tboi/recomp/NativeBridge"
 #define CLOUD_BRIDGE_METHOD "steamCloudOnConflict"
 #define CLOUD_BRIDGE_SIG "(IJJ)V"
@@ -1216,65 +1234,61 @@ static int g_cloud_worker_finished;
 static JavaVM *g_cloud_vm;
 static jclass g_cloud_bridge_cls;
 static jmethodID g_cloud_bridge_method;
+static int g_cloud_bridge_ready;
 static pthread_mutex_t g_cloud_bridge_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void steam_cloud_bridge_init(void *vm) {
     pthread_mutex_lock(&g_cloud_bridge_lock);
     g_cloud_vm = (JavaVM *)vm;
-    if (g_cloud_vm && !g_cloud_bridge_cls) {
-        JNIEnv *env = NULL;
-        int attached = 0;
-        jint ge = (*g_cloud_vm)->GetEnv(g_cloud_vm, (void **)&env, JNI_VERSION_1_6);
-        if (ge != JNI_OK &&
-            (*g_cloud_vm)->AttachCurrentThread(g_cloud_vm, &env, NULL) == JNI_OK) {
-            attached = 1;
-        }
-        if (env) {
-            jclass c = (*env)->FindClass(env, CLOUD_BRIDGE_CLASS);
-            if (c) {
-                g_cloud_bridge_cls = (jclass)(*env)->NewGlobalRef(env, c);
-                (*env)->DeleteLocalRef(env, c);
-            } else {
-                (*env)->ExceptionClear(env);
-            }
-            if (g_cloud_bridge_cls) {
-                g_cloud_bridge_method = (*env)->GetStaticMethodID(
-                    env, g_cloud_bridge_cls, CLOUD_BRIDGE_METHOD, CLOUD_BRIDGE_SIG);
-                if (!g_cloud_bridge_method) (*env)->ExceptionClear(env);
-            }
-        }
-        if (attached && g_cloud_vm) (*g_cloud_vm)->DetachCurrentThread(g_cloud_vm);
-    }
     pthread_mutex_unlock(&g_cloud_bridge_lock);
 }
 
-/* Resolves the Java notification method lazily (JNI_OnLoad runs while the
- * Java class is still initializing on some ART versions). Caller holds
- * g_cloud_bridge_lock. */
-static int steam_cloud_bridge_resolve(JNIEnv *env) {
-    if (g_cloud_bridge_cls && g_cloud_bridge_method) return 1;
-    if (!g_cloud_bridge_cls) {
-        jclass c = (*env)->FindClass(env, CLOUD_BRIDGE_CLASS);
-        if (!c) {
-            (*env)->ExceptionClear(env);
-            return 0;
-        }
-        g_cloud_bridge_cls = (jclass)(*env)->NewGlobalRef(env, c);
+/* Populates the NativeBridge bridge cache. MUST be called only from a Java
+ * thread (JNI_OnLoad's loading thread or the explicit Java warmup); FindClass
+ * cannot resolve app classes from an attached native worker thread. All or
+ * nothing so a partial lookup is never cached. Caller holds the bridge lock. */
+static int steam_cloud_bridge_cache_locked(JNIEnv *env) {
+    if (g_cloud_bridge_ready) return 1;
+    if (!env) return 0;
+    jclass c = (*env)->FindClass(env, CLOUD_BRIDGE_CLASS);
+    if (!c) {
+        (*env)->ExceptionClear(env);
+        return 0;
+    }
+    jmethodID method = (*env)->GetStaticMethodID(
+        env, c, CLOUD_BRIDGE_METHOD, CLOUD_BRIDGE_SIG);
+    if (!method) {
+        (*env)->ExceptionClear(env);
         (*env)->DeleteLocalRef(env, c);
-        if (!g_cloud_bridge_cls) {
-            (*env)->ExceptionClear(env);
-            return 0;
-        }
+        return 0;
     }
-    if (!g_cloud_bridge_method) {
-        g_cloud_bridge_method = (*env)->GetStaticMethodID(
-            env, g_cloud_bridge_cls, CLOUD_BRIDGE_METHOD, CLOUD_BRIDGE_SIG);
-        if (!g_cloud_bridge_method) {
-            (*env)->ExceptionClear(env);
-            return 0;
-        }
+    jclass global = (jclass)(*env)->NewGlobalRef(env, c);
+    (*env)->DeleteLocalRef(env, c);
+    if (!global) {
+        (*env)->ExceptionClear(env);
+        return 0;
     }
+    g_cloud_bridge_cls = global;
+    g_cloud_bridge_method = method;
+    g_cloud_bridge_ready = 1;
     return 1;
+}
+
+static int steam_cloud_bridge_warmup(JNIEnv *env) {
+    int ok;
+    pthread_mutex_lock(&g_cloud_bridge_lock);
+    ok = steam_cloud_bridge_cache_locked(env);
+    pthread_mutex_unlock(&g_cloud_bridge_lock);
+    return ok;
+}
+
+/* Worker-thread resolution: reuse the fully cached refs only, never call
+ * FindClass, and fail closed until the Java-thread warmup completes. Caller
+ * holds g_cloud_bridge_lock. */
+static int steam_cloud_bridge_resolve(JNIEnv *env) {
+    (void)env;
+    return (g_cloud_bridge_ready && g_cloud_bridge_cls &&
+            g_cloud_bridge_method) ? 1 : 0;
 }
 
 /* Posts a conflict prompt request to the Java UI thread. The Java method only
@@ -1285,13 +1299,13 @@ static int steam_cloud_notify_java(int prompt_id, int64_t local_mtime,
     int attached = 0;
     JNIEnv *env = NULL;
     pthread_mutex_lock(&g_cloud_bridge_lock);
-    if (g_cloud_vm) {
+    if (g_cloud_vm && steam_cloud_bridge_resolve(NULL)) {
         jint ge = (*g_cloud_vm)->GetEnv(g_cloud_vm, (void **)&env, JNI_VERSION_1_6);
         if (ge != JNI_OK &&
-            (*g_cloud_vm)->AttachCurrentThread(g_cloud_vm, &env, NULL) == JNI_OK) {
+            (*g_cloud_vm)->AttachCurrentThread(g_cloud_vm, (void **)&env, NULL) == JNI_OK) {
             attached = 1;
         }
-        if (env && steam_cloud_bridge_resolve(env)) {
+        if (env) {
             (*env)->CallStaticVoidMethod(env, g_cloud_bridge_cls, g_cloud_bridge_method,
                                          (jint)prompt_id, (jlong)local_mtime,
                                          (jlong)remote_mtime);
@@ -1306,6 +1320,7 @@ static int steam_cloud_notify_java(int prompt_id, int64_t local_mtime,
     pthread_mutex_unlock(&g_cloud_bridge_lock);
     return ok;
 }
+/* STEAM_CLOUD_BRIDGE_HOST_END */
 
 static void steam_cloud_log_last_result(void) {
     int status = CLOUD_STATUS_NEVER;
@@ -1875,6 +1890,19 @@ JNIEXPORT jint JNICALL
 Java_org_tboi_recomp_NativeBridge_steamCloudPushNow(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     return steam_cloud_request_manual(1);
+}
+
+/* Explicit Java-thread warmup called from IsaacActivity.onCreate (in addition
+ * to the JNI_OnLoad prewarm). Caches SteamTls and NativeBridge handles; the
+ * native sync worker reuses them and never calls FindClass. Returns 0 only
+ * when both caches are complete. */
+JNIEXPORT jint JNICALL
+Java_org_tboi_recomp_NativeBridge_steamJniWarmup(JNIEnv *env, jclass cls) {
+    (void)cls;
+    if (!env) return (jint)-1;
+    int tls_rc = android_steam_jni_warmup(env);
+    int bridge_ok = steam_cloud_bridge_warmup(env);
+    return (tls_rc == 0 && bridge_ok) ? (jint)0 : (jint)-1;
 }
 
 JNIEXPORT jint JNICALL

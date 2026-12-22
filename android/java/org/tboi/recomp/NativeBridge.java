@@ -232,6 +232,15 @@ public final class NativeBridge {
     public static final int CLOUD_ERR_STALE_PROMPT = 9;
     public static final int CLOUD_ERR_IO = 10;
 
+    /**
+     * Cache the SteamTls and NativeBridge JNI class/method handles on this
+     * Java thread. Called from IsaacActivity.onCreate after the library is
+     * loaded (JNI_OnLoad also prewarms where possible). Native worker threads
+     * only reuse these handles, never call FindClass, and fail closed until
+     * both caches are complete. Returns 0 only when both caches succeeded.
+     */
+    public static native int steamJniWarmup();
+
     /** Native status snapshot; never carries secret or identity data. */
     public static native int steamCloudStatus(int[] out);
 

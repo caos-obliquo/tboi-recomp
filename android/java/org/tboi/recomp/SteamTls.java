@@ -18,6 +18,10 @@ import javax.net.ssl.SSLSocketFactory;
  *
  * Handles are ints into this static table; opens/writes/reads are serialized
  * because the native side uses one network session at a time anyway.
+ *
+ * JNI class/method handles for this class are cached from a Java thread by
+ * NativeBridge.steamJniWarmup() (plus the JNI_OnLoad prewarm); native worker
+ * threads never call FindClass and fail closed until that cache is complete.
  */
 public final class SteamTls {
     private static final class Conn {

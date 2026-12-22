@@ -57,6 +57,9 @@ public class IsaacActivity extends Activity {
         setContentView(root);
         // WindowInsetsController needs the DecorView installed by setContentView.
         hideSystemBars();
+        // Cache SteamTls/NativeBridge JNI handles on this Java thread before
+        // the game/Steam sync worker starts, so the worker never calls FindClass.
+        NativeBridge.steamJniWarmup();
 
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override

@@ -32,6 +32,19 @@ UPSTREAM_SYNC_H_REL = (
 PATCH3_PATH = REPO_ROOT / "patches" / "0003-steamsync-conflict-defer.patch"
 README_PATH = REPO_ROOT / "README.md"
 CLOUD_DOC_PATH = REPO_ROOT / "docs" / "steam-cloud-menu.md"
+ANDROID_DIR = REPO_ROOT / "android"
+STEAM_JNI_C_PATH = ANDROID_DIR / "android_steam_jni.c"
+NATIVE_BRIDGE_JAVA_PATH = (
+    ANDROID_DIR / "java" / "org" / "tboi" / "recomp" / "NativeBridge.java"
+)
+STEAM_TLS_JAVA_PATH = (
+    ANDROID_DIR / "java" / "org" / "tboi" / "recomp" / "SteamTls.java"
+)
+ISAAC_ACTIVITY_JAVA_PATH = (
+    ANDROID_DIR / "java" / "org" / "tboi" / "recomp" / "IsaacActivity.java"
+)
+BRIDGE_BLOCK_BEGIN = "/* STEAM_CLOUD_BRIDGE_HOST_BEGIN"
+BRIDGE_BLOCK_END = "/* STEAM_CLOUD_BRIDGE_HOST_END */"
 
 
 def _upstream_head_bytes(rel: str) -> bytes | None:
@@ -1787,6 +1800,905 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
         self.assertIn("patches/0003-steamsync-conflict-defer.patch", docs)
         self.assertIn("gamestate1-3.dat", docs)
         self.assertIn("keep_remote -> 1", docs)
+
+
+JNI_STUB_H = r"""
+#ifndef STUB_JNI_H
+#define STUB_JNI_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef int8_t jbyte;
+typedef int32_t jint;
+typedef int64_t jlong;
+typedef uint8_t jboolean;
+typedef int32_t jsize;
+typedef void *jobject;
+typedef jobject jclass;
+typedef jobject jstring;
+typedef jobject jbyteArray;
+typedef jobject jintArray;
+typedef void *jmethodID;
+struct JNINativeInterface;
+typedef struct JNINativeInterface JNINativeInterface;
+typedef JNINativeInterface *JNIEnv;
+struct JNIInvokeInterface;
+typedef struct JNIInvokeInterface JNIInvokeInterface;
+typedef JNIInvokeInterface *JavaVM;
+#define JNI_VERSION_1_6 0x00010006
+#define JNI_OK 0
+#define JNI_ERR (-1)
+#define JNI_EDETACHED (-2)
+#define JNI_TRUE 1
+#define JNI_FALSE 0
+#ifndef JNIEXPORT
+#define JNIEXPORT
+#endif
+#ifndef JNICALL
+#define JNICALL
+#endif
+struct JNINativeInterface {
+    jclass (*FindClass)(JNIEnv *env, const char *name);
+    jint (*ThrowNew)(JNIEnv *env, jclass clazz, const char *msg);
+    jboolean (*ExceptionCheck)(JNIEnv *env);
+    void (*ExceptionClear)(JNIEnv *env);
+    jclass (*NewGlobalRef)(JNIEnv *env, jobject obj);
+    void (*DeleteLocalRef)(JNIEnv *env, jobject obj);
+    jmethodID (*GetStaticMethodID)(JNIEnv *env, jclass clazz,
+                                   const char *name, const char *sig);
+    jstring (*NewStringUTF)(JNIEnv *env, const char *bytes);
+    jint (*CallStaticIntMethod)(JNIEnv *env, jclass clazz, jmethodID methodID, ...);
+    void (*CallStaticVoidMethod)(JNIEnv *env, jclass clazz, jmethodID methodID, ...);
+    jobject (*CallStaticObjectMethod)(JNIEnv *env, jclass clazz,
+                                      jmethodID methodID, ...);
+    jbyteArray (*NewByteArray)(JNIEnv *env, jsize length);
+    void (*SetByteArrayRegion)(JNIEnv *env, jbyteArray array, jsize start,
+                               jsize len, const jbyte *buf);
+    void (*GetByteArrayRegion)(JNIEnv *env, jbyteArray array, jsize start,
+                               jsize len, jbyte *buf);
+    const char *(*GetStringUTFChars)(JNIEnv *env, jstring string, jboolean *isCopy);
+    void (*ReleaseStringUTFChars)(JNIEnv *env, jstring string, const char *utf);
+    jsize (*GetArrayLength)(JNIEnv *env, jintArray array);
+    void (*SetIntArrayRegion)(JNIEnv *env, jintArray array, jsize start,
+                              jsize len, const jint *buf);
+};
+struct JNIInvokeInterface {
+    jint (*DestroyJavaVM)(JavaVM *vm);
+    jint (*AttachCurrentThread)(JavaVM *vm, void **penv, void *args);
+    jint (*DetachCurrentThread)(JavaVM *vm);
+    jint (*GetEnv)(JavaVM *vm, void **penv, jint version);
+};
+#ifdef __cplusplus
+}
+#endif
+#endif
+"""
+
+ANDROID_LOG_STUB_H = r"""
+#ifndef STUB_ANDROID_LOG_H
+#define STUB_ANDROID_LOG_H
+#define ANDROID_LOG_INFO 4
+#define ANDROID_LOG_WARN 5
+#define ANDROID_LOG_ERROR 6
+static inline int __android_log_print(int prio, const char *tag,
+                                      const char *fmt, ...) {
+    (void)prio;
+    (void)tag;
+    (void)fmt;
+    return 0;
+}
+#endif
+"""
+
+STEAM_JNI_HARNESS_C = r"""
+#include <jni.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "android_steam_tls.h"
+
+int android_steam_jni_warmup(JNIEnv *env);
+
+static int h_find_calls;
+static int h_find_allowed = 1;
+static int h_find_violations;
+static int h_local_refs;
+static int h_globals;
+static int h_exception_clears;
+static int h_attach_calls;
+static int h_detach_calls;
+static int h_force_attached;
+static int h_open_result = 7;
+static int h_static_int_calls;
+static const char *h_fail_method;
+
+static int h_class_obj;
+static int h_global_obj;
+static int h_string_obj;
+static int h_bytes_obj;
+static int h_method_open;
+static int h_method_write;
+static int h_method_read;
+static int h_method_close;
+static int h_method_last_error;
+
+static JNINativeInterface h_jni_table;
+static JNIInvokeInterface h_vm_table;
+static JNIEnv h_env_value;
+static JavaVM h_vm_value;
+
+static jclass h_find_class(JNIEnv *env, const char *name) {
+    (void)env;
+    h_find_calls++;
+    if (!h_find_allowed) {
+        h_find_violations++;
+        return NULL;
+    }
+    if (!name || strcmp(name, "org/tboi/recomp/SteamTls") != 0) return NULL;
+    h_local_refs++;
+    return (jclass)&h_class_obj;
+}
+
+static jboolean h_exception_check(JNIEnv *env) {
+    (void)env;
+    return JNI_FALSE;
+}
+
+static void h_exception_clear(JNIEnv *env) {
+    (void)env;
+    h_exception_clears++;
+}
+
+static jclass h_new_global_ref(JNIEnv *env, jobject obj) {
+    (void)env;
+    if (!obj) return NULL;
+    h_globals++;
+    return (jclass)&h_global_obj;
+}
+
+static void h_delete_local_ref(JNIEnv *env, jobject obj) {
+    (void)env;
+    if (obj != NULL && h_local_refs > 0) h_local_refs--;
+}
+
+static jmethodID h_get_static_method_id(JNIEnv *env, jclass clazz,
+                                        const char *name, const char *sig) {
+    (void)env;
+    (void)clazz;
+    if (!name || !sig) return NULL;
+    if (h_fail_method && strcmp(name, h_fail_method) == 0) return NULL;
+    if (strcmp(name, "open") == 0 &&
+        strcmp(sig, "(Ljava/lang/String;II)I") == 0)
+        return (jmethodID)&h_method_open;
+    if (strcmp(name, "write") == 0 && strcmp(sig, "(I[BII)I") == 0)
+        return (jmethodID)&h_method_write;
+    if (strcmp(name, "read") == 0 && strcmp(sig, "(I[BI)I") == 0)
+        return (jmethodID)&h_method_read;
+    if (strcmp(name, "close") == 0 && strcmp(sig, "(I)V") == 0)
+        return (jmethodID)&h_method_close;
+    if (strcmp(name, "lastError") == 0 &&
+        strcmp(sig, "()Ljava/lang/String;") == 0)
+        return (jmethodID)&h_method_last_error;
+    return NULL;
+}
+
+static jstring h_new_string_utf(JNIEnv *env, const char *bytes) {
+    (void)env;
+    (void)bytes;
+    h_local_refs++;
+    return (jstring)&h_string_obj;
+}
+
+static jint h_call_static_int(JNIEnv *env, jclass clazz, jmethodID mid, ...) {
+    (void)env;
+    (void)clazz;
+    (void)mid;
+    h_static_int_calls++;
+    return (jint)h_open_result;
+}
+
+static void h_call_static_void(JNIEnv *env, jclass clazz, jmethodID mid, ...) {
+    (void)env;
+    (void)clazz;
+    (void)mid;
+}
+
+static jobject h_call_static_object(JNIEnv *env, jclass clazz,
+                                    jmethodID mid, ...) {
+    (void)env;
+    (void)clazz;
+    (void)mid;
+    return NULL;
+}
+
+static jbyteArray h_new_byte_array(JNIEnv *env, jsize length) {
+    (void)env;
+    (void)length;
+    h_local_refs++;
+    return (jbyteArray)&h_bytes_obj;
+}
+
+static void h_set_byte_array_region(JNIEnv *env, jbyteArray array, jsize start,
+                                    jsize len, const jbyte *buf) {
+    (void)env;
+    (void)array;
+    (void)start;
+    (void)len;
+    (void)buf;
+}
+
+static void h_get_byte_array_region(JNIEnv *env, jbyteArray array, jsize start,
+                                    jsize len, jbyte *buf) {
+    (void)env;
+    (void)array;
+    (void)start;
+    (void)len;
+    (void)buf;
+}
+
+static const char *h_get_string_utf_chars(JNIEnv *env, jstring string,
+                                          jboolean *is_copy) {
+    (void)env;
+    (void)string;
+    if (is_copy) *is_copy = JNI_FALSE;
+    return "stub";
+}
+
+static void h_release_string_utf_chars(JNIEnv *env, jstring string,
+                                       const char *utf) {
+    (void)env;
+    (void)string;
+    (void)utf;
+}
+
+static jint h_get_env(JavaVM *vm, void **penv, jint version) {
+    (void)vm;
+    (void)version;
+    if (h_force_attached) return JNI_EDETACHED;
+    if (penv) *penv = (void *)&h_env_value;
+    return JNI_OK;
+}
+
+static jint h_attach_current_thread(JavaVM *vm, void **penv, void *args) {
+    (void)vm;
+    (void)args;
+    h_attach_calls++;
+    if (penv) *penv = (void *)&h_env_value;
+    return JNI_OK;
+}
+
+static jint h_detach_current_thread(JavaVM *vm) {
+    (void)vm;
+    h_detach_calls++;
+    return JNI_OK;
+}
+
+static void init_fake_jni(void) {
+    memset(&h_jni_table, 0, sizeof h_jni_table);
+    memset(&h_vm_table, 0, sizeof h_vm_table);
+    h_jni_table.FindClass = h_find_class;
+    h_jni_table.ExceptionCheck = h_exception_check;
+    h_jni_table.ExceptionClear = h_exception_clear;
+    h_jni_table.NewGlobalRef = h_new_global_ref;
+    h_jni_table.DeleteLocalRef = h_delete_local_ref;
+    h_jni_table.GetStaticMethodID = h_get_static_method_id;
+    h_jni_table.NewStringUTF = h_new_string_utf;
+    h_jni_table.CallStaticIntMethod = h_call_static_int;
+    h_jni_table.CallStaticVoidMethod = h_call_static_void;
+    h_jni_table.CallStaticObjectMethod = h_call_static_object;
+    h_jni_table.NewByteArray = h_new_byte_array;
+    h_jni_table.SetByteArrayRegion = h_set_byte_array_region;
+    h_jni_table.GetByteArrayRegion = h_get_byte_array_region;
+    h_jni_table.GetStringUTFChars = h_get_string_utf_chars;
+    h_jni_table.ReleaseStringUTFChars = h_release_string_utf_chars;
+    h_vm_table.AttachCurrentThread = h_attach_current_thread;
+    h_vm_table.DetachCurrentThread = h_detach_current_thread;
+    h_vm_table.GetEnv = h_get_env;
+    h_env_value = &h_jni_table;
+    h_vm_value = &h_vm_table;
+    android_steam_jni_init((void *)&h_vm_value);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    init_fake_jni();
+    if (strcmp(argv[1], "warmup_hit") == 0) {
+        h_find_allowed = 1;
+        int rc1 = android_steam_jni_warmup(&h_env_value);
+        int finds_warm = h_find_calls;
+        int locals_warm = h_local_refs;
+        int globals_warm = h_globals;
+        int rc2 = android_steam_jni_warmup(&h_env_value);
+        int finds_second = h_find_calls - finds_warm;
+        int globals_second = h_globals - globals_warm;
+        h_find_calls = 0;
+        h_find_allowed = 0;
+        h_force_attached = 1;
+        char err[128] = "";
+        int handle = isaac_android_tls_open("example.invalid", 443, 100,
+                                            err, sizeof err);
+        printf("warmup_rc=%d warmup2_rc=%d finds_warm=%d finds_second=%d "
+               "locals_warm=%d globals_warm=%d globals_second=%d handle=%d "
+               "calls=%d finds_worker=%d violations=%d attaches=%d detaches=%d "
+               "locals_end=%d err_class=%d\n",
+               rc1, rc2, finds_warm, finds_second, locals_warm, globals_warm,
+               globals_second, handle, h_static_int_calls, h_find_calls,
+               h_find_violations, h_attach_calls, h_detach_calls, h_local_refs,
+               strstr(err, "SteamTls class not found") != NULL);
+        return 0;
+    }
+    if (strcmp(argv[1], "missing_fail_closed") == 0) {
+        h_find_calls = 0;
+        h_find_allowed = 0;
+        h_force_attached = 1;
+        char err[128] = "";
+        int handle = isaac_android_tls_open("example.invalid", 443, 100,
+                                            err, sizeof err);
+        printf("handle=%d finds=%d violations=%d locals=%d globals=%d "
+               "attaches=%d detaches=%d err_class=%d\n",
+               handle, h_find_calls, h_find_violations, h_local_refs, h_globals,
+               h_attach_calls, h_detach_calls,
+               strstr(err, "SteamTls class not found") != NULL);
+        return 0;
+    }
+    if (strcmp(argv[1], "partial_failure") == 0) {
+        h_fail_method = "close";
+        h_find_allowed = 1;
+        int rc1 = android_steam_jni_warmup(&h_env_value);
+        int finds1 = h_find_calls;
+        int locals1 = h_local_refs;
+        int globals1 = h_globals;
+        int clears1 = h_exception_clears;
+        h_find_calls = 0;
+        h_find_allowed = 0;
+        h_force_attached = 1;
+        char err[128] = "";
+        int handle = isaac_android_tls_open("example.invalid", 443, 100,
+                                            err, sizeof err);
+        int finds_worker = h_find_calls;
+        int violations_worker = h_find_violations;
+        int locals_worker = h_local_refs;
+        int globals_worker = h_globals;
+        h_fail_method = NULL;
+        h_find_allowed = 1;
+        h_force_attached = 0;
+        h_find_calls = 0;
+        int rc2 = android_steam_jni_warmup(&h_env_value);
+        int finds_recover = h_find_calls;
+        int locals_recover = h_local_refs;
+        int globals_recover = h_globals;
+        printf("warmup1_rc=%d finds1=%d locals1=%d globals1=%d clears1=%d "
+               "handle=%d finds_worker=%d violations_worker=%d "
+               "locals_worker=%d globals_worker=%d warmup2_rc=%d "
+               "finds_recover=%d locals_recover=%d globals_recover=%d\n",
+               rc1, finds1, locals1, globals1, clears1, handle, finds_worker,
+               violations_worker, locals_worker, globals_worker, rc2,
+               finds_recover, locals_recover, globals_recover);
+        return 0;
+    }
+    return 2;
+}
+"""
+
+BRIDGE_HARNESS_C = r"""
+#include <jni.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+"""
+
+BRIDGE_HARNESS_MAIN = r"""
+static int h_find_calls;
+static int h_find_allowed = 1;
+static int h_find_violations;
+static int h_local_refs;
+static int h_globals;
+static int h_exception_clears;
+static int h_attach_calls;
+static int h_detach_calls;
+static int h_force_attached;
+static int h_void_calls;
+static const char *h_fail_method;
+
+static int h_class_obj;
+static int h_global_obj;
+static int h_method_bridge;
+
+static JNINativeInterface h_jni_table;
+static JNIInvokeInterface h_vm_table;
+static JNIEnv h_env_value;
+static JavaVM h_vm_value;
+
+static jclass h_find_class(JNIEnv *env, const char *name) {
+    (void)env;
+    h_find_calls++;
+    if (!h_find_allowed) {
+        h_find_violations++;
+        return NULL;
+    }
+    if (!name || strcmp(name, "org/tboi/recomp/NativeBridge") != 0)
+        return NULL;
+    h_local_refs++;
+    return (jclass)&h_class_obj;
+}
+
+static jboolean h_exception_check(JNIEnv *env) {
+    (void)env;
+    return JNI_FALSE;
+}
+
+static void h_exception_clear(JNIEnv *env) {
+    (void)env;
+    h_exception_clears++;
+}
+
+static jclass h_new_global_ref(JNIEnv *env, jobject obj) {
+    (void)env;
+    if (!obj) return NULL;
+    h_globals++;
+    return (jclass)&h_global_obj;
+}
+
+static void h_delete_local_ref(JNIEnv *env, jobject obj) {
+    (void)env;
+    if (obj != NULL && h_local_refs > 0) h_local_refs--;
+}
+
+static jmethodID h_get_static_method_id(JNIEnv *env, jclass clazz,
+                                        const char *name, const char *sig) {
+    (void)env;
+    (void)clazz;
+    if (!name || !sig) return NULL;
+    if (h_fail_method && strcmp(name, h_fail_method) == 0) return NULL;
+    if (strcmp(name, "steamCloudOnConflict") == 0 &&
+        strcmp(sig, "(IJJ)V") == 0)
+        return (jmethodID)&h_method_bridge;
+    return NULL;
+}
+
+static void h_call_static_void(JNIEnv *env, jclass clazz, jmethodID mid, ...) {
+    (void)env;
+    (void)clazz;
+    (void)mid;
+    h_void_calls++;
+}
+
+static jint h_get_env(JavaVM *vm, void **penv, jint version) {
+    (void)vm;
+    (void)version;
+    if (h_force_attached) return JNI_EDETACHED;
+    if (penv) *penv = (void *)&h_env_value;
+    return JNI_OK;
+}
+
+static jint h_attach_current_thread(JavaVM *vm, void **penv, void *args) {
+    (void)vm;
+    (void)args;
+    h_attach_calls++;
+    if (penv) *penv = (void *)&h_env_value;
+    return JNI_OK;
+}
+
+static jint h_detach_current_thread(JavaVM *vm) {
+    (void)vm;
+    h_detach_calls++;
+    return JNI_OK;
+}
+
+static void init_fake_jni(void) {
+    memset(&h_jni_table, 0, sizeof h_jni_table);
+    memset(&h_vm_table, 0, sizeof h_vm_table);
+    h_jni_table.FindClass = h_find_class;
+    h_jni_table.ExceptionCheck = h_exception_check;
+    h_jni_table.ExceptionClear = h_exception_clear;
+    h_jni_table.NewGlobalRef = h_new_global_ref;
+    h_jni_table.DeleteLocalRef = h_delete_local_ref;
+    h_jni_table.GetStaticMethodID = h_get_static_method_id;
+    h_jni_table.CallStaticVoidMethod = h_call_static_void;
+    h_vm_table.AttachCurrentThread = h_attach_current_thread;
+    h_vm_table.DetachCurrentThread = h_detach_current_thread;
+    h_vm_table.GetEnv = h_get_env;
+    h_env_value = &h_jni_table;
+    h_vm_value = &h_vm_table;
+    steam_cloud_bridge_init((void *)&h_vm_value);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    init_fake_jni();
+    if (strcmp(argv[1], "warmup_hit") == 0) {
+        h_find_allowed = 1;
+        int rc1 = steam_cloud_bridge_warmup(&h_env_value);
+        int finds_warm = h_find_calls;
+        int locals_warm = h_local_refs;
+        int globals_warm = h_globals;
+        int rc2 = steam_cloud_bridge_warmup(&h_env_value);
+        int finds_second = h_find_calls - finds_warm;
+        int globals_second = h_globals - globals_warm;
+        h_find_calls = 0;
+        h_find_allowed = 0;
+        h_force_attached = 1;
+        int ok = steam_cloud_notify_java(42, 1000, 2000);
+        printf("warmup_rc=%d warmup2_rc=%d finds_warm=%d finds_second=%d "
+               "locals_warm=%d globals_warm=%d globals_second=%d notify_ok=%d "
+               "finds_worker=%d violations=%d attaches=%d detaches=%d "
+               "void_calls=%d locals_end=%d\n",
+               rc1, rc2, finds_warm, finds_second, locals_warm, globals_warm,
+               globals_second, ok, h_find_calls, h_find_violations,
+               h_attach_calls, h_detach_calls, h_void_calls, h_local_refs);
+        return 0;
+    }
+    if (strcmp(argv[1], "missing_fail_closed") == 0) {
+        h_find_allowed = 0;
+        h_force_attached = 1;
+        h_find_calls = 0;
+        steam_cloud_bridge_init((void *)&h_vm_value);
+        int finds_init = h_find_calls;
+        int ok = steam_cloud_notify_java(42, 1000, 2000);
+        printf("finds_init=%d notify_ok=%d finds=%d violations=%d locals=%d "
+               "globals=%d attaches=%d detaches=%d void_calls=%d\n",
+               finds_init, ok, h_find_calls, h_find_violations, h_local_refs,
+               h_globals, h_attach_calls, h_detach_calls, h_void_calls);
+        return 0;
+    }
+    if (strcmp(argv[1], "partial_failure") == 0) {
+        h_fail_method = "steamCloudOnConflict";
+        h_find_allowed = 1;
+        int rc1 = steam_cloud_bridge_warmup(&h_env_value);
+        int finds1 = h_find_calls;
+        int locals1 = h_local_refs;
+        int globals1 = h_globals;
+        int clears1 = h_exception_clears;
+        h_find_calls = 0;
+        h_find_allowed = 0;
+        h_force_attached = 1;
+        int ok = steam_cloud_notify_java(42, 1000, 2000);
+        int finds_worker = h_find_calls;
+        int violations_worker = h_find_violations;
+        int locals_worker = h_local_refs;
+        int globals_worker = h_globals;
+        h_fail_method = NULL;
+        h_find_allowed = 1;
+        h_force_attached = 0;
+        h_find_calls = 0;
+        int rc2 = steam_cloud_bridge_warmup(&h_env_value);
+        int finds_recover = h_find_calls;
+        int locals_recover = h_local_refs;
+        int globals_recover = h_globals;
+        printf("warmup1_rc=%d finds1=%d locals1=%d globals1=%d clears1=%d "
+               "notify_ok=%d finds_worker=%d violations_worker=%d "
+               "locals_worker=%d globals_worker=%d warmup2_rc=%d "
+               "finds_recover=%d locals_recover=%d globals_recover=%d\n",
+               rc1, finds1, locals1, globals1, clears1, ok, finds_worker,
+               violations_worker, locals_worker, globals_worker, rc2,
+               finds_recover, locals_recover, globals_recover);
+        return 0;
+    }
+    return 2;
+}
+"""
+
+
+def extract_bridge_host_block(source: str) -> str:
+    begin = source.find(BRIDGE_BLOCK_BEGIN)
+    if begin < 0:
+        raise AssertionError("missing STEAM_CLOUD_BRIDGE_HOST_BEGIN marker")
+    end = source.find(BRIDGE_BLOCK_END, begin)
+    if end < 0:
+        raise AssertionError("missing STEAM_CLOUD_BRIDGE_HOST_END marker")
+    return source[begin:end]
+
+
+def parse_kv_int_output(text: str) -> dict[str, int]:
+    values: dict[str, int] = {}
+    for token in text.split():
+        key, sep, value = token.partition("=")
+        if sep:
+            values[key] = int(value)
+    return values
+
+
+def host_cc() -> str:
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not cc:
+        raise unittest.SkipTest("no host C compiler available")
+    return cc
+
+
+def write_jni_stub_headers(root: Path) -> Path:
+    stub = root / "stub"
+    (stub / "android").mkdir(parents=True, exist_ok=True)
+    (stub / "jni.h").write_text(JNI_STUB_H, encoding="utf-8")
+    (stub / "android" / "log.h").write_text(ANDROID_LOG_STUB_H, encoding="utf-8")
+    return stub
+
+
+def compile_harness(
+    cc: str, sources: list[Path], include_dirs: list[Path], exe: Path
+) -> None:
+    argv = [
+        cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unused-function", "-Wno-unused-parameter",
+        "-D_GNU_SOURCE", "-pthread",
+    ]
+    for inc in include_dirs:
+        argv.extend(["-I", str(inc)])
+    argv.extend(str(s) for s in sources)
+    argv.extend(["-o", str(exe)])
+    result = subprocess.run(
+        argv,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if result.returncode != 0:
+        raise AssertionError(
+            "JNI cache harness build failed:\n" + result.stdout + result.stderr
+        )
+
+
+def build_steam_jni_harness(root: Path) -> Path:
+    cc = host_cc()
+    root.mkdir(parents=True, exist_ok=True)
+    stub = write_jni_stub_headers(root)
+    harness = root / "steam_jni_harness.c"
+    harness.write_text(STEAM_JNI_HARNESS_C, encoding="utf-8")
+    exe = root / "steam_jni_harness"
+    compile_harness(
+        cc,
+        [STEAM_JNI_C_PATH, harness],
+        [stub, ANDROID_DIR],
+        exe,
+    )
+    return exe
+
+
+def build_bridge_harness(root: Path) -> Path:
+    cc = host_cc()
+    root.mkdir(parents=True, exist_ok=True)
+    stub = write_jni_stub_headers(root)
+    block = extract_bridge_host_block(
+        JNI_C_PATH.read_text(encoding="utf-8")
+    )
+    harness = root / "bridge_harness.c"
+    harness.write_text(
+        BRIDGE_HARNESS_C + "\n" + block + "\n" + BRIDGE_HARNESS_MAIN,
+        encoding="utf-8",
+    )
+    exe = root / "bridge_harness"
+    compile_harness(cc, [harness], [stub], exe)
+    return exe
+
+
+class SteamCloudJniCacheHarnessTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.steam_jni = build_steam_jni_harness(cls.root / "steam_jni")
+        cls.bridge = build_bridge_harness(cls.root / "bridge")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def run_kv(self, exe: Path, command: str) -> dict[str, int]:
+        result = subprocess.run(
+            [str(exe), command],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if result.returncode != 0:
+            self.fail(
+                f"harness {exe.name} {command} failed rc={result.returncode}\n"
+                + result.stdout + result.stderr
+            )
+        values = parse_kv_int_output(result.stdout.strip())
+        self.assertTrue(values, f"no key=value output: {result.stdout!r}")
+        return values
+
+    def test_steam_tls_cache_hit_worker_never_calls_find_class(self) -> None:
+        values = self.run_kv(self.steam_jni, "warmup_hit")
+        self.assertEqual(values["warmup_rc"], 0)
+        self.assertEqual(values["warmup2_rc"], 0)
+        self.assertEqual(values["finds_warm"], 1)
+        self.assertEqual(values["finds_second"], 0)
+        self.assertEqual(values["locals_warm"], 0)
+        self.assertEqual(values["globals_warm"], 1)
+        self.assertEqual(values["globals_second"], 0)
+        self.assertEqual(values["handle"], 7)
+        self.assertEqual(values["calls"], 1)
+        self.assertEqual(values["finds_worker"], 0)
+        self.assertEqual(values["violations"], 0)
+        self.assertEqual(values["attaches"], 1)
+        self.assertEqual(values["detaches"], 1)
+        self.assertEqual(values["locals_end"], 0)
+        self.assertEqual(values["err_class"], 0)
+
+    def test_steam_tls_missing_cache_fails_closed_no_leak(self) -> None:
+        values = self.run_kv(self.steam_jni, "missing_fail_closed")
+        self.assertEqual(values["handle"], -1)
+        self.assertEqual(values["finds"], 0)
+        self.assertEqual(values["violations"], 0)
+        self.assertEqual(values["locals"], 0)
+        self.assertEqual(values["globals"], 0)
+        self.assertEqual(values["attaches"], 1)
+        self.assertEqual(values["detaches"], 1)
+        self.assertEqual(values["err_class"], 1)
+
+    def test_steam_tls_partial_cache_failure_no_leak_and_recovers(self) -> None:
+        values = self.run_kv(self.steam_jni, "partial_failure")
+        self.assertEqual(values["warmup1_rc"], -1)
+        self.assertEqual(values["finds1"], 1)
+        self.assertEqual(values["locals1"], 0)
+        self.assertEqual(values["globals1"], 0)
+        self.assertGreaterEqual(values["clears1"], 1)
+        self.assertEqual(values["handle"], -1)
+        self.assertEqual(values["finds_worker"], 0)
+        self.assertEqual(values["violations_worker"], 0)
+        self.assertEqual(values["locals_worker"], 0)
+        self.assertEqual(values["globals_worker"], 0)
+        self.assertEqual(values["warmup2_rc"], 0)
+        self.assertEqual(values["finds_recover"], 1)
+        self.assertEqual(values["locals_recover"], 0)
+        self.assertEqual(values["globals_recover"], 1)
+
+    def test_nativebridge_cache_hit_worker_never_calls_find_class(self) -> None:
+        values = self.run_kv(self.bridge, "warmup_hit")
+        self.assertEqual(values["warmup_rc"], 1)
+        self.assertEqual(values["warmup2_rc"], 1)
+        self.assertEqual(values["finds_warm"], 1)
+        self.assertEqual(values["finds_second"], 0)
+        self.assertEqual(values["locals_warm"], 0)
+        self.assertEqual(values["globals_warm"], 1)
+        self.assertEqual(values["globals_second"], 0)
+        self.assertEqual(values["notify_ok"], 1)
+        self.assertEqual(values["finds_worker"], 0)
+        self.assertEqual(values["violations"], 0)
+        self.assertEqual(values["attaches"], 1)
+        self.assertEqual(values["detaches"], 1)
+        self.assertEqual(values["void_calls"], 1)
+        self.assertEqual(values["locals_end"], 0)
+
+    def test_nativebridge_missing_cache_fails_closed_no_leak(self) -> None:
+        values = self.run_kv(self.bridge, "missing_fail_closed")
+        self.assertEqual(values["finds_init"], 0)
+        self.assertEqual(values["notify_ok"], 0)
+        self.assertEqual(values["finds"], 0)
+        self.assertEqual(values["violations"], 0)
+        self.assertEqual(values["locals"], 0)
+        self.assertEqual(values["globals"], 0)
+        self.assertEqual(values["attaches"], 0)
+        self.assertEqual(values["detaches"], 0)
+        self.assertEqual(values["void_calls"], 0)
+
+    def test_nativebridge_partial_cache_failure_no_leak_and_recovers(self) -> None:
+        values = self.run_kv(self.bridge, "partial_failure")
+        self.assertEqual(values["warmup1_rc"], 0)
+        self.assertEqual(values["finds1"], 1)
+        self.assertEqual(values["locals1"], 0)
+        self.assertEqual(values["globals1"], 0)
+        self.assertGreaterEqual(values["clears1"], 1)
+        self.assertEqual(values["notify_ok"], 0)
+        self.assertEqual(values["finds_worker"], 0)
+        self.assertEqual(values["violations_worker"], 0)
+        self.assertEqual(values["locals_worker"], 0)
+        self.assertEqual(values["globals_worker"], 0)
+        self.assertEqual(values["warmup2_rc"], 1)
+        self.assertEqual(values["finds_recover"], 1)
+        self.assertEqual(values["locals_recover"], 0)
+        self.assertEqual(values["globals_recover"], 1)
+
+
+class SteamCloudJniCacheStaticTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = JNI_C_PATH.read_text(encoding="utf-8")
+        cls.steam_source = STEAM_JNI_C_PATH.read_text(encoding="utf-8")
+        cls.bridge_block = extract_bridge_host_block(cls.source)
+        cls.native_bridge_java = NATIVE_BRIDGE_JAVA_PATH.read_text(encoding="utf-8")
+        cls.steam_tls_java = STEAM_TLS_JAVA_PATH.read_text(encoding="utf-8")
+        cls.activity_java = ISAAC_ACTIVITY_JAVA_PATH.read_text(encoding="utf-8")
+
+    def function_body(self, source: str, start_marker: str) -> str:
+        start = source.index(start_marker)
+        end = source.index("\n}\n", start)
+        return source[start:end]
+
+    def test_steam_tls_methods_cached_and_worker_fails_closed(self) -> None:
+        self.assertIn("static int cache_handles_locked", self.steam_source)
+        self.assertIn("int android_steam_jni_warmup(JNIEnv *env)", self.steam_source)
+        self.assertEqual(
+            self.steam_source.count("FindClass("),
+            1,
+            "SteamTls FindClass must only exist in the Java-thread cache populator",
+        )
+        cache_body = self.function_body(
+            self.steam_source, "static int cache_handles_locked"
+        )
+        self.assertIn("FindClass(env, TLS_CLASS)", cache_body)
+        self.assertIn('"open", "(Ljava/lang/String;II)I"', self.steam_source)
+        self.assertIn('"write", "(I[BII)I"', self.steam_source)
+        self.assertIn('"read", "(I[BI)I"', self.steam_source)
+        self.assertIn('"close", "(I)V"', self.steam_source)
+        self.assertIn('"lastError", "()Ljava/lang/String;"', self.steam_source)
+        self.assertIn("g_handles_ready = 1;", cache_body)
+        self.assertIn("DeleteLocalRef(env, c)", cache_body)
+        ensure_body = self.function_body(self.steam_source, "static int ensure_class")
+        self.assertNotIn("FindClass", ensure_body)
+        self.assertIn("g_handles_ready", ensure_body)
+        self.assertIn("return -1;", ensure_body)
+        worker_start = self.steam_source.index("int isaac_android_tls_open")
+        self.assertNotIn("FindClass", self.steam_source[worker_start:])
+
+    def test_nativebridge_method_cached_and_worker_fails_closed(self) -> None:
+        self.assertEqual(
+            self.bridge_block.count("FindClass("),
+            1,
+            "NativeBridge FindClass must only exist in the Java-thread cache populator",
+        )
+        cache_body = self.function_body(
+            self.bridge_block, "static int steam_cloud_bridge_cache_locked"
+        )
+        self.assertIn("FindClass(env, CLOUD_BRIDGE_CLASS)", cache_body)
+        self.assertIn("GetStaticMethodID", cache_body)
+        self.assertIn("CLOUD_BRIDGE_METHOD, CLOUD_BRIDGE_SIG", cache_body)
+        self.assertIn("NewGlobalRef", cache_body)
+        self.assertIn("DeleteLocalRef(env, c)", cache_body)
+        self.assertIn("g_cloud_bridge_ready = 1;", cache_body)
+        resolve_body = self.function_body(
+            self.bridge_block, "static int steam_cloud_bridge_resolve"
+        )
+        self.assertNotIn("FindClass", resolve_body)
+        self.assertIn("g_cloud_bridge_ready", resolve_body)
+        notify_body = self.function_body(
+            self.bridge_block, "static int steam_cloud_notify_java"
+        )
+        self.assertNotIn("FindClass", notify_body)
+        init_body = self.function_body(
+            self.bridge_block, "static void steam_cloud_bridge_init"
+        )
+        self.assertNotIn("FindClass", init_body)
+        self.assertNotIn("AttachCurrentThread", init_body)
+
+    def test_jni_onload_and_java_startup_warmup(self) -> None:
+        onload_body = self.function_body(self.source, "JNIEXPORT jint JNICALL JNI_OnLoad")
+        self.assertIn("android_steam_jni_warmup(env)", onload_body)
+        self.assertIn("steam_cloud_bridge_warmup(env)", onload_body)
+        self.assertIn("GetEnv", onload_body)
+        self.assertNotIn("AttachCurrentThread", onload_body)
+        self.assertIn(
+            "Java_org_tboi_recomp_NativeBridge_steamJniWarmup", self.source
+        )
+        warmup_body = self.function_body(
+            self.source,
+            "Java_org_tboi_recomp_NativeBridge_steamJniWarmup",
+        )
+        self.assertIn("android_steam_jni_warmup(env)", warmup_body)
+        self.assertIn("steam_cloud_bridge_warmup(env)", warmup_body)
+        self.assertIn("public static native int steamJniWarmup();",
+                      self.native_bridge_java)
+        warmup_call = self.activity_java.index("NativeBridge.steamJniWarmup();")
+        thread_start = self.activity_java.index("new Thread(")
+        self.assertLess(
+            warmup_call,
+            thread_start,
+            "Java startup warmup must run before the game thread starts",
+        )
+        self.assertIn("steamJniWarmup", self.steam_tls_java)
 
 
 if __name__ == "__main__":

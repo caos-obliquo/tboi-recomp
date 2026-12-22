@@ -3,9 +3,11 @@
  * The Steam Cloud transport (CM websocket, CM list HTTP, S3 upload/download)
  * runs in native C. On Android the TLS layer is the platform's SSLSocket via
  * SteamTls.java (system trust store + hostname verification); this file
- * marshals the four tls_* operations across JNI. All calls happen on the
- * game thread started by IsaacActivity, which is a Java thread and so already
- * attached; the attach fallback keeps host-side tests from tripping.
+ * marshals the four tls_* operations across JNI. The SteamTls class/static
+ * method handles are cached from a Java thread (JNI_OnLoad's loading thread
+ * and the explicit Java startup warmup) so the sync worker pthread, which may
+ * run attached to the VM, never calls FindClass. If the cache is incomplete
+ * the TLS calls fail closed with "SteamTls class not found".
  */
 #include "android_steam_tls.h"
 
@@ -24,6 +26,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static JavaVM *g_vm;
 static jclass g_cls;
 static jmethodID g_open, g_write, g_read, g_close, g_last_error;
+static int g_handles_ready;
 
 static void set_err(char *err, size_t cap, const char *fmt, ...) {
     if (!err || !cap) return;
@@ -34,7 +37,9 @@ static void set_err(char *err, size_t cap, const char *fmt, ...) {
 }
 
 void android_steam_jni_init(void *vm) {
+    pthread_mutex_lock(&g_lock);
     g_vm = (JavaVM *)vm;
+    pthread_mutex_unlock(&g_lock);
 }
 
 static JNIEnv *get_env(int *attached) {
@@ -42,32 +47,77 @@ static JNIEnv *get_env(int *attached) {
     JNIEnv *env = NULL;
     if (!g_vm) return NULL;
     if ((*g_vm)->GetEnv(g_vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
-    if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) == JNI_OK) {
+    if ((*g_vm)->AttachCurrentThread(g_vm, (void **)&env, NULL) == JNI_OK) {
         *attached = 1;
         return env;
     }
     return NULL;
 }
 
-static int ensure_class(JNIEnv *env) {
-    if (g_cls) return 0;
+/* Populates the SteamTls class/method cache. MUST be called only from a Java
+ * thread (JNI_OnLoad's loading thread or the explicit Java warmup), never
+ * from an attached native worker thread: FindClass only sees app classes
+ * through the calling Java thread's class loader. All-or-nothing so a
+ * partial lookup is never reported as cached. Caller holds g_lock. */
+static int cache_handles_locked(JNIEnv *env) {
+    if (g_handles_ready) return 0;
+    if (!env) return -1;
     jclass c = (*env)->FindClass(env, TLS_CLASS);
     if (!c) {
         (*env)->ExceptionClear(env);
         return -1;
     }
-    g_cls = (jclass)(*env)->NewGlobalRef(env, c);
-    (*env)->DeleteLocalRef(env, c);
-    if (!g_cls) return -1;
-    g_open = (*env)->GetStaticMethodID(env, g_cls, "open", "(Ljava/lang/String;II)I");
-    g_write = (*env)->GetStaticMethodID(env, g_cls, "write", "(I[BII)I");
-    g_read = (*env)->GetStaticMethodID(env, g_cls, "read", "(I[BI)I");
-    g_close = (*env)->GetStaticMethodID(env, g_cls, "close", "(I)V");
-    g_last_error = (*env)->GetStaticMethodID(env, g_cls, "lastError", "()Ljava/lang/String;");
-    if (!g_open || !g_write || !g_read || !g_close || !g_last_error) {
+    jmethodID open_id = (*env)->GetStaticMethodID(
+        env, c, "open", "(Ljava/lang/String;II)I");
+    if (!open_id) goto fail;
+    jmethodID write_id = (*env)->GetStaticMethodID(env, c, "write", "(I[BII)I");
+    if (!write_id) goto fail;
+    jmethodID read_id = (*env)->GetStaticMethodID(env, c, "read", "(I[BI)I");
+    if (!read_id) goto fail;
+    jmethodID close_id = (*env)->GetStaticMethodID(env, c, "close", "(I)V");
+    if (!close_id) goto fail;
+    jmethodID last_error_id = (*env)->GetStaticMethodID(
+        env, c, "lastError", "()Ljava/lang/String;");
+    if (!last_error_id) goto fail;
+    jclass global = (jclass)(*env)->NewGlobalRef(env, c);
+    if (!global) {
         (*env)->ExceptionClear(env);
-        return -1;
+        goto fail;
     }
+    (*env)->DeleteLocalRef(env, c);
+    g_cls = global;
+    g_open = open_id;
+    g_write = write_id;
+    g_read = read_id;
+    g_close = close_id;
+    g_last_error = last_error_id;
+    g_handles_ready = 1;
+    return 0;
+fail:
+    (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, c);
+    return -1;
+}
+
+/* Explicit warmup entry point for Java threads (JNI_OnLoad prewarm and the
+ * Java startup warmup). Safe to call repeatedly. */
+int android_steam_jni_warmup(JNIEnv *env) {
+    int rc;
+    pthread_mutex_lock(&g_lock);
+    rc = cache_handles_locked(env);
+    pthread_mutex_unlock(&g_lock);
+    return rc;
+}
+
+/* Worker-thread path: reuse the fully cached handles only and fail closed if
+ * the Java-thread warmup did not complete. Never calls FindClass here, so an
+ * attached Steam sync pthread cannot trip the class-loader lookup. Caller
+ * holds g_lock. */
+static int ensure_class(JNIEnv *env) {
+    (void)env;
+    if (!g_handles_ready || !g_cls || !g_open || !g_write || !g_read ||
+        !g_close || !g_last_error)
+        return -1;
     return 0;
 }
 
