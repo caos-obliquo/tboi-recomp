@@ -25,10 +25,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -119,7 +122,7 @@ public class ControlsView extends View {
     private static final int MAXP = 12;
     private static final int ROLE_FREE = 0, ROLE_LEFT = 1, ROLE_RIGHT = 2,
                              ROLE_HOT = 4, ROLE_MENU = 5, ROLE_PAD = 6,
-                             ROLE_TOGGLE = 7;
+                             ROLE_TOGGLE = 7, ROLE_CLOUD = 8;
     private static final int HOT_NONE = TouchState.HOT_NONE,
                              HOT_ACTIVE = TouchState.HOT_ACTIVE,
                              HOT_POCKET = TouchState.HOT_POCKET,
@@ -158,6 +161,46 @@ public class ControlsView extends View {
      * run, and CTL/STR/SEL exist only in this optional pad (never in the
      * default HUD). */
     private boolean padVisible;
+
+    /* ---- Steam Cloud control menu (Task 3.7) ----
+     * State is transient here; settings/last-result persistence lives only in
+     * the native app-private settings file (no Java SharedPreferences). */
+    private static final long CLOUD_SELECT_HOLD_MS = TouchState.CLOUD_SELECT_HOLD_MS;
+    private final int[] cloudStatus = new int[NativeBridge.CLOUD_STATUS_LEN];
+    private final TouchState.CloudMenu cloudMenu = new TouchState.CloudMenu();
+    private long cloudStatusFp = Long.MIN_VALUE;
+    private boolean cloudSelectDown;
+    private boolean cloudSelectLong;
+    private int cloudStickFocusDir;
+    private int cloudStickAdjustSign;
+    private final Runnable cloudSelectLongRun = new Runnable() {
+        @Override
+        public void run() {
+            if (!cloudSelectDown) return;
+            cloudSelectDown = false;
+            if (stInRun != 0 || quitSent) return;
+            cloudSelectLong = true;
+            openCloudPanel();
+            invalidate();
+        }
+    };
+    private final Runnable cloudSelectUpRun = new Runnable() {
+        @Override
+        public void run() {
+            held.remove(KeyEvent.KEYCODE_BUTTON_SELECT);
+            refreshPadButtons();
+            pushPad();
+        }
+    };
+    private final Runnable cloudStickRepeatRun = new Runnable() {
+        @Override
+        public void run() {
+            if (!cloudMenu.open || cloudMenu.modal() || cloudStickFocusDir == 0) return;
+            cloudMenu.moveFocus(cloudStickFocusDir, cloudStatus);
+            invalidate();
+            handler.postDelayed(this, TouchState.CLOUD_STICK_REPEAT_MS);
+        }
+    };
 
     /* one pending hold per pointer slot so simultaneous holds fire and cancel
      * independently (reference keeps a per-pointer holdTimer) */
@@ -333,6 +376,185 @@ public class ControlsView extends View {
             stateFingerprint = fp;
             invalidate();
         }
+        /* Run transition closes the Cloud panel; status polling runs on the
+         * main looper only (no file/network work here). */
+        if (stInRun != 0 && cloudMenu.open) closeCloudPanel();
+        pollCloudStatus();
+    }
+
+    /* ---------------- Steam Cloud control menu ---------------- */
+
+    private static int cloudGet(int[] status, int index) {
+        if (status == null || index < 0 || index >= NativeBridge.CLOUD_STATUS_LEN
+                || index >= status.length) return 0;
+        return status[index];
+    }
+
+    private void pollCloudStatus() {
+        int rc = NativeBridge.steamCloudStatus(cloudStatus);
+        if (rc != 0) {
+            for (int i = 0; i < cloudStatus.length; i++) cloudStatus[i] = 0;
+        }
+        int pending = cloudGet(cloudStatus, NativeBridge.CL_PROMPT_ID);
+        if (pending > 0 && !cloudMenu.open) {
+            /* No panel to answer: cancel the pending prompt immediately so the
+             * native worker defers without waiting for the timeout. */
+            NativeBridge.steamCloudResolveConflict(pending, NativeBridge.CLOUD_CHOICE_CANCEL);
+            NativeBridge.steamCloudStatus(cloudStatus);
+        }
+        cloudMenu.syncPrompt(cloudStatus);
+        if (cloudMenu.open) cloudMenu.ensureFocus(cloudStatus);
+        long fp = 1125899906842597L;
+        for (int i = 0; i < cloudStatus.length; i++) fp = fp * 31L + (long) cloudStatus[i];
+        fp = fp * 31L + (cloudMenu.open ? 1L : 0L);
+        if (fp != cloudStatusFp) {
+            cloudStatusFp = fp;
+            invalidate();
+        }
+    }
+
+    private void openCloudPanel() {
+        if (stInRun != 0) return;
+        handler.removeCallbacks(cloudSelectLongRun);
+        handler.removeCallbacks(cloudSelectUpRun);
+        cloudSelectDown = false;
+        cancelMenuWalk();
+        keyQueue.clear();
+        handler.removeCallbacks(queueStep);
+        queueRunning = false;
+        clearTouch();
+        releasePhysicalHeld();
+        cloudMenu.open();
+        pollCloudStatus();
+        invalidate();
+    }
+
+    private void closeCloudPanel() {
+        int[] act = cloudMenu.forceClose();
+        cloudSelectDown = false;
+        cloudSelectLong = false;
+        handler.removeCallbacks(cloudSelectLongRun);
+        handler.removeCallbacks(cloudSelectUpRun);
+        cancelMenuWalk();
+        keyQueue.clear();
+        handler.removeCallbacks(queueStep);
+        queueRunning = false;
+        releasePhysicalHeld();
+        if (act != null && act.length >= 3
+                && act[0] == TouchState.CLOUD_ACT_RESOLVE) {
+            NativeBridge.steamCloudResolveConflict(act[1], act[2]);
+            pollCloudStatus();
+        }
+        clearTouch();
+        invalidate();
+    }
+
+    private void releasePhysicalHeld() {
+        handler.removeCallbacks(cloudStickRepeatRun);
+        cloudStickFocusDir = 0;
+        cloudStickAdjustSign = 0;
+        held.clear();
+        padLx = padLy = padRx = padRy = 0;
+        padButtons = 0; padLt = padRt = 0;
+        NativeBridge.setPad(0, 0, 0, 0, 0, 0, 0);
+    }
+
+    /** Native conflict callback target, always invoked on the UI thread. */
+    public void onCloudConflictPrompt(int promptId, long localMtime, long remoteMtime) {
+        if (promptId <= 0) return;
+        pollCloudStatus();
+        int pending = cloudGet(cloudStatus, NativeBridge.CL_PROMPT_ID);
+        if (stInRun != 0 || !cloudMenu.open) {
+            int id = pending > 0 ? pending : promptId;
+            NativeBridge.steamCloudResolveConflict(id, NativeBridge.CLOUD_CHOICE_CANCEL);
+            pollCloudStatus();
+            return;
+        }
+        if (pending == promptId) {
+            cloudMenu.syncPrompt(cloudStatus);
+            invalidate();
+        }
+    }
+
+    private void cloudTap(float x, float y) {
+        if (!cloudMenu.open) return;
+        if (stInRun != 0) {
+            closeCloudPanel();
+            return;
+        }
+        float gx = toGameX(x), gy = toGameY(y);
+        runCloudAction(cloudMenu.tap(gx, gy, cloudStatus));
+    }
+
+    private void cloudKey(int code) {
+        if (!cloudMenu.open) return;
+        if (stInRun != 0) {
+            closeCloudPanel();
+            return;
+        }
+        if (cloudMenu.modal()) {
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                cloudMenu.promptMove(-1);
+            } else if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                cloudMenu.promptMove(1);
+            } else if (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_ENTER
+                    || code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_DPAD_CENTER) {
+                runCloudAction(cloudMenu.promptConfirm());
+            } else if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE
+                    || code == KeyEvent.KEYCODE_BACK) {
+                runCloudAction(cloudMenu.promptCancel());
+            }
+            invalidate();
+            return;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) {
+            cloudMenu.moveFocus(-1, cloudStatus);
+        } else if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            cloudMenu.moveFocus(1, cloudStatus);
+        } else if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+            runCloudAction(cloudMenu.adjustFocused(-1, cloudStatus));
+        } else if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            runCloudAction(cloudMenu.adjustFocused(1, cloudStatus));
+        } else if (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_ENTER
+                || code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_DPAD_CENTER) {
+            runCloudAction(cloudMenu.activateRow(cloudMenu.focus, cloudStatus));
+        } else if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE
+                || code == KeyEvent.KEYCODE_BACK) {
+            closeCloudPanel();
+        }
+        invalidate();
+    }
+
+    private void runCloudAction(int[] act) {
+        if (act == null || act.length == 0) return;
+        switch (act[0]) {
+            case TouchState.CLOUD_ACT_SET_ENABLED:
+                if (act.length > 1) NativeBridge.steamCloudSetEnabled(act[1] != 0);
+                pollCloudStatus();
+                break;
+            case TouchState.CLOUD_ACT_PULL:
+                NativeBridge.steamCloudPullNow();
+                pollCloudStatus();
+                break;
+            case TouchState.CLOUD_ACT_PUSH:
+                NativeBridge.steamCloudPushNow();
+                pollCloudStatus();
+                break;
+            case TouchState.CLOUD_ACT_SET_POLICY:
+                if (act.length > 1) NativeBridge.steamCloudSetPolicy(act[1]);
+                pollCloudStatus();
+                break;
+            case TouchState.CLOUD_ACT_CLOSE:
+                closeCloudPanel();
+                break;
+            case TouchState.CLOUD_ACT_RESOLVE:
+                if (act.length > 2) NativeBridge.steamCloudResolveConflict(act[1], act[2]);
+                pollCloudStatus();
+                break;
+            default:
+                break;
+        }
+        invalidate();
     }
 
     /* ---------------- geometry helpers ---------------- */
@@ -438,12 +660,28 @@ public class ControlsView extends View {
         pWipePointerKeys(i);
         pDownTime[i] = now;
         float gx = toGameX(x), gy = toGameY(y);
+        /* Open Cloud panel owns every multi-touch pointer; no game menu, HUD,
+         * optional pad or stick sees the touch. A run transition closes it. */
+        if (cloudMenu.open) {
+            if (stInRun != 0) {
+                closeCloudPanel();
+            } else if (pId[i] >= 0) {
+                pRole[i] = ROLE_CLOUD;
+            }
+            return;
+        }
         /* Compact pad toggle icon is checked first for the touch pointer so
          * it never falls through to a pad button, HUD hotspot, BACK sticker,
          * menu tap or stick. Works in menus and runs. */
         if (TouchState.padToggleHit(gx, gy)) {
             setPadVisible(TouchState.toggledPadVisible(padVisible));
             if (pId[i] >= 0) pRole[i] = ROLE_TOGGLE;
+            return;
+        }
+        /* Cloud entry chip: after the pad toggle, before pad/HUD/menu paths. */
+        if (TouchState.cloudChipHit(gx, gy, stInRun)) {
+            openCloudPanel();
+            if (pId[i] >= 0) pRole[i] = ROLE_CLOUD;
             return;
         }
         if (padVisible) {
@@ -583,6 +821,13 @@ public class ControlsView extends View {
             return;
         }
         if (role == ROLE_PAD || role == ROLE_TOGGLE) return;
+        if (role == ROLE_CLOUD) {
+            float inv = 1f / density;
+            if (!pMoved[i]
+                    && TouchState.movedBeyondSlop((x - pStartX[i]) * inv, (y - pStartY[i]) * inv))
+                pMoved[i] = true;
+            return;
+        }
         if (role == ROLE_HOT) {
             float inv = 1f / density;
             if (!pMoved[i]
@@ -694,6 +939,13 @@ public class ControlsView extends View {
                     cancelMenuWalk();
                     menuTap(pStartX[i], pStartY[i]);
                 }
+            } else if (role == ROLE_CLOUD) {
+                if (stInRun != 0) {
+                    closeCloudPanel();
+                } else if (!hasOtherPointers(i)
+                        && TouchState.isTap(now - pDownTime[i], pMoved[i], pSwiped[i] != 0, false)) {
+                    cloudTap(pStartX[i], pStartY[i]);
+                }
             }
             releasePointerKey(i);
             pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pPad[i] = 0; pWho[i] = 0;
@@ -779,6 +1031,7 @@ public class ControlsView extends View {
     }
 
     private void checkQuit(int mask) {
+        if (cloudSelectDown) mask |= BTN_SELECT;
         boolean combo = (mask & (BTN_START | BTN_SELECT)) == (BTN_START | BTN_SELECT);
         if (combo && !quitSent) {
             quitSent = true;
@@ -1054,7 +1307,8 @@ public class ControlsView extends View {
     }
 
     private void pushPad() {
-        NativeBridge.setPad(padLx, padLy, padRx, padRy, padButtons, padLt, padRt);
+        if (cloudMenu.open) NativeBridge.setPad(0, 0, 0, 0, 0, 0, 0);
+        else NativeBridge.setPad(padLx, padLy, padRx, padRy, padButtons, padLt, padRt);
         checkQuit(padButtons);
     }
 
@@ -1066,6 +1320,62 @@ public class ControlsView extends View {
             return false;
         boolean down = action == KeyEvent.ACTION_DOWN;
         int b = padKeyBit(code);
+
+        /* Open Cloud panel consumes every key; held pad bits still feed the
+         * clean-quit combo (the game itself only receives zeroed pad state). */
+        if (cloudMenu.open) {
+            if (stInRun != 0) {
+                closeCloudPanel();
+                return true;
+            }
+            if (b != 0) {
+                if (down) {
+                    if (e.getRepeatCount() == 0) held.put(code, b);
+                } else {
+                    held.remove(code);
+                }
+                refreshPadButtons();
+                pushPad();
+            }
+            if (down) {
+                boolean nav = code == KeyEvent.KEYCODE_DPAD_UP
+                        || code == KeyEvent.KEYCODE_DPAD_DOWN;
+                if (e.getRepeatCount() == 0 || nav) cloudKey(code);
+            }
+            return true;
+        }
+
+        /* Non-run Select is withheld until tap vs long-press is known: short
+         * taps are replayed unchanged, a >=600 ms hold opens the Cloud panel
+         * and never forwards the initial ACTION_DOWN to the game. */
+        if (code == KeyEvent.KEYCODE_BUTTON_SELECT && stInRun == 0) {
+            if (down) {
+                if (e.getRepeatCount() > 0) return true;
+                handler.removeCallbacks(cloudSelectUpRun);
+                cloudSelectDown = true;
+                cloudSelectLong = false;
+                pushPad();
+                handler.removeCallbacks(cloudSelectLongRun);
+                handler.postDelayed(cloudSelectLongRun, CLOUD_SELECT_HOLD_MS);
+                return true;
+            }
+            handler.removeCallbacks(cloudSelectLongRun);
+            if (cloudSelectLong) {
+                cloudSelectLong = false;
+                cloudSelectDown = false;
+                return true;
+            }
+            if (cloudSelectDown) {
+                cloudSelectDown = false;
+                handler.removeCallbacks(cloudSelectUpRun);
+                held.put(code, b);
+                refreshPadButtons();
+                pushPad();
+                handler.postDelayed(cloudSelectUpRun, 45L);
+                return true;
+            }
+        }
+
         if (b != 0) {
             if (down) {
                 if (e.getRepeatCount() == 0) held.put(code, b);
@@ -1092,6 +1402,39 @@ public class ControlsView extends View {
         if (ax == 0f && ay == 0f) {
             ax = e.getAxisValue(MotionEvent.AXIS_RX);
             ay = e.getAxisValue(MotionEvent.AXIS_RY);
+        }
+        /* Open Cloud panel consumes physical motion: left stick (and D-pad
+         * hat) moves focus with repeat, horizontal tilt cycles the focused
+         * toggle/policy once per tilt; game pad state stays zeroed. */
+        if (cloudMenu.open) {
+            if (stInRun != 0) {
+                closeCloudPanel();
+                return true;
+            }
+            float fy = y != 0f ? y : e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            int focusDir = TouchState.cloudStickFocusDir(fy);
+            if (focusDir == 0) {
+                cloudStickFocusDir = 0;
+                handler.removeCallbacks(cloudStickRepeatRun);
+            } else if (focusDir != cloudStickFocusDir) {
+                cloudStickFocusDir = focusDir;
+                cloudMenu.moveFocus(focusDir, cloudStatus);
+                handler.removeCallbacks(cloudStickRepeatRun);
+                handler.postDelayed(cloudStickRepeatRun, TouchState.CLOUD_STICK_REPEAT_MS);
+                invalidate();
+            }
+            float fx = x != 0f ? x : e.getAxisValue(MotionEvent.AXIS_HAT_X);
+            int adjSign = TouchState.cloudStickAdjustDir(fx);
+            if (adjSign == 0) {
+                cloudStickAdjustSign = 0;
+            } else if (adjSign != cloudStickAdjustSign) {
+                cloudStickAdjustSign = adjSign;
+                runCloudAction(cloudMenu.adjustFocused(adjSign, cloudStatus));
+            }
+            padLx = 0; padLy = 0; padRx = 0; padRy = 0;
+            padLt = 0; padRt = 0;
+            pushPad();
+            return true;
         }
         padLx = (int) (TouchState.clamp(x) * 32767f);
         padLy = (int) (-TouchState.clamp(y) * 32767f);
@@ -1134,6 +1477,7 @@ public class ControlsView extends View {
 
     /** Called from onPause: drop all touch/gamepad state. */
     public void releaseAll() {
+        closeCloudPanel();
         keyQueue.clear();
         queueRunning = false;
         handler.removeCallbacks(queueStep);
@@ -1143,6 +1487,13 @@ public class ControlsView extends View {
         padButtons = 0; padLt = padRt = 0;
         NativeBridge.setTouch(0, 0, 0, 0, 0, 0, 0);
         NativeBridge.setPad(0, 0, 0, 0, 0, 0, 0);
+        handler.removeCallbacks(cloudSelectLongRun);
+        handler.removeCallbacks(cloudSelectUpRun);
+        handler.removeCallbacks(cloudStickRepeatRun);
+        cloudSelectDown = false;
+        cloudSelectLong = false;
+        cloudStickFocusDir = 0;
+        cloudStickAdjustSign = 0;
         invalidate();
     }
 
@@ -1165,6 +1516,8 @@ public class ControlsView extends View {
         }
         if (padVisible) drawPad(c);
         drawPadToggle(c);
+        if (TouchState.cloudChipVisible(stInRun)) drawCloudChip(c);
+        if (cloudMenu.open) drawCloudPanel(c);
 
         /* Port credit, bottom-left of the picture (like browsing-of-isaac's
          * "ported by xreamm"): on the title screen (screen 1) and main menu
@@ -1700,6 +2053,138 @@ public class ControlsView extends View {
         fill.setAlpha(fillAlpha);
     }
 
+    /** Compact CLOUD chip (152..222 x 8..36), visible only outside a run. */
+    private void drawCloudChip(Canvas c) {
+        float ss = gameScaleScreen();
+        float[] r = TouchState.cloudChipRect();
+        boolean open = cloudMenu.open;
+        setGameRect(r[0], r[1], r[2], r[3]);
+        hudFill.setColor(open ? 0xE6FFFFFF : 0x66222222);
+        hudStroke.setColor(open ? 0xFF111111 : 0xAAFFFFFF);
+        hudStroke.setStyle(Paint.Style.STROKE);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+        float rad = Math.max(2f, 6f * ss);
+        c.drawRoundRect(hudDst, rad, rad, hudFill);
+        c.drawRoundRect(hudDst, rad, rad, hudStroke);
+        hudText.setColor(open ? 0xFF111111 : 0xFFFFFFFF);
+        hudText.setTextAlign(Paint.Align.CENTER);
+        hudText.setTextSize(Math.max(6f, 13f * ss));
+        c.drawText(TouchState.CLOUD_CHIP_TEXT,
+                gameToScreenX(r[0] + r[2] * 0.5f),
+                gameToScreenY(r[1] + r[3] * 0.5f + 4.5f), hudText);
+    }
+
+    /** Cloud panel: dimmed backdrop, 90..390 x 42..228 frame, 7 rows 26 px. */
+    private void drawCloudPanel(Canvas c) {
+        float ss = gameScaleScreen();
+        setGameRect(0f, 0f, 480f, 270f);
+        hudFill.setColor(0xB0000000);
+        c.drawRect(hudDst, hudFill);
+        float[] p = TouchState.cloudPanelRect();
+        setGameRect(p[0], p[1], p[2], p[3]);
+        hudFill.setColor(0xF01E1A17);
+        c.drawRect(hudDst, hudFill);
+        hudStroke.setColor(0xFFE8DFC8);
+        hudStroke.setStyle(Paint.Style.STROKE);
+        hudStroke.setStrokeWidth(Math.max(1f, 1f * ss));
+        c.drawRect(hudDst, hudStroke);
+
+        String timeText = TouchState.cloudFormatEpoch(
+                TouchState.cloudStatusGet(cloudStatus, TouchState.CL_LAST_EPOCH));
+        boolean modal = cloudMenu.modal();
+        for (int row = 0; row < TouchState.CLOUD_ROWS; row++) {
+            float[] r = TouchState.cloudRowRect(row);
+            boolean enabled = TouchState.cloudRowEnabled(row, cloudStatus);
+            boolean selected = !modal && row == cloudMenu.focus && enabled;
+            setGameRect(r[0] + 1f, r[1] + 2f, r[2] - 2f, r[3] - 4f);
+            if (selected) {
+                hudFill.setColor(0x663D5A7A);
+                c.drawRect(hudDst, hudFill);
+                hudStroke.setColor(0xFF9CC7F0);
+                hudStroke.setStyle(Paint.Style.STROKE);
+                hudStroke.setStrokeWidth(Math.max(1f, 1f * ss));
+                c.drawRect(hudDst, hudStroke);
+            }
+            boolean readOnly = row == TouchState.CLOUD_ROW_TOKEN
+                    || row == TouchState.CLOUD_ROW_LAST;
+            int color;
+            if (selected) color = 0xFFFFFFFF;
+            else if (readOnly || enabled) color = 0xFFE8DFC8;
+            else color = 0xFF6B655C;
+            hudText.setColor(color);
+            hudText.setTextAlign(Paint.Align.LEFT);
+            float ts = row == TouchState.CLOUD_ROW_LAST ? 7.2f : 10f;
+            hudText.setTextSize(Math.max(5f, ts * ss));
+            float baseline = row == TouchState.CLOUD_ROW_LAST ? r[1] + 16f : r[1] + 17f;
+            c.drawText(TouchState.cloudRowText(row, cloudStatus, timeText),
+                    gameToScreenX(r[0] + 6f), gameToScreenY(baseline), hudText);
+            if ((row == TouchState.CLOUD_ROW_PULL || row == TouchState.CLOUD_ROW_PUSH)
+                    && !enabled) {
+                String reason = TouchState.cloudGateReason(cloudStatus);
+                if (reason.length() > 0) {
+                    hudText.setColor(0xFF6B655C);
+                    hudText.setTextAlign(Paint.Align.RIGHT);
+                    hudText.setTextSize(Math.max(5f, 7f * ss));
+                    c.drawText(reason, gameToScreenX(r[0] + r[2] - 6f),
+                            gameToScreenY(r[1] + 17f), hudText);
+                }
+            }
+        }
+        hudText.setColor(0xFFE8DFC8);
+        hudText.setTextAlign(Paint.Align.LEFT);
+        hudText.setTextSize(Math.max(6f, 8f * ss));
+        c.drawText(TouchState.CLOUD_PANEL_TITLE,
+                gameToScreenX(p[0] + 8f), gameToScreenY(p[1] + 8f), hudText);
+        if (modal) drawCloudPrompt(c);
+    }
+
+    /** Modal conflict prompt inside the panel: timestamps + 3 choices. */
+    private void drawCloudPrompt(Canvas c) {
+        float ss = gameScaleScreen();
+        float[] p = TouchState.cloudPromptRect();
+        setGameRect(p[0], p[1], p[2], p[3]);
+        hudFill.setColor(0xF02A2520);
+        c.drawRect(hudDst, hudFill);
+        hudStroke.setColor(0xFFE8DFC8);
+        hudStroke.setStyle(Paint.Style.STROKE);
+        hudStroke.setStrokeWidth(Math.max(1f, 1.2f * ss));
+        c.drawRect(hudDst, hudStroke);
+        hudText.setColor(0xFFFFFFFF);
+        hudText.setTextAlign(Paint.Align.LEFT);
+        hudText.setTextSize(Math.max(6f, 9f * ss));
+        c.drawText(TouchState.CLOUD_PROMPT_TITLE,
+                gameToScreenX(p[0] + 8f), gameToScreenY(p[1] + 13f), hudText);
+        String local = TouchState.cloudFormatEpoch(cloudMenu.promptLocal);
+        String remote = TouchState.cloudFormatEpoch(cloudMenu.promptRemote);
+        if (local.length() == 0) local = "unknown";
+        if (remote.length() == 0) remote = "unknown";
+        hudText.setColor(0xFFE8DFC8);
+        hudText.setTextSize(Math.max(5f, 7f * ss));
+        c.drawText("Phone: " + local,
+                gameToScreenX(p[0] + 8f), gameToScreenY(p[1] + 26f), hudText);
+        c.drawText("Steam: " + remote,
+                gameToScreenX(p[0] + 8f), gameToScreenY(p[1] + 37f), hudText);
+        for (int i = 0; i < TouchState.CLOUD_PROMPT_CHOICES; i++) {
+            float[] r = TouchState.cloudPromptOptionRect(i);
+            boolean sel = i == cloudMenu.promptChoice;
+            setGameRect(r[0], r[1] + 1f, r[2], r[3] - 2f);
+            hudFill.setColor(sel ? 0x665A7A9A : 0x66222222);
+            c.drawRect(hudDst, hudFill);
+            if (sel) {
+                hudStroke.setColor(0xFF9CC7F0);
+                hudStroke.setStyle(Paint.Style.STROKE);
+                hudStroke.setStrokeWidth(Math.max(1f, 1f * ss));
+                c.drawRect(hudDst, hudStroke);
+            }
+            hudText.setColor(sel ? 0xFFFFFFFF : 0xFFE8DFC8);
+            hudText.setTextAlign(Paint.Align.CENTER);
+            hudText.setTextSize(Math.max(5f, 8f * ss));
+            c.drawText(TouchState.CLOUD_PROMPT_LABELS[i],
+                    gameToScreenX(r[0] + r[2] * 0.5f),
+                    gameToScreenY(r[1] + 15f), hudText);
+        }
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -1713,6 +2198,9 @@ public class ControlsView extends View {
         for (int i = 0; i < MAXP; i++) handler.removeCallbacks(holdRun[i]);
         handler.removeCallbacks(fadeRun);
         handler.removeCallbacks(queueStep);
+        handler.removeCallbacks(cloudSelectLongRun);
+        handler.removeCallbacks(cloudSelectUpRun);
+        handler.removeCallbacks(cloudStickRepeatRun);
         keyQueue.clear();
         queueRunning = false;
         super.onDetachedFromWindow();
@@ -1812,6 +2300,65 @@ final class TouchState {
     static final int KEY_UP = 7, KEY_DOWN = 8, KEY_LEFT = 9, KEY_RIGHT = 10, KEY_ENTER = 11;
     static final int KEY_R = 12;
     static final int ACTION_ITEM = 0, ACTION_POCKET = 1;
+
+    /* ---- Steam Cloud control menu (docs/steam-cloud-menu.md §3/§5/§8) ----
+     * Android-free geometry, focus/activation rules and modal prompt state.
+     * Settings/last-result persistence and network work stay in native code. */
+    static final int CLOUD_STATUS_LEN = 16;
+    static final int CL_SCHEMA = 0, CL_FLAGS = 1, CL_POLICY = 2, CL_LIVE = 3,
+            CL_LAST_STATUS = 4, CL_LAST_ERROR = 5, CL_LAST_EPOCH = 6,
+            CL_LAST_SUCCESS_EPOCH = 7, CL_LAST_PULLED = 8, CL_LAST_PUSHED = 9,
+            CL_LAST_CONFLICTS = 10, CL_LAST_BACKUPS = 11, CL_PROMPT_ID = 12,
+            CL_PROMPT_LOCAL_MTIME = 13, CL_PROMPT_REMOTE_MTIME = 14;
+    static final int CL_FLAG_SYNC = 1 << 0, CL_FLAG_ENV_OFF = 1 << 1,
+            CL_FLAG_AUTH_PRESENT = 1 << 2, CL_FLAG_AUTH_VALID = 1 << 3,
+            CL_FLAG_IN_RUN = 1 << 4, CL_FLAG_BUSY = 1 << 5,
+            CL_FLAG_CONFLICT = 1 << 6, CL_FLAG_CORRUPT = 1 << 7;
+    static final int CLOUD_POLICY_ASK = 0, CLOUD_POLICY_KEEP_LOCAL = 1,
+            CLOUD_POLICY_KEEP_REMOTE = 2;
+    static final int CLOUD_LIVE_NEVER = 0, CLOUD_LIVE_IDLE = 1,
+            CLOUD_LIVE_RUNNING = 2, CLOUD_LIVE_CONFLICT = 3;
+    static final int CLOUD_ST_NEVER = 0, CLOUD_ST_SYNCED = 1, CLOUD_ST_PARTIAL = 2,
+            CLOUD_ST_CONFLICT = 3, CLOUD_ST_DEFERRED = 4, CLOUD_ST_DISABLED = 5,
+            CLOUD_ST_FAILED = 6;
+    static final int CLOUD_ERRCAT_NONE = 0, CLOUD_ERRCAT_OFFLINE = 1,
+            CLOUD_ERRCAT_TIMEOUT = 2, CLOUD_ERRCAT_NO_TOKEN = 3,
+            CLOUD_ERRCAT_TOKEN_INVALID = 4, CLOUD_ERRCAT_SYNC_DISABLED = 5,
+            CLOUD_ERRCAT_ENV_DISABLED = 6, CLOUD_ERRCAT_IN_RUN = 7,
+            CLOUD_ERRCAT_CONFLICT = 8, CLOUD_ERRCAT_PARTIAL_FAILURE = 9,
+            CLOUD_ERRCAT_STATE_CORRUPT = 10, CLOUD_ERRCAT_SAVE_INVALID = 11,
+            CLOUD_ERRCAT_VERSION_MISMATCH = 12;
+    static final int CLOUD_CHOICE_CANCEL = 0, CLOUD_CHOICE_KEEP_LOCAL = 1,
+            CLOUD_CHOICE_KEEP_REMOTE = 2;
+    static final int CLOUD_PROMPT_KEEP_PHONE = 0, CLOUD_PROMPT_KEEP_STEAM = 1,
+            CLOUD_PROMPT_CANCEL = 2, CLOUD_PROMPT_CHOICES = 3;
+    static final int CLOUD_ROW_SYNC = 0, CLOUD_ROW_PULL = 1, CLOUD_ROW_PUSH = 2,
+            CLOUD_ROW_POLICY = 3, CLOUD_ROW_TOKEN = 4, CLOUD_ROW_LAST = 5,
+            CLOUD_ROW_CLOSE = 6, CLOUD_ROWS = 7;
+    static final int CLOUD_ACT_NONE = 0, CLOUD_ACT_SET_ENABLED = 1,
+            CLOUD_ACT_PULL = 2, CLOUD_ACT_PUSH = 3, CLOUD_ACT_SET_POLICY = 4,
+            CLOUD_ACT_CLOSE = 5, CLOUD_ACT_RESOLVE = 6;
+
+    static final float CLOUD_CHIP_X = 152f, CLOUD_CHIP_Y = 8f,
+            CLOUD_CHIP_W = 70f, CLOUD_CHIP_H = 28f, CLOUD_HIT_PAD = 4f;
+    static final float CLOUD_PANEL_X = 90f, CLOUD_PANEL_Y = 42f,
+            CLOUD_PANEL_W = 300f, CLOUD_PANEL_H = 186f;
+    /* 7 rows x 26 px: row i = 46 + 26*i; Close row ends at panel bottom 228,
+     * leaving the 42..46 top inset for the STEAM CLOUD header. */
+    static final float CLOUD_ROW_X = 98f, CLOUD_ROW_W = 284f,
+            CLOUD_ROW_H = 26f, CLOUD_ROW_TOP = 46f;
+    static final float CLOUD_PROMPT_X = 130f, CLOUD_PROMPT_Y = 87f,
+            CLOUD_PROMPT_W = 220f, CLOUD_PROMPT_H = 96f;
+    static final float CLOUD_PROMPT_OPT_X = 138f, CLOUD_PROMPT_OPT_W = 204f,
+            CLOUD_PROMPT_OPT_TOP = 111f, CLOUD_PROMPT_OPT_H = 22f;
+    static final long CLOUD_SELECT_HOLD_MS = 600L;
+    static final long CLOUD_STICK_REPEAT_MS = 150L;
+    static final float CLOUD_STICK_THRESHOLD = 0.6f;
+
+    static final String CLOUD_CHIP_TEXT = "CLOUD";
+    static final String CLOUD_PANEL_TITLE = "STEAM CLOUD";
+    static final String CLOUD_PROMPT_TITLE = "Sync conflict";
+    static final String[] CLOUD_PROMPT_LABELS = {"Keep phone", "Keep Steam", "Cancel sync"};
 
     /* Optional on-screen pad buttons (0 = none). R only shows/fires in a run;
      * CTL/STR/SEL exist only in the optional pad, never in the default HUD. */
@@ -2785,6 +3332,405 @@ final class TouchState {
             }
             default:
                 return new int[]{MENU_CONFIRM};
+        }
+    }
+
+    /* ---- Steam Cloud menu geometry/state helpers ---- */
+
+    static int cloudStatusGet(int[] status, int index) {
+        if (status == null || index < 0 || index >= CLOUD_STATUS_LEN
+                || index >= status.length) return 0;
+        return status[index];
+    }
+
+    static float[] cloudChipRect() {
+        return new float[]{CLOUD_CHIP_X, CLOUD_CHIP_Y, CLOUD_CHIP_W, CLOUD_CHIP_H};
+    }
+
+    static boolean cloudChipVisible(int inRun) {
+        return inRun == 0;
+    }
+
+    static boolean cloudChipHit(float gx, float gy, int inRun) {
+        if (!cloudChipVisible(inRun)) return false;
+        return inside(gx, gy, CLOUD_CHIP_X - CLOUD_HIT_PAD, CLOUD_CHIP_Y - CLOUD_HIT_PAD,
+                CLOUD_CHIP_W + 2f * CLOUD_HIT_PAD, CLOUD_CHIP_H + 2f * CLOUD_HIT_PAD);
+    }
+
+    static float[] cloudPanelRect() {
+        return new float[]{CLOUD_PANEL_X, CLOUD_PANEL_Y, CLOUD_PANEL_W, CLOUD_PANEL_H};
+    }
+
+    static float[] cloudRowRect(int row) {
+        if (row < 0 || row >= CLOUD_ROWS) return new float[]{0f, 0f, 0f, 0f};
+        return new float[]{CLOUD_ROW_X, CLOUD_ROW_TOP + row * CLOUD_ROW_H,
+                CLOUD_ROW_W, CLOUD_ROW_H};
+    }
+
+    /** Row hit box: 4 px horizontal padding; vertical bands stay inside the
+     * 26 px row pitch so adjacent hit boxes never overlap (row 0 starts at 46
+     * and the Close row ends at the panel bottom 228). */
+    static float[] cloudRowHit(int row) {
+        if (row < 0 || row >= CLOUD_ROWS) return new float[]{0f, 0f, 0f, 0f};
+        return new float[]{CLOUD_ROW_X - CLOUD_HIT_PAD,
+                CLOUD_ROW_TOP + row * CLOUD_ROW_H,
+                CLOUD_ROW_W + 2f * CLOUD_HIT_PAD, CLOUD_ROW_H};
+    }
+
+    static int cloudRowAt(float gx, float gy) {
+        if (!inside(gx, gy, CLOUD_PANEL_X, CLOUD_PANEL_Y, CLOUD_PANEL_W, CLOUD_PANEL_H))
+            return -1;
+        for (int row = 0; row < CLOUD_ROWS; row++) {
+            float[] r = cloudRowHit(row);
+            if (inside(gx, gy, r[0], r[1], r[2], r[3])) return row;
+        }
+        return -1;
+    }
+
+    static float[] cloudPromptRect() {
+        return new float[]{CLOUD_PROMPT_X, CLOUD_PROMPT_Y, CLOUD_PROMPT_W, CLOUD_PROMPT_H};
+    }
+
+    static float[] cloudPromptOptionRect(int choice) {
+        if (choice < 0 || choice >= CLOUD_PROMPT_CHOICES) return new float[]{0f, 0f, 0f, 0f};
+        return new float[]{CLOUD_PROMPT_OPT_X,
+                CLOUD_PROMPT_OPT_TOP + choice * CLOUD_PROMPT_OPT_H,
+                CLOUD_PROMPT_OPT_W, CLOUD_PROMPT_OPT_H};
+    }
+
+    static int cloudPromptOptionAt(float gx, float gy) {
+        if (!inside(gx, gy, CLOUD_PROMPT_X, CLOUD_PROMPT_Y, CLOUD_PROMPT_W, CLOUD_PROMPT_H))
+            return -1;
+        for (int i = 0; i < CLOUD_PROMPT_CHOICES; i++) {
+            float[] r = cloudPromptOptionRect(i);
+            if (inside(gx, gy, r[0] - CLOUD_HIT_PAD, r[1],
+                    r[2] + 2f * CLOUD_HIT_PAD, r[3])) return i;
+        }
+        return -1;
+    }
+
+    static int cloudPromptResolveChoice(int uiChoice) {
+        if (uiChoice == CLOUD_PROMPT_KEEP_PHONE) return CLOUD_CHOICE_KEEP_LOCAL;
+        if (uiChoice == CLOUD_PROMPT_KEEP_STEAM) return CLOUD_CHOICE_KEEP_REMOTE;
+        return CLOUD_CHOICE_CANCEL;
+    }
+
+    static boolean cloudSelectOpens(long holdMs, int inRun) {
+        return inRun == 0 && holdMs >= CLOUD_SELECT_HOLD_MS;
+    }
+
+    static int cloudStickFocusDir(float y) {
+        if (y <= -CLOUD_STICK_THRESHOLD) return -1;
+        if (y >= CLOUD_STICK_THRESHOLD) return 1;
+        return 0;
+    }
+
+    static int cloudStickAdjustDir(float x) {
+        if (x <= -CLOUD_STICK_THRESHOLD) return -1;
+        if (x >= CLOUD_STICK_THRESHOLD) return 1;
+        return 0;
+    }
+
+    static boolean cloudSyncEnabled(int[] status) {
+        return (cloudStatusGet(status, CL_FLAGS) & CL_FLAG_SYNC) != 0;
+    }
+
+    static boolean cloudPullPushEnabled(int[] status) {
+        int f = cloudStatusGet(status, CL_FLAGS);
+        if ((f & CL_FLAG_SYNC) == 0) return false;
+        if ((f & CL_FLAG_ENV_OFF) != 0) return false;
+        if ((f & CL_FLAG_AUTH_PRESENT) == 0) return false;
+        if ((f & CL_FLAG_AUTH_VALID) == 0) return false;
+        if ((f & CL_FLAG_IN_RUN) != 0) return false;
+        if ((f & CL_FLAG_BUSY) != 0) return false;
+        return true;
+    }
+
+    static boolean cloudRowEnabled(int row, int[] status) {
+        switch (row) {
+            case CLOUD_ROW_SYNC:
+            case CLOUD_ROW_POLICY:
+            case CLOUD_ROW_CLOSE:
+                return true;
+            case CLOUD_ROW_PULL:
+            case CLOUD_ROW_PUSH:
+                return cloudPullPushEnabled(status);
+            default:
+                return false;
+        }
+    }
+
+    static int cloudNextPolicy(int policy, int dir) {
+        int p = (policy == CLOUD_POLICY_KEEP_LOCAL || policy == CLOUD_POLICY_KEEP_REMOTE)
+                ? policy : CLOUD_POLICY_ASK;
+        int step = dir < 0 ? -1 : 1;
+        int next = p + step;
+        if (next < 0) next += 3;
+        if (next > 2) next -= 3;
+        return next;
+    }
+
+    static String cloudGateReason(int[] status) {
+        int f = cloudStatusGet(status, CL_FLAGS);
+        if ((f & CL_FLAG_ENV_OFF) != 0) return "env disabled";
+        if ((f & CL_FLAG_IN_RUN) != 0) return "in run";
+        if ((f & CL_FLAG_BUSY) != 0) return "busy";
+        if ((f & CL_FLAG_SYNC) == 0) return "sync off";
+        if ((f & CL_FLAG_AUTH_PRESENT) == 0) return "no token";
+        if ((f & CL_FLAG_AUTH_VALID) == 0) return "token invalid";
+        return "";
+    }
+
+    static String cloudSyncText(int[] status) {
+        return cloudSyncEnabled(status) ? "Sync: ON" : "Sync: OFF";
+    }
+
+    static String cloudPolicyText(int policy) {
+        switch (policy) {
+            case CLOUD_POLICY_KEEP_LOCAL: return "On conflict: Keep phone";
+            case CLOUD_POLICY_KEEP_REMOTE: return "On conflict: Keep Steam";
+            default: return "On conflict: Ask";
+        }
+    }
+
+    /** Presence-only wording; never a value, path, or identity string. */
+    static String cloudTokenText(int flags) {
+        if ((flags & (CL_FLAG_AUTH_PRESENT | CL_FLAG_AUTH_VALID))
+                == (CL_FLAG_AUTH_PRESENT | CL_FLAG_AUTH_VALID)) return "Token: present";
+        if ((flags & CL_FLAG_AUTH_PRESENT) != 0) return "Token: invalid";
+        return "Token: not installed";
+    }
+
+    static String cloudErrorCategory(int error) {
+        switch (error) {
+            case CLOUD_ERRCAT_NONE: return "none";
+            case CLOUD_ERRCAT_OFFLINE: return "offline";
+            case CLOUD_ERRCAT_TIMEOUT: return "timeout";
+            case CLOUD_ERRCAT_NO_TOKEN: return "no_token";
+            case CLOUD_ERRCAT_TOKEN_INVALID: return "token_invalid";
+            case CLOUD_ERRCAT_SYNC_DISABLED: return "sync_disabled";
+            case CLOUD_ERRCAT_ENV_DISABLED: return "env_disabled";
+            case CLOUD_ERRCAT_IN_RUN: return "in_run";
+            case CLOUD_ERRCAT_CONFLICT: return "conflict";
+            case CLOUD_ERRCAT_PARTIAL_FAILURE: return "partial_failure";
+            case CLOUD_ERRCAT_STATE_CORRUPT: return "state_corrupt";
+            case CLOUD_ERRCAT_SAVE_INVALID: return "save_invalid";
+            case CLOUD_ERRCAT_VERSION_MISMATCH: return "version_mismatch";
+            default: return "unknown";
+        }
+    }
+
+    static String cloudResultCategory(int live, int lastStatus, int lastError) {
+        if (live == CLOUD_LIVE_RUNNING) return "running";
+        if (live == CLOUD_LIVE_CONFLICT) return "conflict";
+        String s;
+        switch (lastStatus) {
+            case CLOUD_ST_NEVER: return "never";
+            case CLOUD_ST_SYNCED: s = "synced"; break;
+            case CLOUD_ST_PARTIAL: s = "partial"; break;
+            case CLOUD_ST_CONFLICT: s = "conflict"; break;
+            case CLOUD_ST_DEFERRED: s = "deferred"; break;
+            case CLOUD_ST_DISABLED: s = "disabled"; break;
+            case CLOUD_ST_FAILED: s = "failed"; break;
+            default: return "failed";
+        }
+        if (lastError == CLOUD_ERRCAT_NONE || lastStatus == CLOUD_ST_SYNCED) return s;
+        return s + "/" + cloudErrorCategory(lastError);
+    }
+
+    static int cloudClampCount(int v) {
+        if (v < 0) return 0;
+        return v > 9999 ? 9999 : v;
+    }
+
+    static String cloudStatusSummary(int[] status, String timeText) {
+        int live = cloudStatusGet(status, CL_LIVE);
+        int last = cloudStatusGet(status, CL_LAST_STATUS);
+        int err = cloudStatusGet(status, CL_LAST_ERROR);
+        int epoch = cloudStatusGet(status, CL_LAST_EPOCH);
+        int pulled = cloudClampCount(cloudStatusGet(status, CL_LAST_PULLED));
+        int pushed = cloudClampCount(cloudStatusGet(status, CL_LAST_PUSHED));
+        int backups = cloudClampCount(cloudStatusGet(status, CL_LAST_BACKUPS));
+        StringBuilder sb = new StringBuilder("Last: ");
+        sb.append(cloudResultCategory(live, last, err));
+        if (epoch > 0 && timeText != null && timeText.length() > 0) {
+            sb.append(", ").append(timeText);
+        }
+        sb.append(", pulled ").append(pulled);
+        sb.append(", pushed ").append(pushed);
+        sb.append(", backups ").append(backups);
+        return sb.toString();
+    }
+
+    static String cloudRowText(int row, int[] status, String timeText) {
+        switch (row) {
+            case CLOUD_ROW_SYNC: return cloudSyncText(status);
+            case CLOUD_ROW_PULL: return "Pull now";
+            case CLOUD_ROW_PUSH: return "Push now";
+            case CLOUD_ROW_POLICY: return cloudPolicyText(cloudStatusGet(status, CL_POLICY));
+            case CLOUD_ROW_TOKEN: return cloudTokenText(cloudStatusGet(status, CL_FLAGS));
+            case CLOUD_ROW_LAST: return cloudStatusSummary(status, timeText);
+            case CLOUD_ROW_CLOSE: return "Close";
+            default: return "";
+        }
+    }
+
+    static String cloudFormatEpoch(long epoch) {
+        if (epoch <= 0L) return "";
+        return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                .format(new Date(epoch * 1000L));
+    }
+
+    static int[] cloudRowAction(int row, int[] status) {
+        switch (row) {
+            case CLOUD_ROW_SYNC:
+                return new int[]{CLOUD_ACT_SET_ENABLED, cloudSyncEnabled(status) ? 0 : 1};
+            case CLOUD_ROW_PULL:
+                if (cloudPullPushEnabled(status)) return new int[]{CLOUD_ACT_PULL};
+                return new int[]{CLOUD_ACT_NONE};
+            case CLOUD_ROW_PUSH:
+                if (cloudPullPushEnabled(status)) return new int[]{CLOUD_ACT_PUSH};
+                return new int[]{CLOUD_ACT_NONE};
+            case CLOUD_ROW_POLICY:
+                return new int[]{CLOUD_ACT_SET_POLICY,
+                        cloudNextPolicy(cloudStatusGet(status, CL_POLICY), 1)};
+            case CLOUD_ROW_CLOSE:
+                return new int[]{CLOUD_ACT_CLOSE};
+            default:
+                return new int[]{CLOUD_ACT_NONE};
+        }
+    }
+
+    /** Focus/modal state machine for the Steam Cloud panel (pure Java). */
+    static final class CloudMenu {
+        boolean open;
+        int focus = CLOUD_ROW_SYNC;
+        int promptId;
+        int promptChoice = CLOUD_PROMPT_CANCEL;
+        int promptLocal;
+        int promptRemote;
+        int lastResolvedPromptId;
+
+        boolean modal() { return open && promptId > 0; }
+
+        void open() {
+            open = true;
+            focus = CLOUD_ROW_SYNC;
+        }
+
+        void syncPrompt(int[] status) {
+            if (!open) { promptId = 0; return; }
+            int id = cloudStatusGet(status, CL_PROMPT_ID);
+            if (id <= 0) {
+                promptId = 0;
+                lastResolvedPromptId = 0;
+                return;
+            }
+            if (id == lastResolvedPromptId) return;
+            if (id != promptId) {
+                promptId = id;
+                promptChoice = CLOUD_PROMPT_CANCEL;
+                promptLocal = cloudStatusGet(status, CL_PROMPT_LOCAL_MTIME);
+                promptRemote = cloudStatusGet(status, CL_PROMPT_REMOTE_MTIME);
+            }
+        }
+
+        void ensureFocus(int[] status) {
+            if (cloudRowEnabled(focus, status)) return;
+            for (int step = 0; step < CLOUD_ROWS; step++) {
+                int row = (focus + step) % CLOUD_ROWS;
+                if (cloudRowEnabled(row, status)) { focus = row; return; }
+            }
+            focus = CLOUD_ROW_SYNC;
+        }
+
+        int moveFocus(int dir, int[] status) {
+            if (!open || modal()) return focus;
+            int step = dir < 0 ? -1 : 1;
+            for (int n = 1; n <= CLOUD_ROWS; n++) {
+                int row = focus + step * n;
+                while (row < 0) row += CLOUD_ROWS;
+                while (row >= CLOUD_ROWS) row -= CLOUD_ROWS;
+                if (cloudRowEnabled(row, status)) { focus = row; return focus; }
+            }
+            return focus;
+        }
+
+        int[] activateRow(int row, int[] status) {
+            if (!open || modal()) return new int[]{CLOUD_ACT_NONE};
+            if (row < 0 || row >= CLOUD_ROWS) return new int[]{CLOUD_ACT_NONE};
+            if (!cloudRowEnabled(row, status)) return new int[]{CLOUD_ACT_NONE};
+            focus = row;
+            if (row == CLOUD_ROW_CLOSE) {
+                open = false;
+                focus = CLOUD_ROW_SYNC;
+                return new int[]{CLOUD_ACT_CLOSE};
+            }
+            return cloudRowAction(row, status);
+        }
+
+        int[] adjustFocused(int dir, int[] status) {
+            if (!open || modal()) return new int[]{CLOUD_ACT_NONE};
+            ensureFocus(status);
+            if (!cloudRowEnabled(focus, status)) return new int[]{CLOUD_ACT_NONE};
+            if (focus == CLOUD_ROW_SYNC) return cloudRowAction(focus, status);
+            if (focus == CLOUD_ROW_POLICY) {
+                int p = cloudStatusGet(status, CL_POLICY);
+                return new int[]{CLOUD_ACT_SET_POLICY, cloudNextPolicy(p, dir)};
+            }
+            return new int[]{CLOUD_ACT_NONE};
+        }
+
+        int[] tap(float gx, float gy, int[] status) {
+            if (!open) return new int[]{CLOUD_ACT_NONE};
+            if (modal()) {
+                int opt = cloudPromptOptionAt(gx, gy);
+                if (opt < 0) return new int[]{CLOUD_ACT_NONE};
+                promptChoice = opt;
+                if (opt == CLOUD_PROMPT_CANCEL) return promptCancel();
+                return promptConfirm();
+            }
+            int row = cloudRowAt(gx, gy);
+            if (row < 0) return new int[]{CLOUD_ACT_NONE};
+            return activateRow(row, status);
+        }
+
+        int promptMove(int dir) {
+            if (!modal()) return promptChoice;
+            int step = dir < 0 ? -1 : 1;
+            promptChoice = (promptChoice + step + CLOUD_PROMPT_CHOICES) % CLOUD_PROMPT_CHOICES;
+            return promptChoice;
+        }
+
+        int[] promptConfirm() {
+            if (!modal()) return new int[]{CLOUD_ACT_NONE};
+            int id = promptId;
+            int choice = cloudPromptResolveChoice(promptChoice);
+            lastResolvedPromptId = id;
+            promptId = 0;
+            return new int[]{CLOUD_ACT_RESOLVE, id, choice};
+        }
+
+        int[] promptCancel() {
+            if (!modal()) return new int[]{CLOUD_ACT_NONE};
+            int id = promptId;
+            lastResolvedPromptId = id;
+            promptId = 0;
+            return new int[]{CLOUD_ACT_RESOLVE, id, CLOUD_CHOICE_CANCEL};
+        }
+
+        int[] forceClose() {
+            int[] act = modal() ? promptCancel() : new int[]{CLOUD_ACT_NONE};
+            open = false;
+            focus = CLOUD_ROW_SYNC;
+            promptId = 0;
+            promptChoice = CLOUD_PROMPT_CANCEL;
+            return act;
+        }
+
+        String dump() {
+            return (open ? "1" : "0") + "|" + focus + "|" + promptId + "|" + promptChoice
+                    + "|" + lastResolvedPromptId + "|" + promptLocal + "|" + promptRemote;
         }
     }
 

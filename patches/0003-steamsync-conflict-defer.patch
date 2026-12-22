@@ -1,0 +1,224 @@
+# Provenance: Task 3.6 upstream host patch for Steam Cloud conflict defer/cancel
+# handling. Applies to the pinned upstream host tree (1.9.7.20.J514):
+#   sources/isaac-switch-native/host/native/native_steamsync.h
+#   sources/isaac-switch-native/host/native/native_steamsync.c
+# It extends the ask callback return contract with 2 = defer/skip this slot:
+# no download, no state_write entry, no pending=1, no valid pull marker (any
+# existing marker is removed so a later push refuses), and the pull returns
+# ISAAC_STEAMSYNC_DEFERRED (-3). Push emits per-slot UPLOAD/FAILED statuses so
+# mixed results are reported as partial with accurate uploaded counts. It also
+# adds an optional cancellation predicate checked before slot downloads/uploads
+# and before writing a save, so the Android layer can defer a manual sync when
+# a run starts or the app shuts down without mutating saves.
+# No network, token, Steam account or platform-specific code is added here.
+#
+# Apply to a fresh upstream clone after 0001 and 0002 with:
+#   git -C src/erofey88 apply ../../patches/0003-steamsync-conflict-defer.patch
+diff --git a/sources/isaac-switch-native/host/native/native_steamsync.h b/sources/isaac-switch-native/host/native/native_steamsync.h
+index 0000000..0000000 100644
+--- a/sources/isaac-switch-native/host/native/native_steamsync.h
++++ b/sources/isaac-switch-native/host/native/native_steamsync.h
+@@ -32,4 +32,9 @@
+ /* isaac_steamsync_pull: the account does not own the game, nothing was synced. */
+ #define ISAAC_STEAMSYNC_NOT_OWNED (-2)
++
++/* isaac_steamsync_pull: at least one conflict was deferred (cancel/run/quit):
++ * no pull was performed for it, the state file is left untouched, and any
++ * existing pull marker is removed so a later push refuses. Patch 0003. */
++#define ISAAC_STEAMSYNC_DEFERRED (-3)
+ 
+ /* What Steam says the account owns. It decides whether the saves sync, never
+@@ -70,5 +75,11 @@
+-/* 1 = use the cloud copy, 0 = keep the console's. */
+-typedef int (*isaac_steamsync_ask_fn)(void *user, const char *slot,
+-                                      const char *local_desc, const char *cloud_desc);
+-void isaac_steamsync_set_ask(isaac_steamsync_ask_fn fn, void *user);
++/* 1 = use the cloud copy, 0 = keep the console's, 2 = defer this slot with no
++ * pull, no state entry, no pending upload and no marker (patch 0003). */
++typedef int (*isaac_steamsync_ask_fn)(void *user, const char *slot,
++                                      const char *local_desc, const char *cloud_desc);
++void isaac_steamsync_set_ask(isaac_steamsync_ask_fn fn, void *user);
++
++/* Optional cancellation check (patch 0003): 1 = cancel/defer before mutating
++ * saves. Checked before slot downloads/uploads and before writing saves. */
++typedef int (*isaac_steamsync_cancel_fn)(void *user);
++void isaac_steamsync_set_cancel(isaac_steamsync_cancel_fn fn, void *user);
+ void isaac_steamsync_set_log(void (*fn)(void *user, const char *line), void *user);
+@@ -88,3 +99,4 @@
+     ISAAC_SYNC_SLOT_LOCAL_ONLY,     /* on the console only, already synced once */
+     ISAAC_SYNC_SLOT_FAILED,         /* the download failed: the console copy stays */
++    ISAAC_SYNC_SLOT_DEFERRED,       /* conflict deferred/cancelled: nothing written */
+ };
+diff --git a/sources/isaac-switch-native/host/native/native_steamsync.c b/sources/isaac-switch-native/host/native/native_steamsync.c
+index 0000000..0000000 100644
+--- a/sources/isaac-switch-native/host/native/native_steamsync.c
++++ b/sources/isaac-switch-native/host/native/native_steamsync.c
+@@ -50,6 +50,8 @@
+ static void (*g_log)(void *user, const char *line);
+ static void *g_log_user;
+ static void (*g_slot_fn)(void *user, int slot, int status);
+ static void *g_slot_user;
++static isaac_steamsync_cancel_fn g_cancel;
++static void *g_cancel_user;
+ 
+ void isaac_steamsync_set_ask(isaac_steamsync_ask_fn fn, void *user) {
+@@ -65,6 +67,15 @@
+ void isaac_steamsync_set_slot_fn(void (*fn)(void *user, int slot, int status), void *user) {
+     g_slot_fn = fn;
+     g_slot_user = user;
+ }
++
++void isaac_steamsync_set_cancel(isaac_steamsync_cancel_fn fn, void *user) {
++    g_cancel = fn;
++    g_cancel_user = user;
++}
++
++static int cancelled(void) {
++    return g_cancel && g_cancel(g_cancel_user);
++}
+ 
+ static void slot_status(int slot, int status) {
+@@ -325,18 +336,23 @@
+     char path[512];
+     if (save_path(cfg, slot, path, sizeof path) != 0) return -1;
++    if (cancelled()) return -2;
+     /* Back up first: g_raw is the transport's buffer too, and the console copy
+      * has to survive a download that then fails. */
+     backup_slot(cfg, slot, now, "replaced by the cloud copy");
+     char err[160] = "";
+     size_t len = 0;
+     char sha[41] = "";
+     uint64_t ts = cloud->timestamp;
+     if (t->download(t->state, APPID, cloud->name, g_raw, sizeof g_raw, &len, sha, &ts,
+                     err, sizeof err) != 0) {
+         say("steam sync: %s: download failed: %s", cloud->name, err);
+         return -1;
+     }
++    if (cancelled()) {
++        say("steam sync: %s: cancelled before writing the save", cloud->name);
++        return -2;
++    }
+     if (write_file(path, g_raw, len) != 0) {
+         say("steam sync: %s: cannot write %s", cloud->name, path);
+         return -1;
+     }
+@@ -424,4 +440,9 @@
+     say("steam sync: %zu cloud file(s)", count);
+-    int changed = 0, failed = 0;
++    int changed = 0, failed = 0, deferred = 0;
+     for (int slot = 0; slot < ISAAC_STEAMSYNC_SLOTS; ++slot) {
++        if (cancelled()) {
++            ++deferred;
++            say("steam sync: cancelled before slot %s, leaving it untouched", SLOTS[slot].local);
++            break;
++        }
+         const isaac_cloud_file *cloud = find_cloud(files, count, SLOTS[slot].cloud);
+@@ -452,10 +473,14 @@
+         if (!local_changed) {
+-            if (pull_download(cfg, t, slot, cloud, now) == 0) {
++            int dr = pull_download(cfg, t, slot, cloud, now);
++            if (dr == 0) {
+                 ++changed;
+                 slot_status(slot, ISAAC_SYNC_SLOT_DOWNLOADED);
++            } else if (dr == -2) {
++                ++deferred;
++                slot_status(slot, ISAAC_SYNC_SLOT_DEFERRED);
+             } else {
+                 download_failed(slot, have_local ? local_sha : "-");
+                 ++failed;
+             }
+             continue;
+         }
+@@ -471,13 +496,33 @@
+         int use_cloud = (int64_t)cloud->timestamp > mtime;
+-        if (cfg->prompt && g_ask) use_cloud = g_ask(g_ask_user, SLOTS[slot].local, local_when, cloud_when) != 0;
++        if (cfg->prompt && g_ask) {
++            int ask_ret = g_ask(g_ask_user, SLOTS[slot].local, local_when, cloud_when);
++            if (ask_ret == 2) {
++                ++deferred;
++                say("steam sync: %s: conflict deferred (console %s, cloud %s)", SLOTS[slot].cloud,
++                    local_when, cloud_when);
++                slot_status(slot, ISAAC_SYNC_SLOT_DEFERRED);
++                continue;
++            }
++            use_cloud = ask_ret != 0;
++        }
++        if (cancelled()) {
++            ++deferred;
++            say("steam sync: %s: cancelled before applying the conflict choice", SLOTS[slot].cloud);
++            slot_status(slot, ISAAC_SYNC_SLOT_DEFERRED);
++            continue;
++        }
+         say("steam sync: %s: conflict (console %s, cloud %s): keeping %s", SLOTS[slot].cloud,
+             local_when, cloud_when, use_cloud ? "the cloud copy" : "the console copy");
+         if (use_cloud) {
+-            if (pull_download(cfg, t, slot, cloud, now) == 0) {
++            int dr = pull_download(cfg, t, slot, cloud, now);
++            if (dr == 0) {
+                 ++changed;
+                 slot_status(slot, ISAAC_SYNC_SLOT_DOWNLOADED);
++            } else if (dr == -2) {
++                ++deferred;
++                slot_status(slot, ISAAC_SYNC_SLOT_DEFERRED);
+             } else {
+                 download_failed(slot, local_sha);
+                 ++failed;
+             }
+         } else {
+@@ -491,6 +536,18 @@
++    if (deferred) {
++        /* A deferred/cancelled pull must not leave an older pull marker
++         * behind: the marker is what authorizes a later push, so remove any
++         * existing one. The state file is not updated, no pending upload is
++         * set, and the next push refuses until a complete pull runs. */
++        char marker[512];
++        marker_path(cfg, marker, sizeof marker);
++        remove(marker);
++        say("steam sync: pull deferred, %d slot(s) left untouched", deferred);
++        if (failed) return -1;
++        return ISAAC_STEAMSYNC_DEFERRED;
++    }
+     state_write(cfg);
+     marker_write(cfg, now);
+     if (failed) {
+         say("steam sync: pull incomplete, %d file(s) replaced, %d could not be downloaded", changed, failed);
+         return -1;
+     }
+@@ -509,4 +566,8 @@
+     state_read(cfg);
+-    int uploaded = 0, failed = 0;
++    int uploaded = 0, failed = 0, deferred = 0;
+     for (int slot = 0; slot < ISAAC_STEAMSYNC_SLOTS; ++slot) {
++        if (cancelled()) {
++            ++deferred;
++            break;
++        }
+         char path[512], local_sha[41] = "";
+@@ -524,6 +585,13 @@
++        if (cancelled()) {
++            ++deferred;
++            break;
++        }
+         char err[160] = "";
+         uint64_t ts = 0;
+-        if (t->upload(t->state, APPID, SLOTS[slot].cloud, g_raw, len, &ts, err, sizeof err) != 0) {
++        int upload_rc = t->upload(t->state, APPID, SLOTS[slot].cloud, g_raw, len, &ts, err, sizeof err);
++        if (upload_rc == 0) slot_status(slot, ISAAC_SYNC_SLOT_UPLOAD);
++        else slot_status(slot, ISAAC_SYNC_SLOT_FAILED);
++        if (upload_rc != 0) {
+             say("steam sync: %s: upload failed: %s", SLOTS[slot].cloud, err);
+             ++failed;
+             continue;
+@@ -538,8 +606,12 @@
+     state_write(cfg);
++    if (deferred) {
++        say("steam sync: push deferred, %d slot(s) left untouched", deferred);
++        return failed ? -1 : ISAAC_STEAMSYNC_DEFERRED;
++    }
+     if (!cfg->keep_pull_marker) {
+         char marker[512];
+         marker_path(cfg, marker, sizeof marker);
+         remove(marker);
+     }
+     say("steam sync: push done, %d uploaded, %d failed", uploaded, failed);
+     return failed ? -1 : 0;

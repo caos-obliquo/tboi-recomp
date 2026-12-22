@@ -183,7 +183,8 @@ def main() -> int:
 
     # our Android platform layer
     for s in (AND / "native_window_android.c", AND / "android_input.c", AND / "android_jni.c",
-              AND / "android_steam_jni.c", AND / "android_isaac_gaps.c"):
+              AND / "android_steam_jni.c", AND / "android_isaac_gaps.c",
+              AND / "android_achievements.c"):
         units.append((s, HOST_FLAGS, "android_"))
 
     if args.only:

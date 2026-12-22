@@ -1,0 +1,39 @@
+# Provenance: Task 3.2 upstream host patch for local achievement unlock-event
+# capture. Applies to the pinned upstream host tree (1.9.7.20.J514):
+#   sources/isaac-switch-native/host/native/native_main.c
+# It adds an optional persist observer callback invoked after a successful
+# atomic save rename (persist() near the ISAAC_SAVE_DIR hooks), so the Android
+# platform layer can feed persisted persistentgamedataN.dat bytes to the local
+# achievement queue without touching the gitignored upstream tree.
+# No network, token, Steam account or platform-specific code is added here.
+#
+# Apply to a fresh upstream clone with:
+#   git -C src/erofey88 apply ../../patches/0002-steam-achievements-android.patch
+diff --git a/sources/isaac-switch-native/host/native/native_main.c b/sources/isaac-switch-native/host/native/native_main.c
+index 0000000..0000000 100644
+--- a/sources/isaac-switch-native/host/native/native_main.c
++++ b/sources/isaac-switch-native/host/native/native_main.c
+@@ -433,6 +433,15 @@
+ 
+ typedef int (*isaac_fs_persist_fn)(const char *key, const char *src, const uint8_t *data, uint32_t len);
+ typedef int (*isaac_fs_unlink_fn)(const char *key, const char *src);
+ void isaac_fs_set_persist_hooks(isaac_fs_persist_fn p, isaac_fs_unlink_fn u);
++typedef void (*isaac_fs_persist_observer_fn)(const char *key, const char *src,
++                                             const uint8_t *data, uint32_t len);
++void isaac_fs_set_persist_observer(isaac_fs_persist_observer_fn fn);
++
++static isaac_fs_persist_observer_fn g_persist_observer;
++
++void isaac_fs_set_persist_observer(isaac_fs_persist_observer_fn fn) {
++    g_persist_observer = fn;
++}
+ 
+ static unsigned g_persisted, g_unlinked, g_restored;
+@@ -472,6 +481,7 @@
+     if (ok) remove(path);                      /* the SD's rename does not replace a file */
+ #endif
+     if (ok) ok = rename(tmp, path) == 0;        /* a crash never leaves half a save */
+     if (ok) ++g_persisted;
++    if (ok && g_persist_observer) g_persist_observer(key, src, data, len);
+     return ok;
+ }

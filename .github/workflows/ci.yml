@@ -45,7 +45,15 @@ jobs:
           fi
 
       - name: Python syntax check
-        run: python3 -m py_compile android/build_android.py scripts/verify-apk.py scripts/make_icon.py scripts/make_hud_assets.py
+        run: python3 -m py_compile android/build_android.py scripts/verify-apk.py scripts/make_icon.py scripts/make_hud_assets.py scripts/test_achievements.py scripts/test_steam_cloud.py
+
+      - name: Python achievement and Steam Cloud tests
+        run: |
+          python3 scripts/test_achievements.py
+          python3 scripts/test_steam_cloud.py
+
+      - name: Touch HUD/Cloud state harness
+        run: node scripts/test_touch_state.mjs
 
       - name: Shell syntax check
         run: bash -n scripts/*.sh

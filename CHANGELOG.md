@@ -3,16 +3,67 @@
 ## [Unreleased]
 
 ### Added
-- Browsing-of-isaac-style touch HUD (`ControlsView.java` + `NativeBridge.readGameState`):
-  floating left/right sticks drawn only under the thumb (no permanent circles),
-  bottom-centre item bar (active item + charge, pocket card/pill/active,
-  trinket, bombs) with tap/hold gestures, tappable in-game HUD regions
-  (minimap, pause paper, active item, trinket, pocket), and direct menu
-  tap/swipe with a corner BACK control. Pad buttons, R/CTL and physical
-  gamepads/keyboards remain available.
+- Browsing-of-isaac touch HUD redesign (Phase 2, `ControlsView.java` +
+  `TouchState`/`NativeBridge.readGameState`): floating left/right sticks with
+  rim-drag base, sector-latched 8-way move / 4-way fire and fire-stick reland
+  (no permanent circles); bottom-centre item bar with active+charge, pocket
+  card/pill/active, bomb/golden count and Tainted swap badges in reference
+  slot/badge geometry (twins share one bomb slot); HUD hotspots and pause/twin
+  marks at `hudLayout(o)`; per-screen direct menu taps, row-walk with settle
+  guards, 34 CSS-px swipes, `< BACK` sticker and two-finger Esc; optional
+  on-screen pad hidden by default behind the always-visible pad toggle
+  (`isaac_touch` / `pad_visible`), with R visible/firing only in a run and
+  CTL/STR/SEL only in the optional pad. Physical gamepad/keyboard input stays
+  independent of pad visibility.
+- Local HUD icon pack (`scripts/make_hud_assets.py` → ignored
+  `android/build/hud-assets`, pushed by `scripts/device-install.sh` to
+  `files/game/hud-assets`): `isaac-touch-hud-2` manifest, active/pocket/card/
+  bomb/mark sheets, charge bar and BMFont; `ControlsView` loads it once
+  all-or-nothing and falls back to vector drawing when absent or invalid. No
+  game art is committed or packed into the APK.
+- `scripts/test_touch_state.mjs` — deterministic touch gesture/menu/Cloud-menu
+  harness compiling and probing `ControlsView.java` in `MODE: JAVA` when
+  `javac` exists (using `android.jar` or generated compile-only stubs), with a
+  clearly labelled JS mirror fallback; CI runs it on every push/PR.
+- Steam achievements local core (Phase 3, `android/android_achievements.c/.h`):
+  native parser for achievement definitions from the user's own payload
+  archives and validated `persistentgamedataN.dat` (magic/header/count/CRC),
+  mapping unlocked local ids to stable `steam_name` keys (Tainted Lost local
+  id `484` → `The Baleful`; The Lamb ids `41`/`348`/`221`/`239` resolved from
+  definitions), atomic app-private queue (`isaac-achievements-queue-v1.txt`),
+  persist-observer save capture and clean-quit rescan, retry/backoff and
+  idempotent backfill. Publish transport is default-off verified-gated until a
+  live CM probe; absent local state is re-earned, never fabricated.
+- `scripts/test_achievements.py` — 40 offline deterministic parser/mapping/
+  queue/transport-mock/static tests (synthetic fixtures only) plus
+  `docs/steam-achievements.md` policy, privacy and version-mismatch record.
+- Steam Cloud control menu (Phase 3, `android/android_jni.c` +
+  `NativeBridge.java`, `ControlsView.java`, `IsaacActivity.java`): persistent
+  app-private settings/status (`files/game/steam-cloud-settings.txt`, atomic
+  mode 0600) with default Sync OFF and conflict policy Ask; `CLOUD` chip
+  outside runs and 600 ms Select long-press; `STEAM CLOUD` panel (Sync, Pull
+  now, Push now, On conflict, Token presence, Last result, Close) with
+  touch/controller focus and modal conflict prompt; native conflict-ask bridge
+  with prompt ids/timestamps, bounded waits and non-interactive automatic
+  defer; backups of all six synced slot files to
+  `files/game/steam-cloud-backup/<UTC-stamp>/` with metadata-only manifest
+  before explicit pull/push replace; token-presence-only logging from the
+  app-private internal token path.
+- `docs/steam-cloud-menu.md` — Cloud menu design/failure table, no-adb
+  mobile-only runbook (§6) and older-PC vs verified Android 1.9.7.20.J514
+  version-mismatch caveat (§6.3); `scripts/test_steam_cloud.py` extended for
+  settings/persistence, conflict bridge, gating, result semantics and static
+  checks.
+- Tracked upstream patches documented in order: 0002
+  `patches/0002-steam-achievements-android.patch` adds the optional
+  `isaac_fs_set_persist_observer` hook for local unlock capture; 0003
+  `patches/0003-steamsync-conflict-defer.patch` adds Cloud conflict
+  defer/cancel semantics, cancellation predicate and per-slot statuses.
 - `docs/touch-hud.md` — touch layout and the verified 1.9.7.20.J514 memory
   offsets (Game `0x00c9a5f8`, Manager `0x00c9b194`, MenuManager `0x00c9b9a4`,
   Player active/pocket/trinket/bomb fields) used by the HUD state reader.
+- `docs/touch-hud-spec.md` — browsing-of-isaac parity spec with the Phase 2
+  implementation status table and links to the Cloud menu/no-adb runbook.
 - `HISTORY.md` — project history from the first lift through the public release.
 - `SECURITY.md` — private vulnerability reporting and sensitive-data policy.
 - Full credits for all base projects and reference work: the-browsing-of-isaac,
@@ -22,9 +73,28 @@
   (OpenCode/DeepSeek badges in the README header).
 
 ### Changed
+- README, HISTORY and this changelog refreshed for Phase 2/3: Steam Cloud is
+  described as opt-in with persisted default-OFF `sync_enabled`, app-private
+  `files/game/steam-cloud-settings.txt` and conflict backups under
+  `files/game/steam-cloud-backup/<UTC-timestamp>/`, pointer to the no-adb
+  runbook, achievements described as local-only until a verified CM transport
+  (Tainted Lost/The Lamb backfill and re-earn policy), and test/build/verify
+  commands listed.
+- CI (`.github/workflows/ci.yml`) now also compiles with `py_compile` and runs
+  `scripts/test_achievements.py`, `scripts/test_steam_cloud.py` and
+  `node scripts/test_touch_state.mjs` (with `ANDROID_HOME`/android.jar when
+  available; otherwise the harness auto-stubs or uses its JS mirror). Existing
+  sanity checks are unchanged.
 - README cleaned up for the public repository: removed the duplicated
   "Star history" heading, linked the project history and refreshed credits.
 - PR/issue templates and PLAN wording updated for the public-repository state.
+
+### Pending verification
+- APK built and verified locally (`bash scripts/build-android.sh` →
+  `android/build/tboi-recomp-debug.apk` ~54.0 MB; `python3 scripts/verify-apk.py`
+  pass). On-device touch HUD, real-token Steam Cloud and achievement probe
+  validation are deferred to Task 4.2; no phone/adb test was run for this
+  update.
 
 ## [0.2.0] — 2026-12-20
 
@@ -47,8 +117,8 @@ Public community release of the Android arm64 port.
 
 ### Changed
 - Sanitized private/local data from tracked docs and scripts: personal paths,
-  phone serial, Steam userdata id, private repo links, and hardcoded
-  `/home/caos` defaults now use `$HOME`/`Path.home()`/script-relative paths.
+  phone serial, Steam userdata id, private repo links, and hardcoded user-home
+  paths now use `$HOME`/`Path.home()`/script-relative paths.
 - README now documents the actual on-screen controls, including STR+SEL quit,
   and links the browsing-style touch HUD roadmap in issue #17.
 - APK rebuild: 56,448,072 bytes, sha256
