@@ -789,7 +789,7 @@ function mMenuTap(state, screen, gx, gy, scaleCss) {
       if (mInside(gx, gy, 205, 60, 70, 115)) return [H.MENU_CONFIRM];
       if (mInside(gx, gy, 120, 40, 85, 160)) return [H.MENU_KEY, H.KEY_LEFT];
       if (mInside(gx, gy, 275, 40, 75, 160)) return [H.MENU_KEY, H.KEY_RIGHT];
-      return [H.MENU_KEY, H.KEY_ESC];
+      return [H.MENU_NONE];
     }
     default:
       return [H.MENU_CONFIRM];
@@ -3003,8 +3003,8 @@ function testMenuPerScreenRouting(R) {
   eq(act(s, H.SCREEN_CHARACTER, 275, 40), '1,10', 'char right arrow starts 275,40');
   eq(act(s, H.SCREEN_CHARACTER, 349.9, 199.9), '1,10', 'char right arrow ends 350,200');
   eq(act(s, H.SCREEN_CHARACTER, 50, 250), '1,6', 'char lower-left Escape');
-  eq(act(s, H.SCREEN_CHARACTER, 10, 100), '1,6', 'char out-of-region Escape');
-  eq(act(s, H.SCREEN_CHARACTER, 300, 220), '1,6', 'char below regions Escape');
+  eq(act(s, H.SCREEN_CHARACTER, 10, 100), '0', 'char out-of-region none');
+  eq(act(s, H.SCREEN_CHARACTER, 300, 220), '0', 'char below regions none');
 
   // Character select with CAP_MENU set: seed entry open, difficulty walk.
   s = newState();
@@ -3016,7 +3016,7 @@ function testMenuPerScreenRouting(R) {
   eq(act(s, H.SCREEN_CHARACTER, 350, 112), '3,0,0', 'char difficulty clamps to row 0');
   eq(act(s, H.SCREEN_CHARACTER, 350, 188), '0', 'char difficulty selected row no confirm');
   eq(act(s, H.SCREEN_CHARACTER, 479.9, 150), '3,1,0', 'char difficulty right edge');
-  eq(act(s, H.SCREEN_CHARACTER, 350, 111.9), '1,6', 'char just above difficulty Escape');
+  eq(act(s, H.SCREEN_CHARACTER, 350, 111.9), '0', 'char just above difficulty none');
   s[H.ST_CHAR_DIFFICULTY] = 1;
   eq(act(s, H.SCREEN_CHARACTER, 350, 146.5), '0', 'char difficulty 146.5 rounds to row 1');
   s[H.ST_CHAR_DIFFICULTY] = 0;
@@ -3030,6 +3030,7 @@ function testMenuPerScreenRouting(R) {
   eq(act(s, H.SCREEN_CHARACTER, 400, 50), '1,6', 'char seed entry open beats seed paper');
   eq(act(s, H.SCREEN_CHARACTER, 50, 250), '1,6', 'char seed entry open lower-left Escape');
   s[H.ST_CHAR_SEED_ENTRY] = 0;
+  eq(act(s, H.SCREEN_CHARACTER, 10, 100), '0', 'char seed entry closed no Escape outside regions');
   s[H.ST_CHAR_DIFFICULTY] = -1;
   eq(act(s, H.SCREEN_CHARACTER, 350, 150), '0', 'char invalid difficulty cursor fails closed');
 

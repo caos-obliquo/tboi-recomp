@@ -2480,7 +2480,7 @@ final class TouchState {
                     return new int[]{MENU_KEY, KEY_LEFT};
                 if (inside(gx, gy, 275f, 40f, 75f, 160f))
                     return new int[]{MENU_KEY, KEY_RIGHT};
-                return new int[]{MENU_KEY, KEY_ESC};
+                return new int[]{MENU_NONE};
             }
             default:
                 return new int[]{MENU_CONFIRM};
