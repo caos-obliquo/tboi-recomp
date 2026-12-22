@@ -194,7 +194,7 @@ index 0000000..0000000 100644
 +            break;
 +        }
          char path[512], local_sha[41] = "";
-@@ -524,3 +585,10 @@
+@@ -524,6 +585,13 @@
 +        if (cancelled()) {
 +            ++deferred;
 +            break;
@@ -206,6 +206,9 @@ index 0000000..0000000 100644
 +        if (upload_rc == 0) slot_status(slot, ISAAC_SYNC_SLOT_UPLOAD);
 +        else slot_status(slot, ISAAC_SYNC_SLOT_FAILED);
 +        if (upload_rc != 0) {
+             say("steam sync: %s: upload failed: %s", SLOTS[slot].cloud, err);
+             ++failed;
+             continue;
 @@ -538,8 +606,12 @@
      state_write(cfg);
 +    if (deferred) {

@@ -1561,6 +1561,11 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
                              f"old line count mismatch: {line}")
             self.assertEqual(new_seen, new_count_hdr,
                              f"new line count mismatch: {line}")
+            if j > i + 1:
+                self.assertTrue(
+                    lines[j - 1].startswith(" "),
+                    f"hunk must end with a trailing context line: {line}",
+                )
             prev_old_end = old_start + old_count_hdr
             prev_new_end = new_start + new_count_hdr
             i = j
