@@ -241,7 +241,10 @@ const H = {
   CAP_MGR_OPTIONS: 1 << 5, CAP_PLAYER_TYPE: 1 << 6, CAP_ACTIVE_FLAGS: 1 << 7,
   ACTIVE_FLAG_TIMED: 1, ACTIVE_FLAG_SPECIAL: 2,
   KEY_SPACE: 1, KEY_Q: 2, KEY_CTRL: 3, KEY_E: 4, KEY_TAB: 5, KEY_ESC: 6,
-  KEY_UP: 7, KEY_DOWN: 8, KEY_LEFT: 9, KEY_RIGHT: 10, KEY_ENTER: 11,
+  KEY_UP: 7, KEY_DOWN: 8, KEY_LEFT: 9, KEY_RIGHT: 10, KEY_ENTER: 11, KEY_R: 12,
+  PAD_NONE: 0, PAD_A: 1, PAD_B: 2, PAD_X: 3, PAD_Y: 4, PAD_L1: 5, PAD_R1: 6,
+  PAD_STR: 7, PAD_SEL: 8, PAD_R: 9, PAD_CTL: 10,
+  PRESS_NONE: 0, PRESS_HOLD: 1, PRESS_PULSE: 2,
   MENU_NONE: 0, MENU_KEY: 1, MENU_CONFIRM: 2, MENU_WALK: 3, MENU_KEYBOARD: 4,
   WALK_VERTICAL: 0, WALK_HORIZONTAL: 1, WALK_SAVES: 2,
   WALK_LIMIT: 14, WALK_RETRY_FRAMES: 10, CONFIRM_SETTLE_FRAMES: 32,
@@ -527,6 +530,111 @@ function mTwinAction(better, esau, action) {
     return [H.KEY_SPACE, 1];
   }
   return [H.KEY_Q, 1];
+}
+function mHotDownAction(kind, who, twinPair, betterTwins, twinRole) {
+  switch (kind) {
+    case H.HOT_ACTIVE: {
+      if (twinPair) {
+        const act = mTwinAction(betterTwins, who === 1, H.ACTION_ITEM);
+        return [H.PRESS_HOLD, act[0], act[1]];
+      }
+      return [H.PRESS_HOLD, H.KEY_SPACE, 0];
+    }
+    case H.HOT_BOMB:
+      return [H.PRESS_PULSE, H.KEY_E, 0];
+    case H.HOT_MAP:
+      return [H.PRESS_HOLD, H.KEY_TAB, 0];
+    case H.HOT_TWIN:
+      if (twinRole === H.TWIN_FREEZE) return [H.PRESS_HOLD, H.KEY_CTRL, 0];
+      return [H.PRESS_NONE, 0, 0];
+    default:
+      return [H.PRESS_NONE, 0, 0];
+  }
+}
+function mHotTapAction(kind, who, twinPair, betterTwins, twinRole) {
+  switch (kind) {
+    case H.HOT_POCKET:
+      if (twinPair) return mTwinAction(betterTwins, who === 1, H.ACTION_POCKET);
+      return [H.KEY_Q, 0];
+    case H.HOT_TRINKET:
+    case H.HOT_TRINKET2:
+    case H.HOT_SWAP_A:
+    case H.HOT_SWAP_P:
+      return [H.KEY_CTRL, 0];
+    case H.HOT_TWIN:
+      if (twinRole === H.TWIN_SWITCH) return [H.KEY_CTRL, 0];
+      return null;
+    case H.HOT_PAUSE:
+      return [H.KEY_ESC, 0];
+    default:
+      return null;
+  }
+}
+function mHotHoldKey(kind) {
+  switch (kind) {
+    case H.HOT_POCKET:
+    case H.HOT_TRINKET:
+    case H.HOT_TRINKET2:
+      return H.KEY_CTRL;
+    case H.HOT_MAP:
+      return H.KEY_TAB;
+    default:
+      return 0;
+  }
+}
+function mPadVisible(button, padOn, inRun) {
+  if (!padOn || button < H.PAD_A || button > H.PAD_CTL) return false;
+  if (button === H.PAD_R) return !!inRun;
+  return true;
+}
+function mPadButtons(padOn, inRun) {
+  let mask = 0;
+  for (let b = H.PAD_A; b <= H.PAD_CTL; b++) {
+    if (mPadVisible(b, padOn, inRun)) mask |= 1 << b;
+  }
+  return mask;
+}
+function mPadBit(button) {
+  switch (button) {
+    case H.PAD_A: return 0x1000;
+    case H.PAD_B: return 0x2000;
+    case H.PAD_X: return 0x4000;
+    case H.PAD_Y: return 0x8000;
+    case H.PAD_L1: return 0x0100;
+    case H.PAD_R1: return 0x0200;
+    case H.PAD_STR: return 0x0010;
+    case H.PAD_SEL: return 0x0020;
+    default: return 0;
+  }
+}
+function mPadKey(button) {
+  if (button === H.PAD_R) return H.KEY_R;
+  if (button === H.PAD_CTL) return H.KEY_CTRL;
+  return 0;
+}
+function mPadRect(button) {
+  switch (button) {
+    case H.PAD_A: return [406, 220, 28, 28];
+    case H.PAD_B: return [438, 188, 28, 28];
+    case H.PAD_X: return [374, 188, 28, 28];
+    case H.PAD_Y: return [406, 156, 28, 28];
+    case H.PAD_L1: return [340, 140, 34, 22];
+    case H.PAD_R1: return [444, 140, 34, 22];
+    case H.PAD_STR: return [170, 10, 34, 20];
+    case H.PAD_SEL: return [208, 10, 34, 20];
+    case H.PAD_R: return [246, 10, 28, 20];
+    case H.PAD_CTL: return [278, 10, 34, 20];
+    default: return [0, 0, 0, 0];
+  }
+}
+function mPadHit(gx, gy, padOn, inRun) {
+  if (!padOn) return H.PAD_NONE;
+  for (let b = H.PAD_A; b <= H.PAD_CTL; b++) {
+    if (!mPadVisible(b, padOn, inRun)) continue;
+    const r = mPadRect(b);
+    if (mInside(gx, gy, r[0], r[1], r[2], r[3])) return b;
+  }
+  return H.PAD_NONE;
 }
 function mBombCountText(bombs) {
   const b = bombs < 0 ? 0 : (bombs > 99 ? 99 : bombs);
@@ -1382,6 +1490,51 @@ class Recorder {
   hotConverts(hot, role) {
     const r = mHotConverts(hot, role) ? 1 : 0;
     this._add(['hotconverts', hot, role].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  hotDownAction(kind, who, twinPair, betterTwins, twinRole) {
+    const r = mHotDownAction(kind, who, twinPair, betterTwins, twinRole);
+    return this._add(['hotdownaction', kind, who, twinPair ? '1' : '0',
+      betterTwins ? '1' : '0', twinRole].join('\t'), r.join(','));
+  }
+  hotTapAction(kind, who, twinPair, betterTwins, twinRole) {
+    const r = mHotTapAction(kind, who, twinPair, betterTwins, twinRole);
+    return this._add(['hottapaction', kind, who, twinPair ? '1' : '0',
+      betterTwins ? '1' : '0', twinRole].join('\t'), r ? r.join(',') : 'NONE');
+  }
+  hotHoldKey(kind) {
+    const r = mHotHoldKey(kind);
+    this._add(['hotholdkey', kind].join('\t'), String(r));
+    return r;
+  }
+  padVisible(button, padOn, inRun) {
+    const r = mPadVisible(button, padOn, inRun) ? 1 : 0;
+    this._add(['padvisible', button, padOn ? '1' : '0', inRun ? '1' : '0'].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  padButtons(padOn, inRun) {
+    const r = mPadButtons(padOn, inRun);
+    this._add(['padbuttons', padOn ? '1' : '0', inRun ? '1' : '0'].join('\t'), String(r));
+    return r;
+  }
+  padBit(button) {
+    const r = mPadBit(button);
+    this._add(['padbit', button].join('\t'), String(r));
+    return r;
+  }
+  padKey(button) {
+    const r = mPadKey(button);
+    this._add(['padkey', button].join('\t'), String(r));
+    return r;
+  }
+  padRect(button) {
+    const r = mPadRect(button);
+    return this._add(['padrect', button].join('\t'), r.map(fmt).join(','));
+  }
+  padHit(gx, gy, padOn, inRun) {
+    const r = mPadHit(gx, gy, padOn, inRun);
+    this._add(['padhit', this._num(gx), this._num(gy), padOn ? '1' : '0',
+      inRun ? '1' : '0'].join('\t'), String(r));
     return r;
   }
   sourceRect(atX, atY, cell) {
@@ -2456,6 +2609,178 @@ function testTwinActionsAndHotConverts(R) {
   eq(R.hotConverts(H.HOT_NONE, H.TWIN_NONE), 0, 'no hotspot does not convert');
 }
 
+function testPadGatingAndHotInteractions(R) {
+  // Default: optional pad hidden -> no pad buttons anywhere, no pad hits.
+  for (let b = H.PAD_A; b <= H.PAD_CTL; b++) {
+    eq(R.padVisible(b, false, true), 0, `pad hidden: button ${b} not visible in run`);
+    eq(R.padVisible(b, false, false), 0, `pad hidden: button ${b} not visible outside run`);
+  }
+  eq(R.padButtons(false, true), 0, 'pad hidden: no pad buttons visible in run');
+  eq(R.padButtons(false, false), 0, 'pad hidden: no pad buttons visible outside run');
+  eq(R.padHit(420, 234, false, true), H.PAD_NONE, 'pad hidden: A touch ignored in run');
+  eq(R.padHit(187, 20, false, true), H.PAD_NONE, 'pad hidden: STR touch ignored');
+  eq(R.padHit(225, 20, false, true), H.PAD_NONE, 'pad hidden: SEL touch ignored');
+  eq(R.padHit(295, 20, false, true), H.PAD_NONE, 'pad hidden: CTL touch ignored');
+
+  // Pad visible outside a run: A/B/X/Y/L1/R1/STR/SEL/CTL visible, R hidden.
+  for (const b of [H.PAD_A, H.PAD_B, H.PAD_X, H.PAD_Y, H.PAD_L1, H.PAD_R1,
+    H.PAD_STR, H.PAD_SEL, H.PAD_CTL]) {
+    eq(R.padVisible(b, true, false), 1, `pad outside run: button ${b} visible`);
+    eq(R.padVisible(b, true, true), 1, `pad in run: button ${b} visible`);
+  }
+  eq(R.padVisible(H.PAD_R, true, false), 0, 'pad outside run: R hidden');
+  eq(R.padVisible(H.PAD_R, true, true), 1, 'pad in run: R visible');
+  eq(R.padButtons(true, false), 1534, 'pad outside run: bitmask excludes R');
+  eq(R.padButtons(true, true), 2046, 'pad in run: bitmask includes all 10 buttons');
+
+  // Pad button hit testing follows the same visibility matrix.
+  const centers = [
+    [H.PAD_A, 420, 234], [H.PAD_B, 452, 202], [H.PAD_X, 388, 202],
+    [H.PAD_Y, 420, 170], [H.PAD_L1, 357, 151], [H.PAD_R1, 461, 151],
+    [H.PAD_STR, 187, 20], [H.PAD_SEL, 225, 20], [H.PAD_CTL, 295, 20],
+  ];
+  for (const [b, x, y] of centers) {
+    eq(R.padHit(x, y, true, false), b, `pad outside run: button ${b} hit`);
+    eq(R.padHit(x, y, true, true), b, `pad in run: button ${b} hit`);
+  }
+  eq(R.padHit(260, 20, true, false), H.PAD_NONE, 'pad outside run: R hit ignored');
+  eq(R.padHit(260, 20, true, true), H.PAD_R, 'pad in run: R hit');
+  eq(R.padHit(330, 140, true, true), H.PAD_NONE, 'pad hit outside rect none');
+
+  // Pad key/bit mapping: face/L1/R1/STR/SEL are touch-mask bits; R/CTL send keys.
+  eq(R.padBit(H.PAD_A), 0x1000, 'pad A bit');
+  eq(R.padBit(H.PAD_B), 0x2000, 'pad B bit');
+  eq(R.padBit(H.PAD_X), 0x4000, 'pad X bit');
+  eq(R.padBit(H.PAD_Y), 0x8000, 'pad Y bit');
+  eq(R.padBit(H.PAD_L1), 0x0100, 'pad L1 bit');
+  eq(R.padBit(H.PAD_R1), 0x0200, 'pad R1 bit');
+  eq(R.padBit(H.PAD_STR), 0x0010, 'pad STR bit (BTN_START)');
+  eq(R.padBit(H.PAD_SEL), 0x0020, 'pad SEL bit (BTN_SELECT)');
+  eq(R.padBit(H.PAD_R), 0, 'pad R has no touch-mask bit (key event)');
+  eq(R.padBit(H.PAD_CTL), 0, 'pad CTL has no touch-mask bit (key event)');
+  eq(R.padKey(H.PAD_R), H.KEY_R, 'pad R maps to logical R');
+  eq(R.padKey(H.PAD_CTL), H.KEY_CTRL, 'pad CTL maps to logical Ctrl');
+  eq(R.padKey(H.PAD_A), 0, 'pad A has no logical key');
+  const rectA = numsCsv(R.padRect(H.PAD_A));
+  close(rectA[0], 406, 1e-6, 'padRect A x');
+  close(rectA[1], 220, 1e-6, 'padRect A y');
+  close(rectA[2], 28, 1e-6, 'padRect A w');
+  close(rectA[3], 28, 1e-6, 'padRect A h');
+
+  // Default HUD hotspots/bar never emit R or the optional-pad-only keys.
+  for (let kind = H.HOT_NONE; kind <= H.HOT_TWIN; kind++) {
+    const down = R.hotDownAction(kind, 0, false, false, H.TWIN_NONE).split(',').map(Number);
+    const tap = R.hotTapAction(kind, 0, false, false, H.TWIN_NONE);
+    ok(down[1] !== H.KEY_R, `default HUD down for hotspot ${kind} never fires R`);
+    ok(tap === 'NONE' || Number(tap.split(',')[0]) !== H.KEY_R,
+      `default HUD tap for hotspot ${kind} never fires R`);
+  }
+
+  // Minimap: down holds Tab; tap latch is on lift (no extra tap pulse); hold key Tab.
+  eq(R.hotDownAction(H.HOT_MAP, 0, false, false, H.TWIN_NONE), '1,5,0',
+    'map down holds Tab');
+  eq(R.hotHoldKey(H.HOT_MAP), H.KEY_TAB, 'map hold key is Tab');
+  eq(R.hotTapAction(H.HOT_MAP, 0, false, false, H.TWIN_NONE), 'NONE',
+    'map tap/quick lift has no pulse (latch handled on lift)');
+  eq(R.hotConverts(H.HOT_MAP, H.TWIN_NONE), 0, 'map never converts to stick');
+
+  // Pause mark: tap sends Esc.
+  eq(R.hotTapAction(H.HOT_PAUSE, 0, false, false, H.TWIN_NONE), '6,0',
+    'pause tap sends Esc');
+  eq(R.hotDownAction(H.HOT_PAUSE, 0, false, false, H.TWIN_NONE), '0,0,0',
+    'pause press has no immediate key');
+
+  // Active item: press/hold Space; twins use twinAction(ACTION_ITEM).
+  eq(R.hotDownAction(H.HOT_ACTIVE, 0, false, false, H.TWIN_NONE), '1,1,0',
+    'active press holds Space');
+  eq(R.hotTapAction(H.HOT_ACTIVE, 0, false, false, H.TWIN_NONE), 'NONE',
+    'active lift has no extra tap pulse');
+  eq(R.hotDownAction(H.HOT_ACTIVE, 0, true, false, H.TWIN_NONE), '1,1,0',
+    'twin Jacob active holds Space');
+  eq(R.hotDownAction(H.HOT_ACTIVE, 1, true, false, H.TWIN_NONE), '1,2,0',
+    'twin Esau active holds Q');
+  eq(R.hotDownAction(H.HOT_ACTIVE, 1, true, true, H.TWIN_NONE), '1,1,1',
+    'twin Esau active betterTwins holds Space+Ctrl');
+
+  // Pocket: tap Q (twins use twinAction pocket), hold emits/holds Ctrl.
+  eq(R.hotTapAction(H.HOT_POCKET, 0, false, false, H.TWIN_NONE), '2,0',
+    'single pocket tap sends Q');
+  eq(R.hotHoldKey(H.HOT_POCKET), H.KEY_CTRL, 'pocket hold sends Ctrl');
+  eq(R.hotDownAction(H.HOT_POCKET, 0, false, false, H.TWIN_NONE), '0,0,0',
+    'pocket press has no immediate key');
+  eq(R.hotTapAction(H.HOT_POCKET, 0, true, false, H.TWIN_NONE), '1,1',
+    'twin Jacob pocket betterTwins=false -> Space+Ctrl');
+  eq(R.hotTapAction(H.HOT_POCKET, 1, true, false, H.TWIN_NONE), '2,1',
+    'twin Esau pocket betterTwins=false -> Q+Ctrl');
+  eq(R.hotTapAction(H.HOT_POCKET, 0, true, true, H.TWIN_NONE), '2,0',
+    'twin Jacob pocket betterTwins=true -> Q');
+  eq(R.hotTapAction(H.HOT_POCKET, 1, true, true, H.TWIN_NONE), '2,1',
+    'twin Esau pocket betterTwins=true -> Q+Ctrl');
+
+  // Trinkets (either slot): tap Ctrl, hold Ctrl.
+  eq(R.hotTapAction(H.HOT_TRINKET, 0, false, false, H.TWIN_NONE), '3,0',
+    'trinket slot 0 tap sends Ctrl');
+  eq(R.hotTapAction(H.HOT_TRINKET2, 0, false, false, H.TWIN_NONE), '3,0',
+    'trinket slot 1 tap sends Ctrl');
+  eq(R.hotHoldKey(H.HOT_TRINKET), H.KEY_CTRL, 'trinket slot 0 hold sends Ctrl');
+  eq(R.hotHoldKey(H.HOT_TRINKET2), H.KEY_CTRL, 'trinket slot 1 hold sends Ctrl');
+
+  // Swap badges (Tainted/second-item swaps): tap Ctrl, no hold timer key.
+  eq(R.hotTapAction(H.HOT_SWAP_A, 0, false, false, H.TWIN_NONE), '3,0',
+    'swap-active badge tap sends Ctrl');
+  eq(R.hotTapAction(H.HOT_SWAP_P, 0, false, false, H.TWIN_NONE), '3,0',
+    'swap-pocket badge tap sends Ctrl');
+  eq(R.hotHoldKey(H.HOT_SWAP_A), 0, 'swap-active badge has no hold key');
+  eq(R.hotHoldKey(H.HOT_SWAP_P), 0, 'swap-pocket badge has no hold key');
+
+  // Tainted swap semantics: second active/pocket appear as corner badges and
+  // route bar kind -> HOT_SWAP_* -> Ctrl.
+  const ts = newState();
+  setCount(ts, 1);
+  setActive(ts, 0, 0, 10, 0, 0);
+  setActive(ts, 0, 1, 11, 0, 0);
+  setPocket(ts, 0, 0, 5, H.POCKET_CARD);
+  setPocket(ts, 0, 1, 6, H.POCKET_CARD);
+  eq(R.planBar(ts), '1,0,0,0;4,0,0,0;2,0,1,0;5,0,1,0',
+    'Tainted second active/pocket appear as corner badges');
+  eq(R.barHit(ts, 208, 240, 2), '4,0,0,0', 'Tainted swap-active badge hit');
+  eq(R.barHit(ts, 275, 240, 2), '5,0,1,0', 'Tainted swap-pocket badge hit');
+  eq(R.hotTapAction(R.barHot(H.BAR_SWAP_A), 0, false, false, H.TWIN_NONE), '3,0',
+    'Tainted swap-active badge sends Ctrl');
+  eq(R.hotTapAction(R.barHot(H.BAR_SWAP_P), 0, false, false, H.TWIN_NONE), '3,0',
+    'Tainted swap-pocket badge sends Ctrl');
+
+  // Forgotten/Soul: twin role switch -> twin mark tap Ctrl, no immediate down.
+  let fs = newState();
+  setCount(fs, 1);
+  fs[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  setType(fs, 0, H.PLAYER_FORGOTTEN);
+  eq(R.twinRole(fs), H.TWIN_SWITCH, 'Forgotten twin role switch');
+  eq(R.hotDownAction(H.HOT_TWIN, 0, false, false, R.twinRole(fs)), '0,0,0',
+    'Forgotten twin mark press no immediate key');
+  eq(R.hotTapAction(H.HOT_TWIN, 0, false, false, R.twinRole(fs)), '3,0',
+    'Forgotten twin mark tap sends Ctrl');
+  setType(fs, 0, H.PLAYER_SOUL);
+  eq(R.twinRole(fs), H.TWIN_SWITCH, 'Soul twin role switch');
+  eq(R.hotTapAction(H.HOT_TWIN, 0, false, false, R.twinRole(fs)), '3,0',
+    'Soul twin mark tap sends Ctrl');
+
+  // Jacob/Esau: twin role freeze -> press/hold Ctrl until lift, no tap pulse.
+  const je = newState();
+  setCount(je, 2);
+  je[H.ST_CAPS] |= H.CAP_PLAYER_TYPE;
+  setType(je, 0, H.PLAYER_JACOB);
+  setType(je, 1, H.PLAYER_ESAU);
+  eq(R.twinRole(je), H.TWIN_FREEZE, 'Jacob twin role freeze');
+  eq(R.esauIndex(je), 1, 'Jacob/Esau pair detected');
+  eq(R.hotDownAction(H.HOT_TWIN, 0, false, false, R.twinRole(je)), '1,3,0',
+    'Jacob/Esau twin mark press holds Ctrl');
+  eq(R.hotTapAction(H.HOT_TWIN, 0, false, false, R.twinRole(je)), 'NONE',
+    'Jacob/Esau twin mark tap has no pulse (held until lift)');
+  eq(R.hotConverts(H.HOT_TWIN, R.twinRole(je)), 0,
+    'Jacob/Esau freeze mark never converts to stick');
+}
+
 function testAtlasBackAndManifest(R) {
   eq(R.sourceRect(32, 0, 32), '32,0,32,32', 'active atlas rect from manifest at');
   eq(R.sourceRect(0, 0, 0), 'NONE', 'invalid cell has no atlas rect');
@@ -3186,6 +3511,70 @@ function testStaticJavaSource() {
     'onDraw has no always-on pad circles or legacy panels');
   ok(/drawCircle\(bx, by, r, ring\)/.test(src) && /drawCircle\(kx, ky, r \* 0\.42f, fill\)/.test(src),
     'drawStick draws ring + knob only');
+
+  // Optional on-screen pad: default off, drawn/routed only when visible,
+  // R only in a run, CTL/STR/SEL only in this optional pad.
+  has(/private boolean padVisible;/, 'optional pad visibility field defaults to false');
+  lacks(/private boolean padVisible\s*=\s*true/, 'optional pad is not enabled by default');
+  has(/public void setPadVisible\(boolean visible\)/, 'setPadVisible exposed for Task 2.6 toggle');
+  has(/public boolean isPadVisible\(\)/, 'isPadVisible getter exposed');
+  ok(/if \(padVisible\) drawPad\(c\);/.test(onDrawBody),
+    'onDraw draws the optional pad only when padVisible');
+  const pointerDownPad = methodBody(src, 'private void pointerDown(int id, float x, float y)');
+  ok(/if \(padVisible\) \{[\s\S]{0,220}?TouchState\.padHit\(gx, gy, true, stInRun != 0\)[\s\S]{0,220}?pRole\[i\] = ROLE_PAD[\s\S]{0,120}?padDown\(i, pad\);/.test(pointerDownPad),
+    'pointerDown routes pad touches only when padVisible and gated by padHit');
+  has(/static boolean padVisible\(int button, boolean padOn, boolean inRun\)/,
+    'TouchState.padVisible gating helper present');
+  const padVisibleBody = methodBody(src, 'static boolean padVisible(int button, boolean padOn, boolean inRun)');
+  ok(/if \(!padOn \|\| button < PAD_A \|\| button > PAD_CTL\) return false;/.test(padVisibleBody)
+    && /if \(button == PAD_R\) return inRun;/.test(padVisibleBody),
+    'pad visibility: hidden pad shows none, R only in run');
+  const padButtonsBody = methodBody(src, 'static int padButtons(boolean padOn, boolean inRun)');
+  ok(/if \(padVisible\(b, padOn, inRun\)\) mask \|= 1 << b;/.test(padButtonsBody),
+    'padButtons bitmask helper present');
+  const padHitBody = methodBody(src, 'static int padHit(float gx, float gy, boolean padOn, boolean inRun)');
+  ok(/if \(!padOn\) return PAD_NONE;/.test(padHitBody)
+    && /if \(!padVisible\(b, padOn, inRun\)\) continue;/.test(padHitBody),
+    'padHit ignores hidden pad and invisible (R outside run) buttons');
+  const padDownBody = methodBody(src, 'private void padDown(int slot, int button)');
+  ok(/TouchState\.padVisible\(button, padVisible, stInRun != 0\)/.test(padDownBody)
+    && /TouchState\.padKey\(button\)/.test(padDownBody)
+    && /NativeBridge\.keyEvent\(code, 1\);/.test(padDownBody),
+    'padDown fires R/CTL key events only for visible pad buttons');
+  const padTouchMaskBody = methodBody(src, 'private int padTouchMask()');
+  ok(/pRole\[i\] == ROLE_PAD/.test(padTouchMaskBody) && /TouchState\.padBit\(pPad\[i\]\)/.test(padTouchMaskBody),
+    'padTouchMask maps pressed pad buttons to touch bits (STR/SEL included)');
+  const pushTouchPad = methodBody(src, 'private void pushTouch()');
+  ok(/mask \|= padTouchMask\(\);/.test(pushTouchPad) && /checkQuit\(mask \| padButtons\)/.test(pushTouchPad),
+    'pushTouch merges optional pad bits and keeps STR+SEL clean-quit latch');
+  const drawPadBody = methodBody(src, 'private void drawPad(Canvas c)');
+  ok(/if \(!padVisible\) return;/.test(drawPadBody)
+    && /TouchState\.padVisible\(b, true, inRun\)/.test(drawPadBody)
+    && /TouchState\.PAD_LABELS\[b\]/.test(drawPadBody)
+    && /padPressed\(b\)/.test(drawPadBody),
+    'drawPad draws visible buttons with pressed feedback from the pad table');
+  const padPressedBody = methodBody(src, 'private boolean padPressed(int button)');
+  ok(/pRole\[i\] == ROLE_PAD && pPad\[i\] == button/.test(padPressedBody),
+    'pad pressed feedback tracks ROLE_PAD slots');
+  has(/static float\[\] padRect\(int button\)/, 'padRect game-coordinate layout table present');
+  has(/static final String\[\] PAD_LABELS =/, 'pad labels table present');
+
+  // In-run hotspot interaction tables (maps, pause, active/pocket/trinket,
+  // swaps, twin roles) wired into ControlsView.
+  const hotTapBody = methodBody(src, 'private void hotTap(int kind, int who)');
+  ok(/TouchState\.hotTapAction\(kind, who,/.test(hotTapBody) && !/KEYCODE_R|padKey/.test(hotTapBody),
+    'default HUD tap routing uses the hotspot table only (no pad R/CTL/STR/SEL)');
+  eq((src.match(/KeyEvent\.KEYCODE_R/g) || []).length, 1,
+    'KEYCODE_R appears only in keyCodeFor (pad R path)');
+  ok(/TouchState\.hotHoldKey\(kind\)/.test(src) && /holdKey == TouchState\.KEY_CTRL/.test(src),
+    'hold timer uses hotHoldKey (pocket/trinket Ctrl, map Tab)');
+  ok(/TouchState\.hotDownAction\(kind, who, TouchState\.isTwinPair\(stateBuf\)/.test(src),
+    'active/twin press mapping uses hotDownAction');
+  has(/static int\[\] hotDownAction\(int kind, int who, boolean twinPair, boolean betterTwins, int twinRole\)/,
+    'hotDownAction table present');
+  has(/static int\[\] hotTapAction\(int kind, int who, boolean twinPair, boolean betterTwins, int twinRole\)/,
+    'hotTapAction table present');
+  has(/static int hotHoldKey\(int kind\)/, 'hotHoldKey table present');
 
   // fade scheduler and TouchState wiring
   has(/handler\.postDelayed\(fadeRun, 16L\)/, 'stick fade is scheduled on lift');
@@ -4046,6 +4435,37 @@ public final class TouchStateDriver {
         if ("hotconverts".equals(op)) {
             return b(TouchState.hotConverts(Integer.parseInt(a[1]), Integer.parseInt(a[2])));
         }
+        if ("hotdownaction".equals(op)) {
+            return joinInts(TouchState.hotDownAction(Integer.parseInt(a[1]),
+                    Integer.parseInt(a[2]), flag(a[3]), flag(a[4]), Integer.parseInt(a[5])));
+        }
+        if ("hottapaction".equals(op)) {
+            int[] r = TouchState.hotTapAction(Integer.parseInt(a[1]),
+                    Integer.parseInt(a[2]), flag(a[3]), flag(a[4]), Integer.parseInt(a[5]));
+            return r == null ? "NONE" : joinInts(r);
+        }
+        if ("hotholdkey".equals(op)) {
+            return Integer.toString(TouchState.hotHoldKey(Integer.parseInt(a[1])));
+        }
+        if ("padvisible".equals(op)) {
+            return b(TouchState.padVisible(Integer.parseInt(a[1]), flag(a[2]), flag(a[3])));
+        }
+        if ("padbuttons".equals(op)) {
+            return Integer.toString(TouchState.padButtons(flag(a[1]), flag(a[2])));
+        }
+        if ("padbit".equals(op)) {
+            return Integer.toString(TouchState.padBit(Integer.parseInt(a[1])));
+        }
+        if ("padkey".equals(op)) {
+            return Integer.toString(TouchState.padKey(Integer.parseInt(a[1])));
+        }
+        if ("padrect".equals(op)) {
+            return fmtArr(TouchState.padRect(Integer.parseInt(a[1])));
+        }
+        if ("padhit".equals(op)) {
+            return Integer.toString(TouchState.padHit(Float.parseFloat(a[1]),
+                    Float.parseFloat(a[2]), flag(a[3]), flag(a[4])));
+        }
         if ("atlasrect".equals(op)) {
             int[] r = TouchState.sourceRect(Integer.parseInt(a[1]), Integer.parseInt(a[2]),
                     Integer.parseInt(a[3]));
@@ -4255,6 +4675,7 @@ testBarHitAndBadges(recorder);
 testBarKindRouting(recorder);
 testChargeBarAndBombs(recorder);
 testTwinActionsAndHotConverts(recorder);
+testPadGatingAndHotInteractions(recorder);
 testAtlasBackAndManifest(recorder);
 testMenuCoreSchemaAndReadLayer(recorder);
 testMenuRowWalk(recorder);

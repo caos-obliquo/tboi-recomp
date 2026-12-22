@@ -3,7 +3,7 @@
 The Android overlay (`android/java/org/tboi/recomp/ControlsView.java`) follows
 the touch model of
 [`chiikabu/the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac)
-while keeping the existing on-screen pad buttons, R and CTL reachable.
+with a touch-only HUD by default; R/CTL/STR/SEL are optional-pad controls.
 
 ## Controls
 
@@ -11,18 +11,36 @@ while keeping the existing on-screen pad buttons, R and CTL reachable.
   lower-right area to aim/fire. A stick appears under your thumb and vanishes
   when you lift; there are no permanent stick circles.
 - **Item bar:** bottom-centre slots show active item + charge, pocket
-  card/pill/active item, trinket, and bombs. Tap a slot to use it; hold pocket
-  or trinket to send `Ctrl` (drop/swap); tap swap badges to send `Ctrl`.
-- **HUD taps:** top-right MAP (Tab; hold to keep it held), pause paper `II`
-  beside it (Esc), top-left active item (Space), bottom-left trinket (tap/hold
-  Ctrl) and bottom-right pocket item (tap Q, hold Ctrl).
+  card/pill/active item, and bombs in reference order; twins share one bomb
+  slot between Jacob and Esau, and second active/pocket items appear as corner
+  swap badges (Tainted swaps). Tap active/pocket/bomb slots to use them. Hold
+  pocket or trinket to send/hold `Ctrl` (drop/swap) and release on lift; tap
+  swap-active or swap-pocket badges to send `Ctrl`. Twin actors use
+  `twinAction`; bombs pulse `E` on press and active items hold their key on
+  press until lift.
+- **HUD hotspots:** top-right MAP holds `Tab` while pressed, taps latch `Tab`
+  on/off, and a hold while latched clears the latch. Pause paper `II` beside it
+  taps `Esc`. Top-left active item holds Space (or `twinAction` for twins);
+  bottom-left trinket (either trinket slot) taps or holds Ctrl; bottom-right
+  pocket item taps `Q` (or `twinAction` pocket for twins) and holds Ctrl.
+  Active/pocket corner hotspots are disabled for twins, where the twin mark
+  appears next to pause: The Forgotten/Soul uses role `switch` (tap sends
+  Ctrl); Jacob/Esau uses role `freeze` (press-and-hold holds Ctrl until lift
+  or cancel). No R/CTL/STR/SEL key is reachable from the default HUD.
 - **Menus:** tap rows/buttons to select/confirm; swipe to step the cursor;
   corner `< BACK` sends Esc. Non-run screens below id 2 send Enter
   (`menuTap`); in-run touches bypass `menuTap`, and there is no cinematic gate
   yet, so cutscene-to-Enter skipping is not implemented.
-- **Pad buttons:** A/B/X/Y/L1/R1/STR/SEL/R/CTL remain as overlay buttons with
-  pressed feedback. Physical gamepads and keyboards still work unchanged.
-- **Clean quit:** STR+SEL still quits cleanly and pushes Steam Cloud saves.
+- **Optional on-screen pad (hidden by default):** `setPadVisible(boolean)` /
+  `isPadVisible()` (default off) toggles a compact overlay exposing
+  A/B/X/Y/L1/R1/STR/SEL/R/CTL with pressed feedback. When hidden it draws no
+  pad buttons and routes no pad touches, so the default touch-only HUD is
+  unchanged. R is visible and fires only while the pad is visible **and** a run
+  is active; CTL, STR and SEL exist only in this optional pad and never in the
+  default HUD. Physical gamepads and keyboards still work unchanged while the
+  touch pad is off.
+- **Clean quit:** STR+SEL (optional pad or physical pad) still quits cleanly
+  once per combo until the combo releases, and pushes Steam Cloud saves.
 
 ## Verified memory offsets (1.9.7.20.J514)
 

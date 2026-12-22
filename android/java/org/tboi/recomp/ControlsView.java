@@ -118,7 +118,7 @@ public class ControlsView extends View {
     /* touch state (source 0) */
     private static final int MAXP = 12;
     private static final int ROLE_FREE = 0, ROLE_LEFT = 1, ROLE_RIGHT = 2,
-                             ROLE_HOT = 4, ROLE_MENU = 5;
+                             ROLE_HOT = 4, ROLE_MENU = 5, ROLE_PAD = 6;
     private static final int HOT_NONE = TouchState.HOT_NONE,
                              HOT_ACTIVE = TouchState.HOT_ACTIVE,
                              HOT_POCKET = TouchState.HOT_POCKET,
@@ -135,6 +135,7 @@ public class ControlsView extends View {
     private final int[] pRole = new int[MAXP];   /* 0 free, 1 left stick, 2 right stick, 4 hot, 5 menu */
     private final int[] pHot = new int[MAXP];
     private final int[] pBar = new int[MAXP];   /* original item-bar kind; 0 for HUD hotspots */
+    private final int[] pPad = new int[MAXP];   /* optional-pad button id for ROLE_PAD */
     private final int[] pWho = new int[MAXP];
     private final int[] pHeld = new int[MAXP];
     private final int[] pKeyCode = new int[MAXP];
@@ -151,6 +152,10 @@ public class ControlsView extends View {
     private final int[] stickPid = {-1, -1};
     private boolean quitSent;
     private boolean mapLatch;
+    /* Optional on-screen pad: hidden by default (touch-only HUD). Task 2.6 adds
+     * the compact toggle icon; R only shows/fires in a run, and CTL/STR/SEL
+     * exist only in this optional pad (never in the default HUD). */
+    private boolean padVisible;
 
     /* one pending hold per pointer slot so simultaneous holds fire and cancel
      * independently (reference keeps a per-pointer holdTimer) */
@@ -224,7 +229,8 @@ public class ControlsView extends View {
                     if (pId[slot] < 0 || pRole[slot] != ROLE_HOT || pMoved[slot] || pHeld[slot] != 0)
                         return;
                     int kind = pHot[slot];
-                    if (kind == HOT_POCKET || kind == HOT_TRINKET || kind == HOT_TRINKET2) {
+                    int holdKey = TouchState.hotHoldKey(kind);
+                    if (holdKey == TouchState.KEY_CTRL) {
                         pHeld[slot] = 1;
                         if (pModCode[slot] == 0) {
                             NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
@@ -357,7 +363,7 @@ public class ControlsView extends View {
     private int slotFor(int id) {
         for (int i = 0; i < MAXP; i++) if (pId[i] == id) return i;
         for (int i = 0; i < MAXP; i++) if (pId[i] < 0) {
-            pId[i] = id; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
+            pId[i] = id; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pPad[i] = 0; pWho[i] = 0;
             pHeld[i] = 0; pWipePointerKeys(i); pSwiped[i] = 0; pMoved[i] = false;
             pSecond[i] = false; pCurX[i] = 0f; pCurY[i] = 0f;
             pDownTime[i] = 0L;
@@ -394,6 +400,7 @@ public class ControlsView extends View {
             case TouchState.KEY_LEFT: return KeyEvent.KEYCODE_DPAD_LEFT;
             case TouchState.KEY_RIGHT: return KeyEvent.KEYCODE_DPAD_RIGHT;
             case TouchState.KEY_ENTER: return KeyEvent.KEYCODE_ENTER;
+            case TouchState.KEY_R: return KeyEvent.KEYCODE_R;
             default: return 0;
         }
     }
@@ -424,12 +431,21 @@ public class ControlsView extends View {
         pStartX[i] = x; pStartY[i] = y; pAnchorX[i] = x; pAnchorY[i] = y;
         pCurX[i] = x; pCurY[i] = y;
         pMoved[i] = false; pSwiped[i] = 0; pHeld[i] = 0; pHot[i] = HOT_NONE;
-        pBar[i] = 0; pWho[i] = 0;
+        pBar[i] = 0; pPad[i] = 0; pWho[i] = 0;
         pSecond[i] = hasOtherPointers(i);
         pWipePointerKeys(i);
         pDownTime[i] = now;
+        float gx = toGameX(x), gy = toGameY(y);
+        if (padVisible) {
+            int pad = TouchState.padHit(gx, gy, true, stInRun != 0);
+            if (pad != TouchState.PAD_NONE) {
+                pRole[i] = ROLE_PAD;
+                pPad[i] = pad;
+                padDown(i, pad);
+                return;
+            }
+        }
         if (hudShown()) {
-            float gx = toGameX(x), gy = toGameY(y);
             float sc = stageScaleCss();
             int[] bar = TouchState.barHit(stateBuf, gx, gy, sc);
             if (bar != null) {
@@ -461,7 +477,6 @@ public class ControlsView extends View {
         menuCursorAt = Long.MIN_VALUE;
         menuWalkPressed = false;
         if (TouchState.backShown(stateBuf) && !hasOtherPointers(i)) {
-            float gx = toGameX(x), gy = toGameY(y);
             if (TouchState.backHit(gx, gy, stageScaleCss(), backSrcW(), backSrcH())) {
                 pRole[i] = ROLE_HOT;
                 pHot[i] = HOT_BACK;
@@ -472,18 +487,25 @@ public class ControlsView extends View {
         pRole[i] = ROLE_MENU;
     }
 
+    /** Optional-pad press: face/L1/R1/STR/SEL are touch-mask bits; R and CTL
+     * send key events held until lift (R is gated to a run by padHit). */
+    private void padDown(int slot, int button) {
+        if (!TouchState.padVisible(button, padVisible, stInRun != 0)) return;
+        int logical = TouchState.padKey(button);
+        if (logical == 0) return;
+        int code = keyCodeFor(logical);
+        if (code == 0) return;
+        NativeBridge.keyEvent(code, 1);
+        pKeyCode[slot] = code;
+    }
+
     private void hotDown(int slot, int kind, int who) {
         switch (kind) {
             case HOT_ACTIVE: {
-                boolean twins = TouchState.isTwinPair(stateBuf);
-                int logical = TouchState.KEY_SPACE;
-                int control = 0;
-                if (twins) {
-                    int[] act = TouchState.twinAction(TouchState.betterTwins(stateBuf),
-                            who == 1, TouchState.ACTION_ITEM);
-                    logical = act[0];
-                    control = act[1];
-                }
+                int[] act = TouchState.hotDownAction(kind, who, TouchState.isTwinPair(stateBuf),
+                        TouchState.betterTwins(stateBuf), TouchState.twinRole(stateBuf));
+                int logical = act[1];
+                int control = act[2];
                 int code = keyCodeFor(logical);
                 if (control != 0) {
                     NativeBridge.keyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 1);
@@ -550,6 +572,7 @@ public class ControlsView extends View {
             s.move(x * inv, y * inv, getWidth() * inv, getHeight() * inv);
             return;
         }
+        if (role == ROLE_PAD) return;
         if (role == ROLE_HOT) {
             float inv = 1f / density;
             if (!pMoved[i]
@@ -644,6 +667,8 @@ public class ControlsView extends View {
                 } else {
                     releasePointerKey(i);
                 }
+            } else if (role == ROLE_PAD) {
+                releasePointerKey(i);
             } else if (role == ROLE_MENU) {
                 /* A lift only taps once no other pointer is still down; a
                  * second pointer quick tap (< TWO_FINGER_MS) is an Escape. */
@@ -661,7 +686,7 @@ public class ControlsView extends View {
                 }
             }
             releasePointerKey(i);
-            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
+            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pPad[i] = 0; pWho[i] = 0;
             pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pSecond[i] = false; pDownTime[i] = 0L;
             return;
         }
@@ -674,36 +699,9 @@ public class ControlsView extends View {
     }
 
     private void hotTap(int kind, int who) {
-        switch (kind) {
-            case HOT_ACTIVE:
-            case HOT_BOMB:
-                /* immediate `down` behaviors already fired on press */
-                break;
-            case HOT_POCKET:
-                if (TouchState.isTwinPair(stateBuf)) {
-                    int[] act = TouchState.twinAction(TouchState.betterTwins(stateBuf),
-                            who == 1, TouchState.ACTION_POCKET);
-                    pulseAction(act[0], act[1] != 0);
-                } else {
-                    pulseAction(TouchState.KEY_Q, false);
-                }
-                break;
-            case HOT_TRINKET:
-            case HOT_TRINKET2:
-            case HOT_SWAP_A:
-            case HOT_SWAP_P:
-                pulseAction(TouchState.KEY_CTRL, false);
-                break;
-            case HOT_TWIN:
-                if (TouchState.twinRole(stateBuf) == TouchState.TWIN_SWITCH)
-                    pulseAction(TouchState.KEY_CTRL, false);
-                break;
-            case HOT_PAUSE:
-                pulseAction(TouchState.KEY_ESC, false);
-                break;
-            default:
-                break;
-        }
+        int[] act = TouchState.hotTapAction(kind, who, TouchState.isTwinPair(stateBuf),
+                TouchState.betterTwins(stateBuf), TouchState.twinRole(stateBuf));
+        if (act != null) pulseAction(act[0], act[1] != 0);
     }
 
     @Override
@@ -753,8 +751,21 @@ public class ControlsView extends View {
             rx = (int) (mx * 32767f);
             ry = (int) (-my * 32767f);
         }
+        mask |= padTouchMask();
         NativeBridge.setTouch(lx, ly, rx, ry, mask, 0, 0);
         checkQuit(mask | padButtons);
+    }
+
+    /** Optional-pad face/L1/R1/STR/SEL bits currently pressed (source 0). */
+    private int padTouchMask() {
+        int bits = 0;
+        for (int i = 0; i < MAXP; i++) {
+            if (pId[i] >= 0 && pRole[i] == ROLE_PAD) {
+                int bit = TouchState.padBit(pPad[i]);
+                if (bit != 0) bits |= bit;
+            }
+        }
+        return bits;
     }
 
     private void checkQuit(int mask) {
@@ -773,7 +784,7 @@ public class ControlsView extends View {
         for (int i = 0; i < MAXP; i++) {
             handler.removeCallbacks(holdRun[i]);
             releasePointerKey(i);
-            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pWho[i] = 0;
+            pId[i] = -1; pRole[i] = ROLE_FREE; pHot[i] = HOT_NONE; pBar[i] = 0; pPad[i] = 0; pWho[i] = 0;
             pHeld[i] = 0; pSwiped[i] = 0; pMoved[i] = false; pSecond[i] = false;
             pCurX[i] = 0f; pCurY[i] = 0f; pDownTime[i] = 0L;
         }
@@ -1092,6 +1103,22 @@ public class ControlsView extends View {
         return true;
     }
 
+    /**
+     * Optional on-screen pad visibility (default false: touch-only HUD).
+     * Hidden draws no pad buttons and routes no pad touches; Task 2.6 wires the
+     * compact toggle icon to this setter.
+     */
+    public void setPadVisible(boolean visible) {
+        if (padVisible == visible) return;
+        padVisible = visible;
+        if (!visible) clearTouch();
+        invalidate();
+    }
+
+    public boolean isPadVisible() {
+        return padVisible;
+    }
+
     /** Called from onPause: drop all touch/gamepad state. */
     public void releaseAll() {
         keyQueue.clear();
@@ -1123,6 +1150,7 @@ public class ControlsView extends View {
         } else if (TouchState.backShown(stateBuf)) {
             drawBackSticker(c);
         }
+        if (padVisible) drawPad(c);
 
         /* Port credit, bottom-left of the picture (like browsing-of-isaac's
          * "ported by xreamm"): on the title screen (screen 1) and main menu
@@ -1172,6 +1200,13 @@ public class ControlsView extends View {
         for (int i = 0; i < MAXP; i++) {
             if (pId[i] >= 0 && pRole[i] == ROLE_HOT && pBar[i] == barKind
                     && pHot[i] == hot && (who < 0 || pWho[i] == who)) return true;
+        }
+        return false;
+    }
+
+    private boolean padPressed(int button) {
+        for (int i = 0; i < MAXP; i++) {
+            if (pId[i] >= 0 && pRole[i] == ROLE_PAD && pPad[i] == button) return true;
         }
         return false;
     }
@@ -1565,6 +1600,33 @@ public class ControlsView extends View {
                 || max == 6 || max == 8 || max == 12;
     }
 
+    /** Optional on-screen pad (hidden unless padVisible). A/B/X/Y/L1/R1/STR/SEL/
+     * CTL are shown whenever the pad is visible; R only while in a run. */
+    private void drawPad(Canvas c) {
+        if (!padVisible) return;
+        float ss = gameScaleScreen();
+        boolean inRun = stInRun != 0;
+        for (int b = TouchState.PAD_A; b <= TouchState.PAD_CTL; b++) {
+            if (!TouchState.padVisible(b, true, inRun)) continue;
+            float[] r = TouchState.padRect(b);
+            boolean down = padPressed(b);
+            float dy = down ? 1f : 0f;
+            setGameRect(r[0], r[1] + dy, r[2], r[3]);
+            hudFill.setColor(down ? 0xCCFFFFFF : 0x66222222);
+            hudStroke.setColor(down ? 0xFFFFFFFF : 0xAAFFFFFF);
+            hudStroke.setStrokeWidth(Math.max(1f, 1.5f * ss));
+            float rad = Math.max(2f, Math.min(r[2], r[3]) * (viewW / 480f) * 0.28f);
+            c.drawRoundRect(hudDst, rad, rad, hudFill);
+            c.drawRoundRect(hudDst, rad, rad, hudStroke);
+            hudText.setColor(down ? 0xFF111111 : 0xFFFFFFFF);
+            hudText.setTextAlign(Paint.Align.CENTER);
+            hudText.setTextSize(Math.max(6f, r[3] * 0.5f * viewH / 270f));
+            c.drawText(TouchState.PAD_LABELS[b],
+                    gameToScreenX(r[0] + r[2] * 0.5f),
+                    gameToScreenY(r[1] + dy + r[3] * 0.62f), hudText);
+        }
+    }
+
     private void drawStick(Canvas c, TouchState.Stick s, float alpha) {
         float r = TouchState.STICK_RADIUS * density;
         float bx = s.baseX * density;
@@ -1692,7 +1754,17 @@ final class TouchState {
     /* Logical keys used by the twin action table and menu core (mapped to Android keycodes). */
     static final int KEY_SPACE = 1, KEY_Q = 2, KEY_CTRL = 3, KEY_E = 4, KEY_TAB = 5, KEY_ESC = 6;
     static final int KEY_UP = 7, KEY_DOWN = 8, KEY_LEFT = 9, KEY_RIGHT = 10, KEY_ENTER = 11;
+    static final int KEY_R = 12;
     static final int ACTION_ITEM = 0, ACTION_POCKET = 1;
+
+    /* Optional on-screen pad buttons (0 = none). R only shows/fires in a run;
+     * CTL/STR/SEL exist only in the optional pad, never in the default HUD. */
+    static final int PAD_NONE = 0, PAD_A = 1, PAD_B = 2, PAD_X = 3, PAD_Y = 4,
+            PAD_L1 = 5, PAD_R1 = 6, PAD_STR = 7, PAD_SEL = 8, PAD_R = 9, PAD_CTL = 10;
+    static final String[] PAD_LABELS = {"", "A", "B", "X", "Y", "L1", "R1", "STR", "SEL", "R", "CTL"};
+
+    /* Hotspot press modes: none, hold key until lift, pulse key on press. */
+    static final int PRESS_NONE = 0, PRESS_HOLD = 1, PRESS_PULSE = 2;
 
     /* Mirrored 142-int state schema (keep lockstep with NativeBridge). */
     static final int ST_STATE_LEN = 142;
@@ -2095,6 +2167,138 @@ final class TouchState {
             return new int[]{KEY_SPACE, 1};
         }
         return new int[]{KEY_Q, 1};
+    }
+
+    /**
+     * Hotspot press mapping: returns {PRESS_* mode, logical key, control flag}.
+     * Active holds its key (twins use twinAction); bomb pulses E; map holds Tab
+     * (tap latch handled on lift); the twin mark holds Ctrl for freeze only.
+     * Pocket/trinket use the hold timer and return PRESS_NONE here.
+     */
+    static int[] hotDownAction(int kind, int who, boolean twinPair, boolean betterTwins, int twinRole) {
+        switch (kind) {
+            case HOT_ACTIVE: {
+                if (twinPair) {
+                    int[] act = twinAction(betterTwins, who == 1, ACTION_ITEM);
+                    return new int[]{PRESS_HOLD, act[0], act[1]};
+                }
+                return new int[]{PRESS_HOLD, KEY_SPACE, 0};
+            }
+            case HOT_BOMB:
+                return new int[]{PRESS_PULSE, KEY_E, 0};
+            case HOT_MAP:
+                return new int[]{PRESS_HOLD, KEY_TAB, 0};
+            case HOT_TWIN:
+                if (twinRole == TWIN_FREEZE) return new int[]{PRESS_HOLD, KEY_CTRL, 0};
+                return new int[]{PRESS_NONE, 0, 0};
+            default:
+                return new int[]{PRESS_NONE, 0, 0};
+        }
+    }
+
+    /**
+     * Quick-tap mapping: returns {logical key, control flag}, or null.
+     * Pocket taps Q (twins use twinAction pocket); trinket (either slot) and
+     * swap badges tap Ctrl; the twin mark taps Ctrl for switch only; pause Esc.
+     */
+    static int[] hotTapAction(int kind, int who, boolean twinPair, boolean betterTwins, int twinRole) {
+        switch (kind) {
+            case HOT_POCKET:
+                if (twinPair) return twinAction(betterTwins, who == 1, ACTION_POCKET);
+                return new int[]{KEY_Q, 0};
+            case HOT_TRINKET:
+            case HOT_TRINKET2:
+            case HOT_SWAP_A:
+            case HOT_SWAP_P:
+                return new int[]{KEY_CTRL, 0};
+            case HOT_TWIN:
+                if (twinRole == TWIN_SWITCH) return new int[]{KEY_CTRL, 0};
+                return null;
+            case HOT_PAUSE:
+                return new int[]{KEY_ESC, 0};
+            default:
+                return null;
+        }
+    }
+
+    /** Logical key emitted at HOLD_MS for hold-capable hotspots (0 = none). */
+    static int hotHoldKey(int kind) {
+        switch (kind) {
+            case HOT_POCKET:
+            case HOT_TRINKET:
+            case HOT_TRINKET2:
+                return KEY_CTRL;
+            case HOT_MAP:
+                return KEY_TAB;
+            default:
+                return 0;
+        }
+    }
+
+    /** Optional-pad visibility: hidden pad shows nothing; R needs a run. */
+    static boolean padVisible(int button, boolean padOn, boolean inRun) {
+        if (!padOn || button < PAD_A || button > PAD_CTL) return false;
+        if (button == PAD_R) return inRun;
+        return true;
+    }
+
+    /** Bitmask of visible pad buttons (bit 1<<PAD_*); 0 when the pad is hidden. */
+    static int padButtons(boolean padOn, boolean inRun) {
+        int mask = 0;
+        for (int b = PAD_A; b <= PAD_CTL; b++) {
+            if (padVisible(b, padOn, inRun)) mask |= 1 << b;
+        }
+        return mask;
+    }
+
+    /** Touch/pad button bit for face/L1/R1/STR/SEL (R and CTL send keys). */
+    static int padBit(int button) {
+        switch (button) {
+            case PAD_A: return 0x1000;
+            case PAD_B: return 0x2000;
+            case PAD_X: return 0x4000;
+            case PAD_Y: return 0x8000;
+            case PAD_L1: return 0x0100;
+            case PAD_R1: return 0x0200;
+            case PAD_STR: return 0x0010;
+            case PAD_SEL: return 0x0020;
+            default: return 0;
+        }
+    }
+
+    /** Logical key for key-event pad buttons (R, CTL); 0 for mask buttons. */
+    static int padKey(int button) {
+        if (button == PAD_R) return KEY_R;
+        if (button == PAD_CTL) return KEY_CTRL;
+        return 0;
+    }
+
+    /** Pad button rect in 480x270 game coordinates (optional overlay). */
+    static float[] padRect(int button) {
+        switch (button) {
+            case PAD_A: return new float[]{406f, 220f, 28f, 28f};
+            case PAD_B: return new float[]{438f, 188f, 28f, 28f};
+            case PAD_X: return new float[]{374f, 188f, 28f, 28f};
+            case PAD_Y: return new float[]{406f, 156f, 28f, 28f};
+            case PAD_L1: return new float[]{340f, 140f, 34f, 22f};
+            case PAD_R1: return new float[]{444f, 140f, 34f, 22f};
+            case PAD_STR: return new float[]{170f, 10f, 34f, 20f};
+            case PAD_SEL: return new float[]{208f, 10f, 34f, 20f};
+            case PAD_R: return new float[]{246f, 10f, 28f, 20f};
+            case PAD_CTL: return new float[]{278f, 10f, 34f, 20f};
+            default: return new float[]{0f, 0f, 0f, 0f};
+        }
+    }
+
+    /** Hit test visible pad buttons only (hidden pad never routes touches). */
+    static int padHit(float gx, float gy, boolean padOn, boolean inRun) {
+        if (!padOn) return PAD_NONE;
+        for (int b = PAD_A; b <= PAD_CTL; b++) {
+            if (!padVisible(b, padOn, inRun)) continue;
+            float[] r = padRect(b);
+            if (inside(gx, gy, r[0], r[1], r[2], r[3])) return b;
+        }
+        return PAD_NONE;
     }
 
     static String bombCountText(int bombs) {
