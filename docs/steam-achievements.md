@@ -1,10 +1,12 @@
 # Steam achievements spike: real-time unlock capture and backfill (Android)
 
-Status: **Task 3.1 spike record and implementation contract** for Phase 3. This
-document records what was verified on 2026-12-22, chooses the transport and
-fallback policy for Tasks 3.2–3.4, and lists the evidence each later task must
-keep. It does not implement an unlock path and does not claim that any
-achievement has been written to Steam.
+Status: **Tasks 3.1–3.4 implementation record** for Phase 3. This document
+records what was verified on 2026-12-22, chooses the transport and fallback
+policy for Tasks 3.2–3.4, and describes the implemented local core, JNI
+lifecycle wiring, injectable publish transport and deterministic tests
+(§6.4). No live CM achievement call has been observed and no achievement has
+been written to Steam: network publishing is default-off behind an unverified
+transport gate, and the live probe is deferred to Task 4.2 / issue #8.
 
 No token value, raw account identifier, phone serial, or personal absolute path
 is recorded here. Game-derived definitions and local save bytes are inspected
@@ -397,6 +399,96 @@ network, no real token, no real saves or game definitions committed) and cover:
    the Python syntax check list in `.github/workflows/ci.yml:47-48` (mirroring
    `scripts/test_steam_cloud.py`'s existing unittest style) and keep CI free of
    secrets/game data.
+
+---
+
+### 6.4 Task 3.4 — implemented transport interface, flush behavior and tests
+
+Implementation status: Tasks 3.2–3.4 are implemented in
+`android/android_achievements.c/.h`, `android/android_jni.c` and
+`scripts/test_achievements.py`. `android/java/org/tboi/recomp/SteamTls.java`
+is unchanged: the existing CM/TLS session path is reused as-is and no
+achievement operation is wired over it yet.
+
+**Transport interface (`android_achievements.h`).**
+
+- `android_achievement_transport` holds a short non-secret `id`, a `verified`
+  flag, a `publish(user, steam_name, err, errcap)` callback and a `user`
+  pointer. `publish` returns `AA_PUBLISH_OK`, `AA_PUBLISH_FAIL` or
+  `AA_PUBLISH_UNVERIFIED`.
+- `android_achievements_set_transport(const android_achievement_transport *)`
+  installs a copy; passing `NULL` (or a transport with no `publish` callback)
+  clears it. `android_achievements_shutdown()` also clears it.
+- A transport is only usable when installed, `verified != 0` and `publish`
+  is non-NULL. `android_achievement_status.transport_verified` reflects this
+  flag.
+- **Default-off verified gating (§2.3):** the Android JNI wiring calls
+  `android_achievements_set_transport(NULL)` at startup. Because the CM
+  achievement framing (`Player.*`, `ClientGetUserStats`,
+  `ClientStoreUserStats2`) is unverified, no transport is installed by
+  default and no network achievement call is made. Installing a verified
+  transport remains an explicit host action after the live probe is recorded
+  here.
+
+**Queue flush behavior (`android_achievements_flush_request`).**
+
+- Local-only path (`ISAAC_STEAM_SYNC=0`, network sync disabled, or no token
+  file): logs `due`/`waiting` counts only, returns
+  `AA_FLUSH_DEFERRED_UNVERIFIED`, leaves entries untouched.
+- No usable transport (none installed or `verified == 0`): same deferred path
+  with the `deferred/unverified` status; nothing is sent and nothing is
+  confirmed.
+- With a verified transport: only due pending entries
+  (`state == pending && now_epoch >= next_retry_epoch`) are published, once
+  per entry per flush, via `android_achievements_queue_due_names()`.
+  - `AA_PUBLISH_OK` → `android_achievements_apply_ack(name)`: the entry
+    becomes `confirmed` and is persisted. `apply_ack` remains the only
+    confirmation path; flush never confirms on its own.
+  - `AA_PUBLISH_FAIL` → `android_achievements_apply_failure(name,
+    "publish_failed", now_epoch)`: entry stays `pending`, `attempts`
+    increments, `next_retry_epoch` gets bounded exponential backoff
+    (60s..3600s), and the loop continues with the next due entry.
+  - `AA_PUBLISH_UNVERIFIED` → `android_achievements_apply_failure(name,
+    "transport_unverified", now_epoch)` and the flush stops.
+  - Return codes: `AA_FLUSH_OK` (all due published, status `published`),
+    `AA_FLUSH_PARTIAL` (some confirmed, some failed; status `partial`),
+    `AA_FLUSH_FAILED` (all due failed or state write failed; status
+    `failed`), `AA_FLUSH_DEFERRED_UNVERIFIED` (deferred or transport turned
+    out unverified), and `AA_FLUSH_OK` with status `nothing-due` when a
+    verified transport is present but no pending entry is due.
+- Logs contain counts, error categories and the sanitized transport id only.
+  Achievement names are never logged, and publish `err` text is not logged or
+  stored (fixed categories only), so a misbehaving transport cannot leak
+  token/account material into logs or the state file.
+- Confirmed entries are never due, are never re-sent, and are never demoted
+  by later failures. Attempts/next_retry/state/last_error persist in the
+  atomic queue file across restarts (`ISAACACHQ1` format in
+  `isaac-achievements-queue-v1.txt`).
+
+**Backfill payload.** The queue stores only the definitions' stable
+`steam_name` keys (`The Baleful` for synthetic Tainted Lost id `484`,
+synthetic Lamb names for ids `41`, `221`, `239`, `348`), plus
+`state`/`attempts`/`next_retry_epoch`/`last_error` category. There is no
+`steamid`, token, email, local numeric id or personal path field in the
+queue, status or logs. Real-time capture and startup backfill share the same
+`enqueue()` path and are idempotent.
+
+**Mocked vs live.** `scripts/test_achievements.py` covers the transport
+interface, queue drain on publish success, failure/retry/backoff, confirmed
+entries not re-sent across flush/restart, unverified/missing transport doing
+no send, the synthetic Tainted Lost / The Lamb backfill payload, no-secret
+logs/queue/status, and static/JNI default-off wiring checks. All transport
+behavior in tests is an in-process C mock in the host harness: no network, no
+adb, no real token or save fixtures. Live CM exchange, protobuf acceptance
+and EMSG acknowledgement are **not** tested and remain deferred to Task 4.2 /
+issue #8 (`PLAN.md:180-183`, `README.md:242-244`).
+
+**Fallback when unverified.** With no verified transport (the default), the
+app records unlocks/backfill candidates locally, persists the queue, logs
+counts/categories only, and leaves every entry `pending`; it never claims a
+Steam-side unlock. `ISAAC_STEAM_SYNC=0` or a missing token keeps the same
+local-only behavior. When the transport is absent, unverified or failing, no
+entry is dropped and nothing is confirmed.
 
 ---
 

@@ -61,6 +61,31 @@ void android_achievements_set_log(android_achievement_log_fn fn, void *user) {
     g_log_user = user;
 }
 
+/* ---- injectable publish transport ---------------------------------------- */
+
+static android_achievement_transport g_transport;
+static int g_transport_installed;
+static char g_transport_id[AA_TRANSPORT_ID_MAX] = "";
+
+static void sanitize_category(char *dst, size_t cap, const char *src);
+
+void android_achievements_set_transport(const android_achievement_transport *transport) {
+    if (!transport || !transport->publish) {
+        memset(&g_transport, 0, sizeof g_transport);
+        g_transport_installed = 0;
+        g_transport_id[0] = 0;
+        return;
+    }
+    g_transport = *transport;
+    g_transport_installed = 1;
+    sanitize_category(g_transport_id, sizeof g_transport_id,
+                      transport->id && *transport->id ? transport->id : "custom");
+}
+
+static int transport_usable(void) {
+    return g_transport_installed && g_transport.verified && g_transport.publish;
+}
+
 static void ach_logf(const char *fmt, ...) {
     if (!g_log) return;
     char line[320];
@@ -1586,6 +1611,9 @@ static int queue_enqueue_mem(const char *steam_name) {
 
 void android_achievements_shutdown(void) {
     queue_clear();
+    memset(&g_transport, 0, sizeof g_transport);
+    g_transport_installed = 0;
+    g_transport_id[0] = 0;
     definitions_free_contents(&g_defs);
     g_defs_loaded = 0;
     g_payload_dir[0] = 0;
@@ -1977,22 +2005,116 @@ int android_achievements_flush_request(int64_t now_epoch, char *err, size_t errc
     }
     int due = 0;
     int waiting = 0;
+    int pending = 0;
+    int confirmed = 0;
     for (int i = 0; i < g_queue_count; ++i) {
         const android_achievement_queue_entry *e = &g_queue[i];
-        if (e->state == AA_QUEUE_CONFIRMED) continue;
+        if (e->state == AA_QUEUE_CONFIRMED) {
+            confirmed++;
+            continue;
+        }
+        pending++;
         if (entry_is_due(e, now_epoch)) due++;
         else waiting++;
     }
     if (local_only_mode()) {
         snprintf(g_last_flush_status, sizeof g_last_flush_status, "local-only");
         ach_logf("flush: deferred (local-only; due=%d waiting=%d)", due, waiting);
-    } else {
+        set_last_error(AA_DEFAULT_ERROR_CATEGORY);
+        return AA_FLUSH_DEFERRED_UNVERIFIED;
+    }
+    if (!transport_usable()) {
         snprintf(g_last_flush_status, sizeof g_last_flush_status, "deferred/unverified");
         ach_logf("flush: deferred/unverified (transport not verified; due=%d waiting=%d)",
                  due, waiting);
+        set_last_error(AA_DEFAULT_ERROR_CATEGORY);
+        return AA_FLUSH_DEFERRED_UNVERIFIED;
     }
-    set_last_error(AA_DEFAULT_ERROR_CATEGORY);
-    return AA_FLUSH_DEFERRED_UNVERIFIED;
+    if (due == 0) {
+        snprintf(g_last_flush_status, sizeof g_last_flush_status, "nothing-due");
+        ach_logf("flush: transport=%s due=0 waiting=%d ok=0 fail=0 unverified=0 "
+                 "pending=%d confirmed=%d",
+                 g_transport_id, waiting, pending, confirmed);
+        set_last_error(AA_DEFAULT_ERROR_CATEGORY);
+        return AA_FLUSH_OK;
+    }
+    android_achievement_names due_names;
+    int rc = android_achievements_queue_due_names(now_epoch, &due_names);
+    if (rc != AA_OK) {
+        set_last_error("queue");
+        set_err(err, errcap, "flush: due selection failed");
+        return rc;
+    }
+    int ok = 0, fail = 0, unverified = 0;
+    int state_failed = 0;
+    for (int i = 0; i < due_names.count; ++i) {
+        char perr[128] = "";
+        int prc = g_transport.publish(g_transport.user, due_names.names[i],
+                                      perr, sizeof perr);
+        if (prc == AA_PUBLISH_OK) {
+            if (android_achievements_apply_ack(due_names.names[i]) != AA_OK) {
+                fail++;
+                state_failed = 1;
+                break;
+            }
+            ok++;
+        } else if (prc == AA_PUBLISH_UNVERIFIED) {
+            if (android_achievements_apply_failure(due_names.names[i],
+                                                   "transport_unverified",
+                                                   now_epoch) != AA_OK) {
+                fail++;
+                state_failed = 1;
+                break;
+            }
+            unverified++;
+            break; /* transport not verified: stop this flush */
+        } else {
+            if (android_achievements_apply_failure(due_names.names[i],
+                                                   "publish_failed",
+                                                   now_epoch) != AA_OK) {
+                fail++;
+                state_failed = 1;
+                break;
+            }
+            fail++;
+        }
+    }
+    int attempted = due_names.count;
+    android_achievements_names_free(&due_names);
+    pending = 0;
+    confirmed = 0;
+    for (int i = 0; i < g_queue_count; ++i) {
+        if (g_queue[i].state == AA_QUEUE_CONFIRMED) confirmed++;
+        else pending++;
+    }
+    int flush_rc;
+    if (state_failed) {
+        snprintf(g_last_flush_status, sizeof g_last_flush_status, "failed");
+        flush_rc = AA_FLUSH_FAILED;
+        set_last_error("state");
+        set_err(err, errcap, "flush: state update failed");
+    } else if (ok > 0 && fail == 0 && unverified == 0) {
+        snprintf(g_last_flush_status, sizeof g_last_flush_status, "published");
+        flush_rc = AA_FLUSH_OK;
+        set_last_error(AA_DEFAULT_ERROR_CATEGORY);
+    } else if (ok > 0) {
+        snprintf(g_last_flush_status, sizeof g_last_flush_status, "partial");
+        flush_rc = AA_FLUSH_PARTIAL;
+        set_last_error(fail ? "publish_failed" : "transport_unverified");
+    } else if (unverified > 0) {
+        snprintf(g_last_flush_status, sizeof g_last_flush_status, "deferred/unverified");
+        flush_rc = AA_FLUSH_DEFERRED_UNVERIFIED;
+        set_last_error("transport_unverified");
+    } else {
+        snprintf(g_last_flush_status, sizeof g_last_flush_status, "failed");
+        flush_rc = AA_FLUSH_FAILED;
+        set_last_error("publish_failed");
+    }
+    ach_logf("flush: transport=%s due=%d waiting=%d ok=%d fail=%d unverified=%d "
+             "pending=%d confirmed=%d",
+             g_transport_id, attempted, waiting, ok, fail, unverified,
+             pending, confirmed);
+    return flush_rc;
 }
 
 int android_achievements_apply_ack(const char *steam_name) {
@@ -2063,7 +2185,7 @@ int android_achievements_status(android_achievement_status *out) {
     out->local_only = local_only_mode();
     out->network_sync_enabled = (g_network_sync_enabled && !sync_env_disabled()) ? 1 : 0;
     out->token_present = g_token_present ? 1 : 0;
-    out->transport_verified = 0; /* unverified until a live probe exists */
+    out->transport_verified = transport_usable() ? 1 : 0;
     out->state_corrupt_rejected = g_state_corrupt_rejected;
     out->last_added = g_last_added;
     out->last_skipped_unknown = g_last_skipped_unknown;

@@ -15,6 +15,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+import urllib.parse
 import zlib
 from pathlib import Path
 
@@ -464,6 +465,77 @@ static void print_queue(void) {
     }
 }
 
+static int g_mock_mode = 0; /* 0 ok, 1 fail all, 2 unverified result, 3 fail named, 4 unverified after first */
+static const char *g_mock_fail_name = NULL;
+static int g_mock_calls = 0;
+
+static int mock_publish(void *user, const char *steam_name, char *err, size_t errcap) {
+    (void)user;
+    int call_no = g_mock_calls++;
+    printf("publish\t%s\n", steam_name);
+    if (g_mock_mode == 1) {
+        if (err && errcap) snprintf(err, errcap, "mock failure");
+        return AA_PUBLISH_FAIL;
+    }
+    if (g_mock_mode == 2) {
+        if (err && errcap) snprintf(err, errcap, "mock unverified");
+        return AA_PUBLISH_UNVERIFIED;
+    }
+    if (g_mock_mode == 3 && g_mock_fail_name && !strcmp(steam_name, g_mock_fail_name)) {
+        if (err && errcap) snprintf(err, errcap, "mock failure");
+        return AA_PUBLISH_FAIL;
+    }
+    if (g_mock_mode == 4 && call_no >= 1) {
+        if (err && errcap) snprintf(err, errcap, "mock unverified");
+        return AA_PUBLISH_UNVERIFIED;
+    }
+    return AA_PUBLISH_OK;
+}
+
+static void install_mock_transport(const char *mode) {
+    g_mock_calls = 0;
+    if (!strcmp(mode, "none")) {
+        android_achievements_set_transport(NULL);
+        return;
+    }
+    android_achievement_transport tr;
+    memset(&tr, 0, sizeof tr);
+    if (!strcmp(mode, "null-publish")) {
+        tr.id = "mock-null-publish";
+        tr.verified = 1;
+        android_achievements_set_transport(&tr);
+        return;
+    }
+    if (!strcmp(mode, "fail")) {
+        tr.id = "mock-fail";
+        tr.verified = 1;
+        g_mock_mode = 1;
+    } else if (!strcmp(mode, "unverified-result")) {
+        tr.id = "mock-unverified-result";
+        tr.verified = 1;
+        g_mock_mode = 2;
+    } else if (!strcmp(mode, "unverified-transport")) {
+        tr.id = "mock-unverified-transport";
+        tr.verified = 0;
+        g_mock_mode = 0;
+    } else if (!strcmp(mode, "fail-one")) {
+        tr.id = "mock-fail-one";
+        tr.verified = 1;
+        g_mock_mode = 3;
+    } else if (!strcmp(mode, "unverified-second")) {
+        tr.id = "mock-unverified-second";
+        tr.verified = 1;
+        g_mock_mode = 4;
+    } else {
+        tr.id = "mock-ok";
+        tr.verified = 1;
+        g_mock_mode = 0;
+    }
+    tr.publish = mock_publish;
+    tr.user = NULL;
+    android_achievements_set_transport(&tr);
+}
+
 static void print_init(int argc, char **argv) {
     char err[256] = "";
     int net = argc > 3 ? atoi(argv[3]) : 0;
@@ -680,6 +752,23 @@ int main(int argc, char **argv) {
         print_queue();
         return 0;
     }
+    if (!strcmp(cmd, "flushm") && argc >= 7) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], atoi(argv[4]),
+                                                 atoi(argv[5]), err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            if (argc > 7) g_mock_fail_name = argv[7];
+            install_mock_transport(argv[6]);
+            rc = android_achievements_flush_request(strtoll(argv[3], NULL, 10),
+                                                    err, sizeof err);
+            printf("flush_rc=%d\n", rc);
+            if (err[0]) printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
     if (!strcmp(cmd, "due") && argc >= 4) {
         char err[256] = "";
         int rc = android_achievements_init_state(argv[2], 0, 0, err, sizeof err);
@@ -785,7 +874,7 @@ int main(int argc, char **argv) {
 def parse_output(text: str) -> dict[str, object]:
     info: dict[str, object] = {
         "logs": [], "entries": [], "defs": [], "names": [], "due_names": [],
-        "status": {}, "kv": {},
+        "publishes": [], "status": {}, "kv": {},
     }
     for line in text.splitlines():
         if not line:
@@ -794,6 +883,9 @@ def parse_output(text: str) -> dict[str, object]:
             info["logs"].append(line.split("\t", 1)[1])
             continue
         parts = line.split("\t")
+        if parts[0] == "publish" and len(parts) >= 2:
+            info["publishes"].append(parts[1])
+            continue
         if parts[0] == "entry" and len(parts) >= 6:
             info["entries"].append({
                 "name": parts[1],
@@ -1005,6 +1097,61 @@ class AchievementStaticTest(unittest.TestCase):
         self.assertEqual(_pgd_table_entry(1), 0x09073096,
                          "non-standard arithmetic-shift CRC table evidence")
         self.assertNotEqual(_pgd_table_entry(1), 0x77073096)
+
+    def test_header_declares_transport_interface(self) -> None:
+        text = ACH_H.read_text(encoding="utf-8")
+        self.assertIn("typedef struct android_achievement_transport", text)
+        self.assertIn("const char *id;", text)
+        self.assertIn("int verified;", text)
+        self.assertIn(
+            "int (*publish)(void *user, const char *steam_name, char *err, "
+            "size_t errcap);", text)
+        self.assertIn("void android_achievements_set_transport(", text)
+        self.assertIn("#define AA_PUBLISH_OK", text)
+        self.assertIn("#define AA_PUBLISH_FAIL", text)
+        self.assertIn("#define AA_PUBLISH_UNVERIFIED", text)
+        self.assertIn("#define AA_FLUSH_OK", text)
+        self.assertIn("#define AA_FLUSH_PARTIAL", text)
+        self.assertIn("#define AA_FLUSH_FAILED", text)
+        self.assertIn("default: none installed", text.lower())
+
+    def test_flush_confirms_only_on_publish_ok(self) -> None:
+        text = ACH_C.read_text(encoding="utf-8")
+        self.assertIn("void android_achievements_set_transport(", text)
+        self.assertIn("static int transport_usable(void)", text)
+        self.assertIn("if (prc == AA_PUBLISH_OK)", text)
+        ack_pos = text.index("android_achievements_apply_ack(due_names.names[i])")
+        ok_pos = text.index("if (prc == AA_PUBLISH_OK)")
+        self.assertLess(ok_pos, ack_pos,
+                        "apply_ack must be reached only from the publish-ok branch")
+        self.assertIn('android_achievements_apply_failure(due_names.names[i],\n'
+                      '                                                   "publish_failed"', text)
+        self.assertIn('"transport_unverified"', text)
+        self.assertNotIn("webapi", text.lower())
+
+    def test_jni_default_off_transport_wiring(self) -> None:
+        text = JNI_C.read_text(encoding="utf-8")
+        self.assertIn("android_achievements_set_transport(NULL);", text)
+        self.assertNotIn("android_achievements_set_transport(&", text,
+                         "Android must not install a verified transport by default")
+        self.assertNotIn("verified = 1", text)
+        self.assertIn("unverified", text)
+        self.assertIn("achievements_log_flush(\"startup\"", text)
+        self.assertIn("achievements_log_flush(\"clean-quit\"", text)
+        self.assertIn("st.pending, st.confirmed", text)
+
+    def test_docs_transport_and_deferred_probe(self) -> None:
+        text = (REPO_ROOT / "docs" / "steam-achievements.md").read_text(encoding="utf-8")
+        self.assertIn("android_achievement_transport", text)
+        self.assertIn("android_achievements_set_transport", text)
+        self.assertIn("AA_PUBLISH_OK", text)
+        self.assertIn("publish_failed", text)
+        self.assertIn("transport_unverified", text)
+        self.assertIn("Task 4.2", text)
+        self.assertIn("issue #8", text)
+        self.assertIn("steam_name", text)
+        self.assertNotIn("/home/", text, "personal absolute path in docs")
+        self.assertIn("android_achievements.c", text)
 
 
 class AchievementCoreCTest(unittest.TestCase):
@@ -1825,6 +1972,315 @@ class AchievementCoreCTest(unittest.TestCase):
         for line in again["logs"]:
             self.assertNotIn("The Baleful", line)
             self.assertNotIn("Synthetic Lamb", line)
+
+    def test_mocked_transport_publish_success_drains_queue(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves",
+            {1: make_save((41, 221, 239, 348, 484))})
+        state = self._case_dir / "state"
+        state.mkdir()
+        expected = ["Synthetic Lamb One", "Synthetic Lamb Two",
+                    "Synthetic Lamb Three", "Synthetic Lamb Four", "The Baleful"]
+        _, info = self.run_tool("backfill", state, payload, saves, 1, 1)
+        self.assertEqual(info["kv"]["queue_count"], "5")
+        self.assertEqual([e["name"] for e in info["entries"]], expected)
+
+        combined, flushed = self.run_tool("flushm", state, 1000, 1, 1, "ok")
+        self.assertEqual(flushed["kv"]["flush_rc"], "0")
+        self.assertEqual(flushed["publishes"], expected,
+                         "publish called once per due pending entry")
+        self.assertEqual(flushed["status"]["verified"], "1")
+        self.assertEqual(flushed["status"]["confirmed"], "5")
+        self.assertEqual(flushed["status"]["pending"], "0")
+        self.assertEqual(flushed["status"]["last_flush"], "published")
+        for entry in flushed["entries"]:
+            self.assertEqual(entry["state"], "confirmed")
+            self.assertEqual(entry["attempts"], 0)
+            self.assertEqual(entry["next_retry"], 0)
+            self.assertEqual(entry["last_error"], "none")
+        self.assertTrue(any("ok=5" in line and "confirmed=5" in line
+                            for line in flushed["logs"]),
+                        "flush must log counts only")
+        for line in flushed["logs"]:
+            self.assertNotIn("The Baleful", line)
+            self.assertNotIn("Synthetic Lamb", line)
+        self.assertNotIn("mock failure", combined)
+        self.assertNotIn("mock unverified", combined)
+
+        # A second flush has nothing due: no publish calls, no re-send.
+        _, again = self.run_tool("flushm", state, 2000, 1, 1, "ok")
+        self.assertEqual(again["kv"]["flush_rc"], "0")
+        self.assertEqual(again["publishes"], [])
+        self.assertEqual(again["status"]["last_flush"], "nothing-due")
+        self.assertEqual(again["status"]["confirmed"], "5")
+
+        # Restart keeps confirmed entries and never re-sends them.
+        _, restarted = self.run_tool("restart", state, 1, 1)
+        self.assertEqual(restarted["kv"]["reload_rc"], "0")
+        self.assertEqual(restarted["status"]["confirmed"], "5")
+        _, after_restart = self.run_tool("flushm", state, 3000, 1, 1, "ok")
+        self.assertEqual(after_restart["publishes"], [])
+        self.assertEqual(after_restart["status"]["confirmed"], "5")
+
+        # Re-running backfill after transport confirmation proves confirmed
+        # entries are neither re-added nor reset to pending.
+        _, backfilled_again = self.run_tool("backfill", state, payload, saves, 1, 1)
+        self.assertEqual(backfilled_again["kv"]["queue_count"], "5")
+        self.assertEqual(backfilled_again["status"]["last_added"], "0")
+        self.assertEqual(backfilled_again["status"]["confirmed"], "5")
+        self.assertTrue(all(e["state"] == "confirmed"
+                            for e in backfilled_again["entries"]))
+        _, after_backfill = self.run_tool("flushm", state, 3500, 1, 1, "ok")
+        self.assertEqual(after_backfill["publishes"], [])
+
+        # A newly enqueued entry is the only thing published on the next flush.
+        self.run_tool("enqueue", state, "Late Entry")
+        _, late = self.run_tool("flushm", state, 4000, 1, 1, "ok")
+        self.assertEqual(late["publishes"], ["Late Entry"])
+        self.assertEqual(late["status"]["confirmed"], "6")
+        self.assertEqual(late["status"]["pending"], "0")
+
+    def test_mocked_transport_failure_queues_and_retries(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves", {1: make_save((41, 484))})
+        state = self._case_dir / "state"
+        state.mkdir()
+        self.run_tool("backfill", state, payload, saves, 1, 1)
+
+        _, failed = self.run_tool("flushm", state, 1000, 1, 1, "fail")
+        self.assertEqual(failed["kv"]["flush_rc"], "3")
+        self.assertEqual(failed["publishes"], ["Synthetic Lamb One", "The Baleful"])
+        self.assertEqual(failed["status"]["confirmed"], "0")
+        self.assertEqual(failed["status"]["pending"], "2")
+        self.assertEqual(failed["status"]["last_flush"], "failed")
+        for entry in failed["entries"]:
+            self.assertEqual(entry["state"], "pending")
+            self.assertEqual(entry["attempts"], 1)
+            self.assertEqual(entry["next_retry"], 1060)
+            self.assertEqual(entry["last_error"], "publish_failed")
+
+        # Failure state survives a shutdown/reload cycle unchanged.
+        _, restarted = self.run_tool("restart", state, 1, 1)
+        self.assertEqual(restarted["kv"]["reload_rc"], "0")
+        self.assertEqual(restarted["kv"]["first_count"], "2")
+        self.assertEqual(restarted["status"]["confirmed"], "0")
+        self.assertEqual(restarted["status"]["pending"], "2")
+        for entry in restarted["entries"]:
+            self.assertEqual(entry["state"], "pending")
+            self.assertEqual(entry["attempts"], 1)
+            self.assertEqual(entry["next_retry"], 1060)
+            self.assertEqual(entry["last_error"], "publish_failed")
+
+        # Before next_retry_epoch nothing is due and nothing is re-sent.
+        _, waiting = self.run_tool("flushm", state, 1059, 1, 1, "fail")
+        self.assertEqual(waiting["publishes"], [])
+        self.assertEqual(waiting["status"]["last_flush"], "nothing-due")
+        for entry in waiting["entries"]:
+            self.assertEqual(entry["attempts"], 1)
+            self.assertEqual(entry["next_retry"], 1060)
+
+        # At the boundary the entries retry; backoff doubles and stays bounded.
+        _, retried = self.run_tool("flushm", state, 1060, 1, 1, "fail")
+        self.assertEqual(retried["publishes"], ["Synthetic Lamb One", "The Baleful"])
+        for entry in retried["entries"]:
+            self.assertEqual(entry["attempts"], 2)
+            self.assertEqual(entry["next_retry"], 1180)
+            self.assertEqual(entry["state"], "pending")
+
+        # Success at the next due epoch confirms both and drains the queue.
+        _, ok = self.run_tool("flushm", state, 1180, 1, 1, "ok")
+        self.assertEqual(ok["kv"]["flush_rc"], "0")
+        self.assertEqual(ok["publishes"], ["Synthetic Lamb One", "The Baleful"])
+        self.assertEqual(ok["status"]["confirmed"], "2")
+        self.assertEqual(ok["status"]["pending"], "0")
+        self.assertEqual(ok["status"]["last_flush"], "published")
+        _, no_resend = self.run_tool("flushm", state, 10**9, 1, 1, "ok")
+        self.assertEqual(no_resend["publishes"], [])
+
+    def test_mocked_transport_partial_and_unverified_paths(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves", {1: make_save((41, 484))})
+
+        # Partial: one entry fails, the other is confirmed.
+        state = self._case_dir / "state_partial"
+        state.mkdir()
+        self.run_tool("backfill", state, payload, saves, 1, 1)
+        _, partial = self.run_tool("flushm", state, 1000, 1, 1, "fail-one",
+                                   "The Baleful")
+        self.assertEqual(partial["kv"]["flush_rc"], "2")
+        self.assertEqual(partial["publishes"], ["Synthetic Lamb One", "The Baleful"])
+        by_name = {e["name"]: e for e in partial["entries"]}
+        self.assertEqual(by_name["Synthetic Lamb One"]["state"], "confirmed")
+        self.assertEqual(by_name["The Baleful"]["state"], "pending")
+        self.assertEqual(by_name["The Baleful"]["attempts"], 1)
+        self.assertEqual(by_name["The Baleful"]["next_retry"], 1060)
+        self.assertEqual(by_name["The Baleful"]["last_error"], "publish_failed")
+        self.assertEqual(partial["status"]["last_flush"], "partial")
+        self.assertEqual(partial["status"]["confirmed"], "1")
+        self.assertEqual(partial["status"]["pending"], "1")
+        self.assertEqual(partial["status"]["last_error"], "publish_failed")
+
+        # Publish returns UNVERIFIED: entry stays pending, flush stops.
+        state2 = self._case_dir / "state_unverified_result"
+        state2.mkdir()
+        self.run_tool("backfill", state2, payload, saves, 1, 1)
+        _, unver = self.run_tool("flushm", state2, 1000, 1, 1,
+                                 "unverified-result")
+        self.assertEqual(unver["kv"]["flush_rc"], "1")
+        self.assertEqual(unver["publishes"], ["Synthetic Lamb One"])
+        by_name = {e["name"]: e for e in unver["entries"]}
+        self.assertEqual(by_name["Synthetic Lamb One"]["state"], "pending")
+        self.assertEqual(by_name["Synthetic Lamb One"]["attempts"], 1)
+        self.assertEqual(by_name["Synthetic Lamb One"]["next_retry"], 1060)
+        self.assertEqual(by_name["Synthetic Lamb One"]["last_error"],
+                         "transport_unverified")
+        self.assertEqual(by_name["The Baleful"]["state"], "pending")
+        self.assertEqual(by_name["The Baleful"]["attempts"], 0)
+        self.assertEqual(unver["status"]["confirmed"], "0")
+        self.assertEqual(unver["status"]["last_flush"], "deferred/unverified")
+        self.assertEqual(unver["status"]["last_error"], "transport_unverified")
+
+        # Installed but unverified transport: publish is never called.
+        state3 = self._case_dir / "state_unverified_transport"
+        state3.mkdir()
+        self.run_tool("backfill", state3, payload, saves, 1, 1)
+        _, tr_unver = self.run_tool("flushm", state3, 1000, 1, 1,
+                                    "unverified-transport")
+        self.assertEqual(tr_unver["kv"]["flush_rc"], "1")
+        self.assertEqual(tr_unver["publishes"], [])
+        self.assertEqual(tr_unver["status"]["verified"], "0")
+        self.assertEqual(tr_unver["status"]["last_flush"], "deferred/unverified")
+        for entry in tr_unver["entries"]:
+            self.assertEqual(entry["state"], "pending")
+            self.assertEqual(entry["attempts"], 0)
+            self.assertEqual(entry["next_retry"], 0)
+
+        # No transport installed: same default-off deferred behavior.
+        state4 = self._case_dir / "state_none"
+        state4.mkdir()
+        self.run_tool("backfill", state4, payload, saves, 1, 1)
+        _, none = self.run_tool("flushm", state4, 1000, 1, 1, "none")
+        self.assertEqual(none["kv"]["flush_rc"], "1")
+        self.assertEqual(none["publishes"], [])
+        self.assertEqual(none["status"]["verified"], "0")
+        self.assertEqual(none["status"]["last_flush"], "deferred/unverified")
+        for entry in none["entries"]:
+            self.assertEqual(entry["state"], "pending")
+            self.assertEqual(entry["attempts"], 0)
+
+        # A transport with verified == 1 but a NULL publish callback is
+        # treated exactly like no transport.
+        state5 = self._case_dir / "state_null_publish"
+        state5.mkdir()
+        self.run_tool("backfill", state5, payload, saves, 1, 1)
+        _, nullpub = self.run_tool("flushm", state5, 1000, 1, 1, "null-publish")
+        self.assertEqual(nullpub["kv"]["flush_rc"], "1")
+        self.assertEqual(nullpub["publishes"], [])
+        self.assertEqual(nullpub["status"]["verified"], "0")
+        self.assertEqual(nullpub["status"]["last_flush"], "deferred/unverified")
+        self.assertEqual(nullpub["status"]["confirmed"], "0")
+        for entry in nullpub["entries"]:
+            self.assertEqual(entry["state"], "pending")
+            self.assertEqual(entry["attempts"], 0)
+
+        # A verified transport must not publish while local-only is forced.
+        state6 = self._case_dir / "state_local_only_transport"
+        state6.mkdir()
+        self.run_tool("backfill", state6, payload, saves, 1, 1)
+        _, local = self.run_tool("flushm", state6, 1000, 1, 1, "ok",
+                                 env={"ISAAC_STEAM_SYNC": "0"})
+        self.assertEqual(local["kv"]["flush_rc"], "1")
+        self.assertEqual(local["publishes"], [])
+        self.assertEqual(local["status"]["local_only"], "1")
+        self.assertEqual(local["status"]["verified"], "1")
+        self.assertEqual(local["status"]["last_flush"], "local-only")
+        self.assertEqual(local["status"]["confirmed"], "0")
+        for entry in local["entries"]:
+            self.assertEqual(entry["state"], "pending")
+            self.assertEqual(entry["attempts"], 0)
+
+        # OK followed by UNVERIFIED is partial and stops before later entries.
+        saves3 = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves3", {1: make_save((41, 221, 484))})
+        state7 = self._case_dir / "state_mixed_unverified"
+        state7.mkdir()
+        self.run_tool("backfill", state7, payload, saves3, 1, 1)
+        mixed_raw, mixed = self.run_tool("flushm", state7, 1000, 1, 1,
+                                         "unverified-second")
+        self.assertEqual(mixed["kv"]["flush_rc"], "2")
+        self.assertEqual(mixed["publishes"],
+                         ["Synthetic Lamb One", "Synthetic Lamb Two"])
+        by_name = {e["name"]: e for e in mixed["entries"]}
+        self.assertEqual(by_name["Synthetic Lamb One"]["state"], "confirmed")
+        self.assertEqual(by_name["Synthetic Lamb One"]["attempts"], 0)
+        self.assertEqual(by_name["Synthetic Lamb Two"]["state"], "pending")
+        self.assertEqual(by_name["Synthetic Lamb Two"]["attempts"], 1)
+        self.assertEqual(by_name["Synthetic Lamb Two"]["next_retry"], 1060)
+        self.assertEqual(by_name["Synthetic Lamb Two"]["last_error"],
+                         "transport_unverified")
+        self.assertEqual(by_name["The Baleful"]["state"], "pending")
+        self.assertEqual(by_name["The Baleful"]["attempts"], 0)
+        self.assertEqual(by_name["The Baleful"]["next_retry"], 0)
+        self.assertEqual(mixed["status"]["confirmed"], "1")
+        self.assertEqual(mixed["status"]["pending"], "2")
+        self.assertEqual(mixed["status"]["last_flush"], "partial")
+        self.assertEqual(mixed["status"]["last_error"], "transport_unverified")
+        self.assertNotIn("mock unverified", mixed_raw)
+
+    def test_backfill_payload_and_no_secrets_with_transport(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves",
+            {1: make_save((41, 221, 239, 348, 484)), 2: make_save(())})
+        state = self._case_dir / "state"
+        state.mkdir()
+        secret_id = "-".join(("fixture", "steamid", "not", "real"))
+        secret_token = "-".join(("fixture", "token", "not", "real"))
+        (state / "steam-token.txt").write_text(
+            f"steamid={secret_id}\ntoken={secret_token}\n", encoding="utf-8")
+
+        backfill_raw, info = self.run_tool("backfill", state, payload, saves, 1, 1)
+        expected = ["Synthetic Lamb One", "Synthetic Lamb Two",
+                    "Synthetic Lamb Three", "Synthetic Lamb Four", "The Baleful"]
+        self.assertEqual(info["kv"]["queue_count"], "5")
+        self.assertEqual([e["name"] for e in info["entries"]], expected,
+                         "backfill payload must use stable steam_name keys only")
+        qtext = (state / "isaac-achievements-queue-v1.txt").read_text(encoding="utf-8")
+        self.assertTrue(qtext.startswith("ISAACACHQ1\n"))
+        stored_keys = []
+        for line in qtext.splitlines()[1:]:
+            fields = line.split("\t")
+            self.assertEqual(len(fields), 5)
+            self.assertIn(fields[0], ("pending", "confirmed"))
+            stored_keys.append(urllib.parse.unquote(fields[4]))
+        self.assertEqual(stored_keys, expected,
+                         "queue key must be a stable steam_name, not a local id")
+
+        flush_raw, flushed = self.run_tool("flushm", state, 5000, 1, 1, "ok")
+        self.assertEqual(flushed["publishes"], expected)
+        self.assertEqual(flushed["status"]["confirmed"], "5")
+
+        combined = backfill_raw + flush_raw
+        self.assertNotIn(secret_id, combined)
+        self.assertNotIn(secret_token, combined)
+        qtext2 = (state / "isaac-achievements-queue-v1.txt").read_text(encoding="utf-8")
+        self.assertNotIn(secret_id, qtext2)
+        self.assertNotIn(secret_token, qtext2)
+        self.assertNotIn("steamid", qtext2.lower())
+        self.assertNotIn("token=", qtext2.lower())
+        for line in info["logs"] + flushed["logs"]:
+            self.assertNotIn(secret_id, line)
+            self.assertNotIn(secret_token, line)
+            self.assertNotIn("The Baleful", line)
+            self.assertNotIn("Synthetic Lamb", line)
+            self.assertNotIn("steamid", line.lower())
+            self.assertNotIn("token=", line.lower())
+        status_text = " ".join(f"{k}={v}" for k, v in flushed["status"].items())
+        self.assertNotIn(secret_id, status_text)
+        self.assertNotIn(secret_token, status_text)
 
 
 if __name__ == "__main__":

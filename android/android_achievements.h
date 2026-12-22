@@ -4,8 +4,9 @@
  * guest/resources/packed -> resources/achievements.xml) and the local
  * persistentgamedataN.dat files are
  * the only sources of achievement names and local unlocked state. Nothing in
- * this API reads a token or sends network traffic; the flush entry point is a
- * deliberate deferred/unverified stub until the verified transport exists.
+ * this API reads a token or opens a network connection; publishing goes
+ * through an injectable transport callback that the host installs only when a
+ * verified transport exists (default: none installed, network sends disabled).
  *
  * All parsers are bounded and reject malformed input without partial unlocks.
  * Queued keys are the definitions' stable steam_name values, never local ids.
@@ -49,10 +50,30 @@ extern "C" {
 #define AA_QUEUE_PENDING 0
 #define AA_QUEUE_CONFIRMED 1
 
-/* Flush result: transport calls are deliberately deferred/unverified. */
+/* Flush result codes. AA_FLUSH_DEFERRED_UNVERIFIED is also returned for the
+ * local-only path (no network sync, no token, or ISAAC_STEAM_SYNC=0). */
+#define AA_FLUSH_OK 0
 #define AA_FLUSH_DEFERRED_UNVERIFIED 1
+#define AA_FLUSH_PARTIAL 2
+#define AA_FLUSH_FAILED 3
 
 #define AA_DEFAULT_ERROR_CATEGORY "none"
+#define AA_TRANSPORT_ID_MAX 32
+
+/* Injectable publish transport. The callback returns one of the result codes
+ * below; only AA_PUBLISH_OK may confirm a queue entry. The id is a short
+ * non-secret label used in logs (sanitized before logging); the transport is
+ * treated as disabled unless verified is non-zero. */
+#define AA_PUBLISH_OK 0
+#define AA_PUBLISH_FAIL 1
+#define AA_PUBLISH_UNVERIFIED 2
+
+typedef struct android_achievement_transport {
+    const char *id;
+    int verified;
+    int (*publish)(void *user, const char *steam_name, char *err, size_t errcap);
+    void *user;
+} android_achievement_transport;
 
 typedef struct {
     int id;
@@ -108,6 +129,12 @@ typedef struct {
 
 typedef void (*android_achievement_log_fn)(void *user, const char *line);
 void android_achievements_set_log(android_achievement_log_fn fn, void *user);
+
+/* Installs the publish transport (copied by value; pass NULL to clear).
+ * Default is no transport installed: flush_request stays local-only/deferred
+ * and never sends anything. A transport with verified == 0 or without a
+ * publish callback is treated the same as no transport. */
+void android_achievements_set_transport(const android_achievement_transport *transport);
 
 /* Parser / mapping API (offline, deterministic).
  *
@@ -172,8 +199,16 @@ int android_achievements_enqueue(const char *steam_name, char *err, size_t errca
  *     (60s .. 3600s). attempts, next_retry_epoch, state and last_error persist
  *     across process restarts in the atomic state file.
  *   - android_achievements_flush_request() evaluates due vs waiting-backoff
- *     counts and logs counts only; it never marks entries confirmed and never
- *     clears attempts. Only an explicit transport acknowledgement
+ *     counts. With no installed verified transport (the default) it logs
+ *     counts only and returns AA_FLUSH_DEFERRED_UNVERIFIED; it never marks
+ *     entries confirmed and never clears attempts. When a verified transport
+ *     is installed it calls publish() once per due pending entry (respecting
+ *     next_retry_epoch), calls android_achievements_apply_ack() only for
+ *     AA_PUBLISH_OK, and android_achievements_apply_failure() for
+ *     AA_PUBLISH_FAIL (category publish_failed) or AA_PUBLISH_UNVERIFIED
+ *     (category transport_unverified; the flush stops). Logs counts,
+ *     categories and the sanitized transport id only, never entry names.
+ *     Only an explicit transport acknowledgement
  *     (android_achievements_apply_ack) may confirm an entry.
  *
  * android_achievements_due_count() returns the number of due pending entries

@@ -209,6 +209,21 @@ static void achievements_log(void *user, const char *line) {
     fflush(stderr);
 }
 
+static void achievements_log_flush(const char *stage, int rc) {
+    android_achievement_status st;
+    if (android_achievements_status(&st) != AA_OK) {
+        fprintf(stderr, "[achievements] %s flush rc=%d (status unavailable)\n",
+                stage, rc);
+        fflush(stderr);
+        return;
+    }
+    fprintf(stderr, "[achievements] %s flush rc=%d pending=%d confirmed=%d "
+                    "local_only=%d verified=%d\n",
+            stage, rc, st.pending, st.confirmed, st.local_only,
+            st.transport_verified);
+    fflush(stderr);
+}
+
 static int is_persistent_save_path(const char *path) {
     if (!path || !*path) return 0;
     const char *base = path;
@@ -661,6 +676,14 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
      * remains local-only without a token or with ISAAC_STEAM_SYNC=0. The
      * persist observer is only installed when state init succeeds. */
     android_achievements_set_log(achievements_log, NULL);
+    /* No verified achievement transport is installed by default. The CM
+     * achievement framing (Player.* / ClientGetUserStats /
+     * ClientStoreUserStats2) is unverified (docs/steam-achievements.md §2.3),
+     * so flush_request stays local-only/deferred: no network achievement call
+     * happens and nothing is marked confirmed. A verified transport can be
+     * installed later with android_achievements_set_transport() over the
+     * existing token/SteamTls session path once a live probe exists. */
+    android_achievements_set_transport(NULL);
     int ach_ready = 0;
     {
         char aerr[128] = "";
@@ -681,8 +704,9 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
                 fflush(stderr);
             }
             char ferr[128] = "";
-            (void)android_achievements_flush_request((int64_t)time(NULL),
-                                                     ferr, sizeof ferr);
+            int frc = android_achievements_flush_request((int64_t)time(NULL),
+                                                         ferr, sizeof ferr);
+            achievements_log_flush("startup", frc);
         }
     }
     if (ach_ready) isaac_fs_set_persist_observer(android_save_observer);
@@ -703,8 +727,9 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
             fflush(stderr);
         }
         char ferr[128] = "";
-        (void)android_achievements_flush_request((int64_t)time(NULL),
-                                                 ferr, sizeof ferr);
+        int frc = android_achievements_flush_request((int64_t)time(NULL),
+                                                     ferr, sizeof ferr);
+        achievements_log_flush("clean-quit", frc);
     }
     android_achievements_shutdown();
 
