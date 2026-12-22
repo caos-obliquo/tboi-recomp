@@ -153,7 +153,8 @@ files and manifest permissions.
 
 ## Current state
 
-The current release adds the public documentation and the R/CTL controls.
-Remaining work is tracked in the issue tracker: the browsing-style touch HUD,
-real-token Steam Cloud verification, the latest-version checker and
-achievements support.
+The current release adds the public documentation, the R/CTL controls and the
+browsing-style touch HUD (floating sticks, tappable HUD, item bar, tap/swipe
+menus). Remaining work is tracked in the issue tracker: on-device verification
+and refreshed screenshots for the touch HUD, real-token Steam Cloud
+verification, the latest-version checker and achievements support.

@@ -35,8 +35,17 @@ jobs:
             exit 1
           fi
 
+      - name: Reject tracked game-derived HUD assets
+        run: |
+          bad="$(git ls-files | grep -Ei '(^|/)hud-assets/|(^|/)hud-[^/]*\.(png|fnt)$|(^|/)hud\.json$' || true)"
+          if [ -n "$bad" ]; then
+            echo "Unexpected tracked game-derived HUD asset paths:"
+            echo "$bad"
+            exit 1
+          fi
+
       - name: Python syntax check
-        run: python3 -m py_compile android/build_android.py scripts/verify-apk.py scripts/make_icon.py
+        run: python3 -m py_compile android/build_android.py scripts/verify-apk.py scripts/make_icon.py scripts/make_hud_assets.py
 
       - name: Shell syntax check
         run: bash -n scripts/*.sh

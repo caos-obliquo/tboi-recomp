@@ -3,6 +3,16 @@
 ## [Unreleased]
 
 ### Added
+- Browsing-of-isaac-style touch HUD (`ControlsView.java` + `NativeBridge.readGameState`):
+  floating left/right sticks drawn only under the thumb (no permanent circles),
+  bottom-centre item bar (active item + charge, pocket card/pill/active,
+  trinket, bombs) with tap/hold gestures, tappable in-game HUD regions
+  (minimap, pause paper, active item, trinket, pocket), and direct menu
+  tap/swipe with a corner BACK control. Pad buttons, R/CTL and physical
+  gamepads/keyboards remain available.
+- `docs/touch-hud.md` — touch layout and the verified 1.9.7.20.J514 memory
+  offsets (Game `0x00c9a5f8`, Manager `0x00c9b194`, MenuManager `0x00c9b9a4`,
+  Player active/pocket/trinket/bomb fields) used by the HUD state reader.
 - `HISTORY.md` — project history from the first lift through the public release.
 - `SECURITY.md` — private vulnerability reporting and sensitive-data policy.
 - Full credits for all base projects and reference work: the-browsing-of-isaac,

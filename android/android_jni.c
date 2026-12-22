@@ -210,21 +210,279 @@ Java_org_tboi_recomp_NativeBridge_requestQuit(JNIEnv *env, jclass cls) {
     isaac_native_request_quit();
 }
 
-/* MenuManager* global and its screen id (+0x40) for the 1.9.7.20 build
- * (MenuManager::Init loads the pointer at 0x00c9b9a4 and clears [mgr+0x40]). */
+/* ---- 1.9.7.20.J514 state offsets -----------------------------------------
+ * Each offset below was checked against inputs/isaac-ng.exe.unpacked.exe
+ * (sha256 b29ce1c1...fd79ace) by disassembly; none is taken from the older
+ * 1.9.7.17 web lift (whose globals differ):
+ *   Game*        0x00c9a5f8 - 0x004304a8 loads it before walking +0x1baa8
+ *   Manager*     0x00c9b194 - 0x006f1a70 uses it for ItemConfig at +0x2a6d4
+ *   MenuManager* 0x00c9b9a4 - screen id at +0x40 (existing credit overlay)
+ *   Player vector Game+0x1baa8 (begin) / +0x1baaac (end)
+ *   ActiveItemDesc[4] Player+0x1580, stride 0x20:
+ *     id +0x00, charge +0x08 (getter 0x0050c470 shifts slot <<5),
+ *     max charges +0x1c (0x005c5cee copies ItemConfig item+0x74 there)
+ *   PocketItem[4] Player+0x17a0, stride 0x08: id +0, kind +4
+ *   Trinket[2] Player+0x16c0 (0x005c432a / 0x005c4759), stride 4
+ *   Bombs Player+0x1364 (0x00430c32); golden bomb byte Player+0x1361
+ *
+ * readGameState schema v1 (ANDROID_STATE_LEN ints, fixed indices):
+ *   [0]       in-run flag (derived; see android_screen_is_menu)
+ *   [1]       MenuManager screen id (0 when unavailable)
+ *   [2]       players-vector count (0..ANDROID_MAX_PLAYERS)
+ *   [3..6]    player pointer 0..3 (0 if absent or outside guest memory)
+ *   [7]       capability mask (ANDROID_STATE_CAP_*; gated bits stay 0)
+ *   [8..21]   parity fields whose 1.9.7.20.J514 offsets are NOT verified;
+ *             never read from guest memory, always written as 0:
+ *             menu viewY/save/game/options cursor, character seed/difficulty/
+ *             cursor, pause state/cursor/options cursor/options scroll,
+ *             Manager HUD offset/rumble/better-twins
+ *   [22 + p*30 + ...] per-player block for p = 0..3:
+ *             +0 player type (gated, 0), +1 dead flag (gated, 0),
+ *             +2  active[4] x {id, charge, max, charge flags(gated, 0)},
+ *             +18 pocket[4] x {id, kind},
+ *             +26 trinket[2], +28 bombs, +29 golden bomb flag
+ * Anything not backed by the verified table above (including player types /
+ * twin role, pause and menu cursors, charge type/timed flags, Manager options)
+ * is gated: the indices exist so the layout never shifts, but they are never
+ * populated. See docs/touch-hud.md for the evidence and gating table.
+ */
 extern uint8_t *recomp_mem_base;
-#define ANDROID_MENU_MGR_PTR 0x00c9b9a4u
-#define ANDROID_GUEST_LIMIT  0x4c100000u
+#define ANDROID_MENU_MGR_PTR  0x00c9b9a4u
+#define ANDROID_GAME_PTR      0x00c9a5f8u
+#define ANDROID_MGR_PTR       0x00c9b194u
+#define ANDROID_GUEST_LIMIT   0x4c100000u
+#define ANDROID_GAME_PLAYERS  0x1baa8u
+#define ANDROID_GAME_SPAN     0x1bab0u   /* through players end + 4 */
+#define ANDROID_P_ACTIVES     0x1580u
+#define ANDROID_ACTIVE_STRIDE 0x20u
+#define ANDROID_ACTIVE_ID     0x00u
+#define ANDROID_ACTIVE_CHARGE 0x08u
+#define ANDROID_ACTIVE_MAX    0x1cu
+#define ANDROID_ACTIVE_COUNT  4u
+#define ANDROID_P_POCKETS     0x17a0u
+#define ANDROID_POCKET_STRIDE 0x08u
+#define ANDROID_POCKET_ID     0x00u
+#define ANDROID_POCKET_KIND   0x04u
+#define ANDROID_POCKET_COUNT  4u
+#define ANDROID_P_TRINKETS    0x16c0u
+#define ANDROID_TRINKET_STRIDE 4u
+#define ANDROID_TRINKET_COUNT 2u
+#define ANDROID_P_BOMBS       0x1364u
+#define ANDROID_P_GOLDEN_BOMB 0x1361u
+#define ANDROID_PLAYER_SPAN   0x17c0u    /* highest byte read: pockets[3].kind */
+
+#define ANDROID_MAX_PLAYERS   4u
+#define ANDROID_STATE_PLAYER_STRIDE 30
+#define ANDROID_STATE_PLAYER_BASE   22
+#define ANDROID_STATE_LEN     (ANDROID_STATE_PLAYER_BASE + \
+                               ANDROID_STATE_PLAYER_STRIDE * (int)ANDROID_MAX_PLAYERS)
+
+/* readGameState schema indices (mirrored in NativeBridge.java). */
+#define ANDROID_STATE_IDX_IN_RUN       0
+#define ANDROID_STATE_IDX_MENU_SCREEN  1
+#define ANDROID_STATE_IDX_PLAYER_COUNT 2
+#define ANDROID_STATE_IDX_PLAYER_PTR   3
+#define ANDROID_STATE_IDX_CAPS         7
+#define ANDROID_STATE_IDX_MENU_VIEW_Y      8   /* gated */
+#define ANDROID_STATE_IDX_MENU_SAVE_CURSOR 9   /* gated */
+#define ANDROID_STATE_IDX_MENU_GAME_CURSOR 10  /* gated */
+#define ANDROID_STATE_IDX_MENU_OPT_CURSOR  11  /* gated */
+#define ANDROID_STATE_IDX_CHAR_SEED    12      /* gated */
+#define ANDROID_STATE_IDX_CHAR_DIFF    13      /* gated */
+#define ANDROID_STATE_IDX_CHAR_CURSOR  14      /* gated */
+#define ANDROID_STATE_IDX_PAUSE_STATE  15      /* gated */
+#define ANDROID_STATE_IDX_PAUSE_CURSOR 16      /* gated */
+#define ANDROID_STATE_IDX_PAUSE_OPT_CURSOR 17  /* gated */
+#define ANDROID_STATE_IDX_PAUSE_OPT_SCROLL 18  /* gated */
+#define ANDROID_STATE_IDX_HUD_OFFSET   19      /* gated */
+#define ANDROID_STATE_IDX_RUMBLE       20      /* gated */
+#define ANDROID_STATE_IDX_BETTER_TWINS 21      /* gated */
+
+#define ANDROID_STATE_P_TYPE    0   /* gated */
+#define ANDROID_STATE_P_DEAD    1   /* gated */
+#define ANDROID_STATE_P_ACTIVE  2   /* 4 slots x 4 ints */
+#define ANDROID_STATE_P_ACTIVE_STRIDE 4
+#define ANDROID_STATE_P_ACTIVE_ID     0
+#define ANDROID_STATE_P_ACTIVE_CHARGE 1
+#define ANDROID_STATE_P_ACTIVE_MAX    2
+#define ANDROID_STATE_P_ACTIVE_FLAGS  3   /* gated */
+#define ANDROID_STATE_P_POCKET  18  /* 4 slots x 2 ints */
+#define ANDROID_STATE_P_POCKET_STRIDE 2
+#define ANDROID_STATE_P_POCKET_ID     0
+#define ANDROID_STATE_P_POCKET_KIND   1
+#define ANDROID_STATE_P_TRINKET 26  /* 2 ints */
+#define ANDROID_STATE_P_BOMBS   28
+#define ANDROID_STATE_P_GOLDEN  29
+
+/* Capability bits: set only for groups populated from verified offsets. */
+#define ANDROID_STATE_CAP_MENU_SCREEN (1u << 0)
+#define ANDROID_STATE_CAP_PLAYERS     (1u << 1)
+#define ANDROID_STATE_CAP_INVENTORY   (1u << 2)
+/* Gated groups (never set until 1.9.7.20.J514 PE evidence exists):
+ *   bit 3 pause state/cursor/options scroll, bit 4 menu viewY/cursors/
+ *   character state, bit 5 Manager options, bit 6 player type/dead,
+ *   bit 7 active charge flags. */
+#define ANDROID_STATE_CAP_PAUSE       (1u << 3)
+#define ANDROID_STATE_CAP_MENU        (1u << 4)
+#define ANDROID_STATE_CAP_MGR_OPTIONS (1u << 5)
+#define ANDROID_STATE_CAP_PLAYER_TYPE (1u << 6)
+#define ANDROID_STATE_CAP_ACTIVE_FLAGS (1u << 7)
+#define ANDROID_STATE_CAP_GATED_MASK  0xf8u
+
+static int android_guest_ok(uint32_t addr, uint32_t len) {
+    if (!recomp_mem_base || addr < 0x10000u) return 0;
+    return (uint64_t)addr + (uint64_t)len <= (uint64_t)ANDROID_GUEST_LIMIT;
+}
+
+static uint32_t android_rd32(uint32_t addr) {
+    uint32_t v = 0;
+    if (android_guest_ok(addr, 4)) memcpy(&v, recomp_mem_base + addr, 4);
+    return v;
+}
+
+static int32_t android_rd32s(uint32_t addr) {
+    int32_t v = 0;
+    if (android_guest_ok(addr, 4)) memcpy(&v, recomp_mem_base + addr, 4);
+    return v;
+}
+
+static uint16_t android_rd16(uint32_t addr) {
+    uint16_t v = 0;
+    if (android_guest_ok(addr, 2)) memcpy(&v, recomp_mem_base + addr, 2);
+    return v;
+}
+
+static uint8_t android_rd8(uint32_t addr) {
+    uint8_t v = 0;
+    if (android_guest_ok(addr, 1)) memcpy(&v, recomp_mem_base + addr, 1);
+    return v;
+}
+
+static int android_screen_is_menu(int screen) {
+    /* Top-level menu ids (reference screen ids; not memory offsets) plus an
+     * unreadable menu manager. In-run is inferred from the verified screen id
+     * plus a valid player vector; no verified in-run flag exists yet. */
+    if (screen < 0) return 1;
+    switch (screen) {
+        case 1:  /* title */
+        case 2:  /* file select / saves */
+        case 3:  /* main menu paper */
+        case 5:  /* character select */
+        case 7:  /* challenges */
+        case 9:  /* stats */
+        case 10: /* options */
+        case 16: /* mods */
+        case 19: /* online */
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static void android_fill_player_state(jint *state, int player_idx, uint32_t player) {
+    int base = ANDROID_STATE_PLAYER_BASE + player_idx * ANDROID_STATE_PLAYER_STRIDE;
+    uint32_t s;
+    state[base + ANDROID_STATE_P_TYPE] = 0;   /* gated: unverified offset */
+    state[base + ANDROID_STATE_P_DEAD] = 0;   /* gated: unverified offset */
+    for (s = 0; s < ANDROID_ACTIVE_COUNT; ++s) {
+        uint32_t desc = player + ANDROID_P_ACTIVES + s * ANDROID_ACTIVE_STRIDE;
+        int32_t id = android_rd32s(desc + ANDROID_ACTIVE_ID);
+        if (id > 0) {
+            int slot = base + ANDROID_STATE_P_ACTIVE
+                     + (int)s * ANDROID_STATE_P_ACTIVE_STRIDE;
+            state[slot + ANDROID_STATE_P_ACTIVE_ID] = (jint)id;
+            state[slot + ANDROID_STATE_P_ACTIVE_CHARGE] =
+                (jint)android_rd32s(desc + ANDROID_ACTIVE_CHARGE);
+            state[slot + ANDROID_STATE_P_ACTIVE_MAX] =
+                (jint)android_rd16(desc + ANDROID_ACTIVE_MAX);
+            state[slot + ANDROID_STATE_P_ACTIVE_FLAGS] = 0; /* gated */
+        }
+    }
+    for (s = 0; s < ANDROID_POCKET_COUNT; ++s) {
+        uint32_t pk = player + ANDROID_P_POCKETS + s * ANDROID_POCKET_STRIDE;
+        int32_t id = android_rd32s(pk + ANDROID_POCKET_ID);
+        int32_t kind = android_rd32s(pk + ANDROID_POCKET_KIND);
+        if (id > 0 || kind == 2) {
+            int slot = base + ANDROID_STATE_P_POCKET
+                     + (int)s * ANDROID_STATE_P_POCKET_STRIDE;
+            state[slot + ANDROID_STATE_P_POCKET_ID] = (jint)id;
+            state[slot + ANDROID_STATE_P_POCKET_KIND] = (jint)kind;
+        }
+    }
+    for (s = 0; s < ANDROID_TRINKET_COUNT; ++s) {
+        state[base + ANDROID_STATE_P_TRINKET + (int)s] =
+            (jint)android_rd32s(player + ANDROID_P_TRINKETS
+                                + s * ANDROID_TRINKET_STRIDE);
+    }
+    state[base + ANDROID_STATE_P_BOMBS] =
+        (jint)android_rd32s(player + ANDROID_P_BOMBS);
+    state[base + ANDROID_STATE_P_GOLDEN] =
+        android_rd8(player + ANDROID_P_GOLDEN_BOMB) ? 1 : 0;
+}
+
+static int android_menu_screen(void) {
+    uint32_t mgr = android_rd32(ANDROID_MENU_MGR_PTR);
+    if (!mgr || !android_guest_ok(mgr, 0x44u)) return -1;
+    return (int)android_rd32s(mgr + 0x40u);
+}
+
 JNIEXPORT jint JNICALL
 Java_org_tboi_recomp_NativeBridge_menuScreen(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
-    if (!recomp_mem_base) return -1;
-    uint32_t mgr = 0;
-    memcpy(&mgr, recomp_mem_base + ANDROID_MENU_MGR_PTR, 4);
-    if (!mgr || mgr > ANDROID_GUEST_LIMIT - 0x44u) return -1;
-    int32_t screen = -1;
-    memcpy(&screen, recomp_mem_base + mgr + 0x40u, 4);
-    return (jint)screen;
+    return (jint)android_menu_screen();
+}
+
+JNIEXPORT jint JNICALL
+Java_org_tboi_recomp_NativeBridge_readGameState(JNIEnv *env, jclass cls, jintArray out) {
+    (void)cls;
+    if (out == NULL) return 0;
+    jsize out_len = (*env)->GetArrayLength(env, out);
+    if (out_len <= 0) return 0;
+    jint state[ANDROID_STATE_LEN];
+    memset(state, 0, sizeof state);
+    int in_run = 0;
+
+    if (out_len >= ANDROID_STATE_LEN && recomp_mem_base != NULL) {
+        int screen = android_menu_screen();
+        int screen_ok = screen >= 0;
+        if (screen_ok) {
+            state[ANDROID_STATE_IDX_MENU_SCREEN] = (jint)screen;
+            state[ANDROID_STATE_IDX_CAPS] |= ANDROID_STATE_CAP_MENU_SCREEN;
+        }
+        uint32_t game = android_rd32(ANDROID_GAME_PTR);
+        if (android_guest_ok(game, ANDROID_GAME_SPAN)) {
+            uint32_t begin = android_rd32(game + ANDROID_GAME_PLAYERS);
+            uint32_t end = android_rd32(game + ANDROID_GAME_PLAYERS + 4u);
+            if (begin >= 0x10000u && end > begin) {
+                uint32_t bytes = end - begin;
+                if ((uint64_t)bytes <= (uint64_t)ANDROID_MAX_PLAYERS * 4u &&
+                    (bytes & 3u) == 0u && android_guest_ok(begin, bytes)) {
+                    int count = (int)(bytes / 4u);
+                    uint32_t first = android_rd32(begin);
+                    if (count > 0 && screen_ok &&
+                        !android_screen_is_menu(screen) &&
+                        android_guest_ok(first, ANDROID_PLAYER_SPAN)) {
+                        int i;
+                        in_run = 1;
+                        state[ANDROID_STATE_IDX_IN_RUN] = 1;
+                        state[ANDROID_STATE_IDX_PLAYER_COUNT] = (jint)count;
+                        state[ANDROID_STATE_IDX_CAPS] |=
+                            ANDROID_STATE_CAP_PLAYERS | ANDROID_STATE_CAP_INVENTORY;
+                        for (i = 0; i < count; ++i) {
+                            uint32_t player = android_rd32(begin + (uint32_t)i * 4u);
+                            if (!android_guest_ok(player, ANDROID_PLAYER_SPAN))
+                                continue;
+                            state[ANDROID_STATE_IDX_PLAYER_PTR + i] = (jint)player;
+                            android_fill_player_state(state, i, player);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    jsize copy = out_len < ANDROID_STATE_LEN ? out_len : ANDROID_STATE_LEN;
+    (*env)->SetIntArrayRegion(env, out, 0, copy, state);
+    return (jint)in_run;
 }
 
 JNIEXPORT jint JNICALL

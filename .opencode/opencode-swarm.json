@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/opencode-swarm@7.207.14/opencode-swarm.schema.json",
+  "agents": {
+    "coder":            { "model": "opencode-go/deepseek-v4.1-flash" },
+    "reviewer":         { "model": "opencode-go/deepseek-v4.1-flash" },
+    "test_engineer":    { "model": "opencode-go/deepseek-v4.1-flash" },
+    "critic":           { "model": "opencode-go/deepseek-v4.1-flash" },
+    "explorer":         { "model": "opencode-go/deepseek-v4.1-flash" },
+    "sme":              { "model": "opencode-go/deepseek-v4.1-flash" },
+    "researcher":       { "model": "opencode-go/deepseek-v4.1-flash" },
+    "docs":             { "model": "opencode-go/deepseek-v4.1-flash" },
+    "docs_design":      { "model": "opencode-go/deepseek-v4.1-flash" },
+    "designer":         { "model": "opencode-go/deepseek-v4.1-flash" },
+    "critic_sounding_board":   { "model": "opencode-go/deepseek-v4.1-flash" },
+    "critic_drift_verifier":   { "model": "opencode-go/deepseek-v4.1-flash" },
+    "critic_hallucination_verifier": { "model": "opencode-go/deepseek-v4.1-flash" },
+    "critic_oversight": { "model": "opencode-go/deepseek-v4.1-flash" },
+    "critic_architecture_supervisor": { "model": "opencode-go/deepseek-v4.1-flash" },
+    "critic_finding_validator": { "model": "opencode-go/deepseek-v4.1-flash" },
+    "curator_init":     { "model": "opencode-go/deepseek-v4.1-flash" },
+    "curator_phase":    { "model": "opencode-go/deepseek-v4.1-flash" },
+    "curator_postmortem": { "model": "opencode-go/deepseek-v4.1-flash" },
+    "curator_consolidation": { "model": "opencode-go/deepseek-v4.1-flash" },
+    "skill_improver":   { "model": "opencode-go/deepseek-v4.1-flash" },
+    "spec_writer":      { "model": "opencode-go/deepseek-v4.1-flash" }
+  }
+}
