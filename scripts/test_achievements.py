@@ -419,6 +419,8 @@ HARNESS_C = r"""
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static void log_cb(void *user, const char *line) {
     (void)user;
@@ -861,6 +863,29 @@ int main(int argc, char **argv) {
             rc = android_achievements_enqueue(argv[3], err, sizeof err);
             printf("enqueue_rc=%d\n", rc);
             if (err[0]) printf("err=%s\n", err);
+        }
+        print_status();
+        print_queue();
+        return 0;
+    }
+    if (!strcmp(cmd, "flushfail") && argc >= 6) {
+        char err[256] = "";
+        int rc = android_achievements_init_state(argv[2], atoi(argv[4]),
+                                                 atoi(argv[5]), err, sizeof err);
+        printf("init_rc=%d\n", rc);
+        if (rc == AA_OK) {
+            /* Replace the queue path with a directory so the atomic state
+             * rename fails after the transport call returns. */
+            char path[2048];
+            snprintf(path, sizeof path, "%s/%s", argv[2], AA_QUEUE_FILENAME);
+            (void)remove(path);
+            if (mkdir(path, 0700) != 0) return 4;
+            install_mock_transport(argc > 6 ? argv[6] : "ok");
+            rc = android_achievements_flush_request(strtoll(argv[3], NULL, 10),
+                                                    err, sizeof err);
+            printf("flush_rc=%d\n", rc);
+            if (err[0]) printf("err=%s\n", err);
+            (void)rmdir(path);
         }
         print_status();
         print_queue();
@@ -1456,6 +1481,78 @@ class AchievementCoreCTest(unittest.TestCase):
         _, info3 = self.run_tool("backfill", state3, payload_small, saves, 0, 0)
         self.assertEqual(info3["kv"]["queue_count"], "1")
         self.assertEqual([e["name"] for e in info3["entries"]], ["The Baleful"])
+
+    def test_backfill_uses_only_local_unlock_bytes_and_never_fabricates(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        payload_bytes = bytearray(SAVE_COUNT)
+        payload_bytes[41] = 1      # unlocked (1..0x7f)
+        payload_bytes[221] = 0x7F  # signed-positive unlocked
+        payload_bytes[348] = 2     # game reader treats >0 as unlocked
+        payload_bytes[239] = 0x80  # signed-negative: locked
+        payload_bytes[484] = 0xFF  # signed-negative: locked
+        payload_bytes[466] = 1     # unlocked id with no local definition
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves",
+            {1: make_save(payload_bytes=bytes(payload_bytes))})
+        state = self._case_dir / "state"
+        state.mkdir()
+        _, info = self.run_tool("backfill", state, payload, saves, 1, 1)
+        self.assertEqual(info["kv"]["backfill_rc"], "0")
+        self.assertEqual(info["kv"]["queue_count"], "3")
+        self.assertEqual(
+            [e["name"] for e in info["entries"]],
+            ["Synthetic Lamb One", "Synthetic Lamb Two", "Synthetic Lamb Four"])
+        names = {e["name"] for e in info["entries"]}
+        self.assertNotIn("Synthetic Lamb Three", names)
+        self.assertNotIn("The Baleful", names)
+        self.assertEqual(info["status"]["last_skipped"], "1")
+        self.assertEqual(info["status"]["verified"], "0")
+
+        # A valid all-zero save still records zero unlocks, even though the
+        # local definitions contain five named achievements.
+        zero_saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves_zero", {1: make_save(())})
+        state2 = self._case_dir / "state2"
+        state2.mkdir()
+        _, zero = self.run_tool("backfill", state2, payload, zero_saves, 1, 1)
+        self.assertEqual(zero["kv"]["backfill_rc"], "0")
+        self.assertEqual(zero["kv"]["queue_count"], "0")
+        self.assertEqual(zero["status"]["total"], "0")
+        self.assertEqual(zero["entries"], [])
+
+        zero_path = self._case_dir / "zero.dat"
+        zero_path.write_bytes(make_save(()))
+        _, parsed = self.run_tool("save", zero_path)
+        self.assertEqual(parsed["kv"]["rc"], "0")
+        self.assertEqual(parsed["kv"]["unlocked"], "0")
+        self.assertEqual(parsed["kv"]["ids"], "")
+
+    def test_transport_ack_rolls_back_when_state_persist_fails(self) -> None:
+        payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)
+        saves = AchievementFixtureBuilder.write_saves(
+            self._case_dir / "saves", {1: make_save((484,))})
+        for mode, expected_rc in (("ok", "3"), ("fail", "3")):
+            with self.subTest(mode=mode):
+                state = self._case_dir / f"state_{mode}"
+                state.mkdir()
+                self.run_tool("backfill", state, payload, saves, 1, 1)
+                _, info = self.run_tool("flushfail", state, 1000, 1, 1, mode)
+                self.assertEqual(info["kv"]["init_rc"], "0")
+                self.assertEqual(info["kv"]["flush_rc"], expected_rc)
+                self.assertEqual(info["publishes"], ["The Baleful"])
+                # Even though publish returned OK (or failed), the state write
+                # failed, so nothing may be left confirmed or with drifted
+                # retry fields in memory.
+                entry = info["entries"][0]
+                self.assertEqual(entry["name"], "The Baleful")
+                self.assertEqual(entry["state"], "pending")
+                self.assertEqual(entry["attempts"], 0)
+                self.assertEqual(entry["next_retry"], 0)
+                self.assertEqual(entry["last_error"], "none")
+                self.assertEqual(info["status"]["confirmed"], "0")
+                self.assertEqual(info["status"]["pending"], "1")
+                self.assertEqual(info["status"]["last_flush"], "failed")
+                self.assertEqual(info["status"]["last_error"], "state")
 
     def test_state_persistence_atomic_and_corrupt_recovery(self) -> None:
         payload = make_payload(self._case_dir / "payload", NORMAL_PAYLOAD_ARCHIVES)

@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -32,6 +33,7 @@ UPSTREAM_SYNC_H_REL = (
 PATCH3_PATH = REPO_ROOT / "patches" / "0003-steamsync-conflict-defer.patch"
 README_PATH = REPO_ROOT / "README.md"
 CLOUD_DOC_PATH = REPO_ROOT / "docs" / "steam-cloud-menu.md"
+PARITY_DOC_PATH = REPO_ROOT / "docs" / "reference-parity.md"
 ANDROID_DIR = REPO_ROOT / "android"
 STEAM_JNI_C_PATH = ANDROID_DIR / "android_steam_jni.c"
 NATIVE_BRIDGE_JAVA_PATH = (
@@ -406,6 +408,7 @@ def extract_cloud_host_block(source: str) -> str:
 
 
 HARNESS_HEADER = r"""
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -598,9 +601,17 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(cmd, "askmap")) {
-        for (int p = 0; p <= 3; ++p)
+        for (int p = -1; p <= 4; ++p)
             printf("choice %d=%d\n", p, cloud_ask_return_for_choice(p));
         printf("auto=%d\n", cloud_auto_conflict_return());
+        return 0;
+    }
+    if (!strcmp(cmd, "autoblock")) {
+        if (argc < 5) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        s.last_result_status = atoi(argv[3]);
+        printf("%d\n", cloud_auto_sync_blocked(&s, atoi(argv[4])));
         return 0;
     }
     if (!strcmp(cmd, "cancel")) {
@@ -727,6 +738,11 @@ int main(int argc, char **argv) {
         int64_t now = (int64_t)strtoll(argv[5], NULL, 10);
         int count = cloud_backup_saves(argv[2], argv[3], argv[4], now);
         printf("count=%d\n", count);
+        return 0;
+    }
+    if (!strcmp(cmd, "verify")) {
+        if (argc < 4) return 2;
+        printf("%d\n", cloud_verify_copy(argv[2], argv[3]));
         return 0;
     }
     return 2;
@@ -1073,8 +1089,45 @@ class SteamCloudNativeSettingsTest(unittest.TestCase):
         self.assertIn("choice 1=0", out)
         self.assertIn("choice 2=1", out)
         self.assertIn("choice 3=2", out)
+        # Out-of-range/unresolved choices always defer, never use the cloud copy.
+        self.assertIn("choice -1=2", out)
+        self.assertIn("choice 4=2", out)
         # Automatic startup/quit path always defers on conflict.
         self.assertIn("auto=2", out)
+
+    def test_ask_conflict_never_overwrites_without_keep_remote_choice(self) -> None:
+        app, _ = self.make_dirs()
+        out = self.harness.run("askmap", app).stdout
+        # Every unresolved/cancelled/unknown ask path maps to defer (2); only an
+        # explicit keep_remote choice (2) maps to use_cloud (1).
+        for choice in (-1, 0, 3, 4):
+            self.assertIn(f"choice {choice}=2", out)
+        self.assertIn("choice 2=1", out)
+        self.assertIn("auto=2", out)
+        prompt = self.harness.run("prompt", app).stdout
+        # Timeout and unavailable/aborted prompts resolve to cancel (0), which
+        # maps to defer rather than overwriting the local save.
+        self.assertIn("wait2=0", prompt, "prompt timeout must resolve to cancel")
+        self.assertIn("wait4=0", prompt, "unavailable prompt must cancel")
+        self.assertIn("resolve3=0", prompt)
+        self.assertIn("wait3=0", prompt, "explicit cancel must resolve to cancel")
+
+    def test_auto_push_blocked_only_on_unresolved_conflict(self) -> None:
+        app, _ = self.make_dirs()
+        # statuses: 0 never, 1 synced, 2 partial, 3 conflict, 4 deferred,
+        # 5 disabled, 6 failed.
+        for status in (0, 1, 2, 4, 5, 6):
+            for push in (0, 1):
+                expected = "0"
+                out = self.harness.run("autoblock", app, status, push).stdout.strip()
+                self.assertEqual(out, expected, f"status={status} push={push}")
+        for push, expected in ((0, "0"), (1, "1")):
+            out = self.harness.run("autoblock", app, 3, push).stdout.strip()
+            self.assertEqual(out, expected, f"conflict push={push}")
+        # Uninitialized state never blocks and never reports conflict.
+        self.assertEqual(
+            self.harness.run("autoblock", "", 3, 1).stdout.strip(), "0"
+        )
 
     def test_cancel_for_run_resolves_pending_prompt_without_mutation(self) -> None:
         app, _ = self.make_dirs()
@@ -1380,6 +1433,101 @@ class SteamCloudNativeSettingsTest(unittest.TestCase):
         result = self.harness.run("backup", app, saves, "pull", 1700000000)
         self.assertEqual(result.stdout.strip(), "count=-1")
         self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_backup_verifies_copies_and_prunes_to_newest_five(self) -> None:
+        app, saves = self.make_dirs()
+        (saves / "persistentgamedata1.dat").write_bytes(b"save-one")
+        # Copy verification helper: exact match passes; mismatch or symlink fails.
+        src = self._temp_pair_source(app)
+        same = app / "same.bin"
+        same.write_bytes(b"save-one")
+        diff = app / "diff.bin"
+        diff.write_bytes(b"save-ONE")
+        link = app / "link.bin"
+        link.symlink_to(src)
+        self.assertEqual(self.harness.run("verify", src, same).stdout.strip(), "0")
+        self.assertEqual(self.harness.run("verify", src, diff).stdout.strip(), "-1")
+        self.assertEqual(self.harness.run("verify", src, link).stdout.strip(), "-1")
+        self.assertEqual(
+            self.harness.run("verify", src, app / "missing.bin").stdout.strip(), "-1"
+        )
+        # A non-backup stray directory is never touched by retention.
+        base = app / "steam-cloud-backup"
+        base.mkdir(mode=0o700)
+        stray = base / "keep-me"
+        stray.mkdir()
+        (stray / "note.txt").write_text("user file", encoding="utf-8")
+        stamps = [1700000000 + i for i in range(8)]
+        expected_names = []
+        for stamp in stamps:
+            result = self.harness.run("backup", app, saves, "pull", stamp)
+            self.assertEqual(result.stdout.strip(), "count=1")
+            ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(stamp))
+            expected_names.append(ts)
+        dirs = sorted(p.name for p in base.iterdir() if p.is_dir())
+        self.assertEqual(
+            dirs,
+            sorted(expected_names[-5:] + ["keep-me"]),
+            "retention must keep the newest five backups and leave stray dirs",
+        )
+        for name in expected_names[-5:]:
+            d = base / name
+            self.assertEqual(d.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(
+                (d / "persistentgamedata1.dat").read_bytes(), b"save-one"
+            )
+            manifest = (d / "manifest.txt").read_text(encoding="utf-8")
+            self.assertIn("side=local", manifest)
+        self.assertTrue((stray / "note.txt").is_file())
+
+    def test_prune_never_removes_ineligible_timestamp_named_entries(self) -> None:
+        app, saves = self.make_dirs()
+        (saves / "persistentgamedata1.dat").write_bytes(b"save-one")
+        base = app / "steam-cloud-backup"
+        base.mkdir(mode=0o700)
+        # A symlink with a valid, older timestamp name must never be pruned.
+        elsewhere = app.parent / "symlink-target"
+        elsewhere.mkdir(mode=0o700)
+        (elsewhere / "keep.txt").write_text("user file", encoding="utf-8")
+        link_name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(1577836800))
+        (base / link_name).symlink_to(elsewhere)
+        # A timestamp-named directory without a valid manifest is not owned.
+        no_manifest_name = time.strftime(
+            "%Y%m%dT%H%M%SZ", time.gmtime(1577836801)
+        )
+        no_manifest = base / no_manifest_name
+        no_manifest.mkdir(mode=0o700)
+        (no_manifest / "persistentgamedata1.dat").write_bytes(b"stray")
+        # Six eligible backups so retention actually tries to prune.
+        expected_names = []
+        for stamp in (1700000000 + i for i in range(6)):
+            result = self.harness.run("backup", app, saves, "pull", stamp)
+            self.assertEqual(result.stdout.strip(), "count=1")
+            ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(stamp))
+            expected_names.append(ts)
+        self.assertTrue((base / link_name).is_symlink())
+        self.assertEqual(
+            (base / link_name / "keep.txt").read_text(encoding="utf-8"),
+            "user file",
+        )
+        self.assertTrue(no_manifest.is_dir())
+        self.assertEqual(
+            (no_manifest / "persistentgamedata1.dat").read_bytes(), b"stray"
+        )
+        dirs = sorted(
+            p.name for p in base.iterdir()
+            if p.is_dir() and not p.is_symlink()
+        )
+        self.assertEqual(
+            dirs,
+            sorted(expected_names[-5:] + [no_manifest_name]),
+            "retention must prune only owned manifest backups",
+        )
+
+    def _temp_pair_source(self, app: Path) -> Path:
+        src = app.parent / "verify-src.bin"
+        src.write_bytes(b"save-one")
+        return src
 
 
 class SteamCloudNativeStaticTest(unittest.TestCase):
@@ -1757,9 +1905,36 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
         run_start = self.source.index("static int steam_sync_run(")
         run_end = self.source.index("typedef struct", run_start)
         run_body = self.source[run_start:run_end]
-        self.assertIn("last_result_status == CLOUD_STATUS_CONFLICT", run_body)
+        self.assertIn("cloud_auto_sync_blocked(&g_steam_cloud, push)", run_body)
         self.assertIn("conflict_blocked", run_body)
         self.assertIn("unresolved conflict (auto sync deferred)", run_body)
+        helper_start = self.cloud_block.index("static int cloud_auto_sync_blocked")
+        helper_end = self.cloud_block.index("\n}\n", helper_start)
+        helper_body = self.cloud_block[helper_start:helper_end]
+        self.assertIn("last_result_status == CLOUD_STATUS_CONFLICT", helper_body)
+        self.assertIn("!push", helper_body)
+
+    def test_worker_backs_up_before_network_and_aborts_on_backup_failure(self) -> None:
+        worker_start = self.source.index("static void *steam_cloud_worker")
+        worker_end = self.source.index("\n}\n", worker_start)
+        worker_body = self.source[worker_start:worker_end]
+        backup_at = worker_body.index(
+            "cloud_backup_saves(job->internal_game, job->saves"
+        )
+        sync_at = worker_body.index("steam_sync_run_options(job->push")
+        self.assertLess(
+            backup_at,
+            sync_at,
+            "the manual worker must write the local backup before network/save work",
+        )
+        failure_branch = worker_body.index("if (backups < 0)")
+        self.assertLess(backup_at, failure_branch)
+        after_fail = worker_body[failure_branch:sync_at]
+        self.assertIn("res.skip_error = CLOUD_CAT_SAVE_INVALID;", after_fail)
+        # Re-check in-run after the backup copies and before any network/save.
+        recheck = worker_body[failure_branch:sync_at]
+        self.assertIn("if (android_in_run_now()) {", recheck)
+        self.assertIn("res.skip_error = CLOUD_CAT_IN_RUN;", recheck)
 
     def test_run_recheck_shutdown_join_and_worker_lifecycle(self) -> None:
         self.assertIn("if (ctx->manual && android_in_run_now()) {", self.source)
@@ -1800,6 +1975,19 @@ class SteamCloudNativeStaticTest(unittest.TestCase):
         self.assertIn("patches/0003-steamsync-conflict-defer.patch", docs)
         self.assertIn("gamestate1-3.dat", docs)
         self.assertIn("keep_remote -> 1", docs)
+
+    def test_reference_parity_matrix_covers_both_references_and_offline_caveat(self) -> None:
+        self.assertTrue(PARITY_DOC_PATH.is_file(), "missing docs/reference-parity.md")
+        text = PARITY_DOC_PATH.read_text(encoding="utf-8")
+        self.assertIn("jakobkhansen/SilksongAndroid", text)
+        self.assertIn("OmegaUwUr/SilksongAndroid-Achievements", text)
+        self.assertIn("reference-only, not re-verified offline", text)
+        self.assertIn("JavaSteam", text)
+        self.assertIn("javac", text)
+        self.assertIn("follow-up", text)
+        self.assertIn("android/android_jni.c", text)
+        self.assertIn("android/android_achievements.c", text)
+        self.assertNotIn("/home/", text, "personal absolute path in parity doc")
 
 
 JNI_STUB_H = r"""

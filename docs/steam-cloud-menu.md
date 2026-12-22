@@ -15,7 +15,10 @@ persistence, worker, conflict bridge, backups, token-presence logging) is in
 prompt and long-press Select wiring are in `ControlsView.java`,
 `NativeBridge.java` and `IsaacActivity.java`. Deterministic offline tests are
 `scripts/test_steam_cloud.py` and `scripts/test_touch_state.mjs`, both wired
-into `.github/workflows/ci.yml` (syntax check plus execution). The
+into `.github/workflows/ci.yml` (syntax check plus execution). Task 5.15 added
+byte-for-byte backup verification and newest-5 retention for the timestamped
+local backups; the offline parity audit (including the intentional token-store
+and remote-backup differences) is in `docs/reference-parity.md`. The
 [no-adb mobile runbook](#6-no-adb-mobile-only-runbook) and
 [version-mismatch caveat](#63-version-mismatch-caveat-older-pc-builds-vs-verified-android-build)
 below apply unchanged.
@@ -49,10 +52,12 @@ Synthesis for TBOI Recomp:
    the panel captures input while visible.
 3. **No silent overwrite:** conflicts stop and ask; Ask is the default policy;
    before every explicit Cloud-menu pull/push replace the native worker copies
-   the six local phone-side slot files to an app-private conflict backup (the
-   remote copy is not pre-downloaded). Automatic startup pull backs up only
-   each slot it replaces into `saves/save_backups/steam-<timestamp>/`, and
-   automatic clean-quit push replaces no local saves and writes no local backup.
+   the six local phone-side slot files to an app-private conflict backup,
+   verifies each copy byte-for-byte, and keeps the newest five timestamped
+   backup directories (the remote copy is not pre-downloaded). Automatic
+   startup pull backs up only each slot it replaces into
+   `saves/save_backups/steam-<timestamp>/`, and automatic clean-quit push
+   replaces no local saves and writes no local backup.
 4. **Preserve and report:** persisted last-result status/counts/timestamps are
    counts-only; token state is presence-only.
 5. **Fail closed:** missing/corrupt state, offline/timeout, missing token, and
@@ -222,7 +227,11 @@ token, not SharedPreferences and not external storage:
   stored. Explicit Cloud-menu conflict backups live separately under
   `<internal>/game/steam-cloud-backup/<UTC-timestamp>/` (app-private), with
   copies of all six local phone-side slot files and a small manifest containing
-  only side, slot, and timestamp metadata.
+  only side, slot, and timestamp metadata. Each copy is read back and compared
+  byte-for-byte with the source before it counts; after a new backup is written,
+  our own older manifest-bearing timestamped backup directories beyond the
+  newest five are pruned (stray/unknown directories are left untouched). The
+  Steam side is still not pre-downloaded.
 
 Persisted keys (UTF-8 `key=value`, one per line, `schema=1`):
 
@@ -296,7 +305,10 @@ not move it into this file.
 - `ask` is the default. `keep_local` and `keep_remote` are explicit user
   policies. Before every explicit pull/push replace from the Cloud menu,
   regardless of policy, the native worker copies the six local phone-side slot
-  files into `steam-cloud-backup`. Automatic startup pull and clean-quit push
+  files into `steam-cloud-backup`, verifies each copy byte-for-byte, and keeps
+  the newest five timestamped backup directories. If the backup cannot be
+  written or verified, the run is skipped with `save_invalid`. Automatic
+  startup pull and clean-quit push
   bypass that worker: the startup pull backs up only each replaced slot under
   `saves/save_backups/steam-<timestamp>/` via the upstream engine, and the
   clean-quit push replaces no local saves and writes no local backup. The remote

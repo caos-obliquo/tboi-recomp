@@ -11,10 +11,15 @@ transport gate, and the live probe is deferred to Task 4.2 / issue #8.
 Implementation status (2026-12-22): the native parser/queue, JNI lifecycle
 hooks and default-off verified-gated transport interface in
 `android/android_achievements.c/.h`, `android/android_jni.c` and
-`scripts/test_achievements.py` are shipped (40 offline deterministic tests,
-wired into `.github/workflows/ci.yml` with `py_compile` and execution). No
+`scripts/test_achievements.py` are shipped (offline deterministic tests wired
+into `.github/workflows/ci.yml` with `py_compile` and execution; Task 5.15
+added local-flag-only backfill and state-persist rollback coverage). No
 transport is installed by default, so every flush stays local-only /
-`deferred-unverified` until a live probe is recorded here. The Steam Cloud
+`deferred-unverified` until a live probe is recorded here. The offline parity
+audit against the two reference repositories is in
+`docs/reference-parity.md`; the achievement transport remains local-only /
+unverified until a live probe, and no in-game SteamUserStats shim or viewer is
+implemented. The Steam Cloud
 control menu and its [no-adb mobile runbook](steam-cloud-menu.md#6-no-adb-mobile-only-runbook)
 / [version-mismatch caveat](steam-cloud-menu.md#63-version-mismatch-caveat-older-pc-builds-vs-verified-android-build)
 are documented separately in `docs/steam-cloud-menu.md`; achievement tracking
@@ -497,7 +502,15 @@ logged by category and never block game start or exit.
 - Confirmed entries are never due, are never re-sent, and are never demoted
   by later failures. Attempts/next_retry/state/last_error persist in the
   atomic queue file across restarts (`ISAACACHQ1` format in
-  `isaac-achievements-queue-v1.txt`).
+  `isaac-achievements-queue-v1.txt`). If the atomic state save fails during
+  `apply_ack` or `apply_failure`, the in-memory entry is rolled back, so an
+  unpersisted confirmation never looks confirmed and retry fields do not drift
+  (Task 5.15, `android/android_achievements.c`; test
+  `test_transport_ack_rolls_back_when_state_persist_fails`).
+- Backfill only consumes validated local save bytes: unlock byte semantics are
+  `0` = locked, `1..0x7f` = unlocked (signed-positive), `0x80..0xff` = locked;
+  absent, rejected, or all-zero local saves enqueue nothing and never fabricate
+  unlocks (Task 5.15, `scripts/test_achievements.py`).
 
 **Backfill payload.** The queue stores only the definitions' stable
 `steam_name` keys (`The Baleful` for synthetic Tainted Lost id `484`,

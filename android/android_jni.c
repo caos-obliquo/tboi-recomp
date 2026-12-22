@@ -9,6 +9,7 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -276,6 +277,7 @@ static int token_file_status(const char *path) {
 #define CLOUD_SLOT_FAILED 5
 #define CLOUD_SLOT_DEFERRED 6
 #define CLOUD_BACKUP_SLOTS 6
+#define CLOUD_BACKUP_KEEP 5
 
 typedef struct {
     int schema;
@@ -1083,6 +1085,16 @@ static int cloud_finish_attempt(steam_cloud_state *s, int64_t now,
     return cloud_settings_save(s);
 }
 
+/* Automatic startup pull / clean-quit push gate. An unresolved conflict (the
+ * last finished result is conflict) blocks the automatic clean-quit push so
+ * local saves are never uploaded over an unresolved conflict; the user resolves
+ * it explicitly from the Cloud menu first. The startup pull stays allowed so
+ * the engine can detect a conflict (and defer without mutating saves). */
+static int cloud_auto_sync_blocked(const steam_cloud_state *s, int push) {
+    if (!s || !s->initialized || !push) return 0;
+    return s->last_result_status == CLOUD_STATUS_CONFLICT ? 1 : 0;
+}
+
 static int cloud_copy_save_file(const char *src, const char *dst) {
     int in = open(src, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (in < 0) return errno == ENOENT ? 1 : -1;
@@ -1128,6 +1140,176 @@ static const char *const cloud_backup_slot_names[CLOUD_BACKUP_SLOTS] = {
     "gamestate2.dat", "gamestate3.dat",
 };
 
+/* Re-read the backup copy and require an exact byte match with the source
+ * before it is counted as a valid pre-operation backup. */
+static int cloud_verify_copy(const char *src, const char *dst) {
+    int a = open(src, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (a < 0) return -1;
+    int b = open(dst, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (b < 0) { close(a); return -1; }
+    struct stat sa, sb;
+    int ok = 1;
+    if (fstat(a, &sa) != 0 || fstat(b, &sb) != 0 ||
+        !S_ISREG(sa.st_mode) || !S_ISREG(sb.st_mode) ||
+        sa.st_size != sb.st_size) {
+        ok = 0;
+    }
+    char ba[16384], bb[16384];
+    while (ok) {
+        ssize_t na = read(a, ba, sizeof ba);
+        if (na < 0) { if (errno == EINTR) continue; ok = 0; break; }
+        if (na == 0) break;
+        size_t off = 0;
+        while (off < (size_t)na) {
+            ssize_t nb = read(b, bb + off, (size_t)na - off);
+            if (nb < 0) { if (errno == EINTR) continue; ok = 0; break; }
+            if (nb == 0) { ok = 0; break; }
+            off += (size_t)nb;
+        }
+        if (!ok) break;
+        if (memcmp(ba, bb, (size_t)na) != 0) { ok = 0; break; }
+    }
+    if (ok) {
+        char extra;
+        ssize_t nb;
+        do { nb = read(b, &extra, 1); } while (nb < 0 && errno == EINTR);
+        if (nb != 0) ok = 0;
+    }
+    close(a);
+    close(b);
+    return ok ? 0 : -1;
+}
+
+typedef struct {
+    char name[64];
+    char stamp[17];
+    int suffix;
+} cloud_backup_entry;
+
+/* Parse only our own backup directory names: YYYYMMDDTHHMMSSZ with an
+ * optional collision suffix -N. Anything else is never a prune candidate. */
+static int cloud_backup_name_parse(const char *name, char *stamp, int *suffix) {
+    if (!name || strlen(name) < 16 || strlen(name) >= 64) return 0;
+    for (int i = 0; i < 16; ++i) {
+        char c = name[i];
+        int ok = (i == 8) ? (c == 'T') : (i == 15) ? (c == 'Z')
+                                                    : (c >= '0' && c <= '9');
+        if (!ok) return 0;
+    }
+    memcpy(stamp, name, 16);
+    stamp[16] = 0;
+    if (name[16] == 0) { *suffix = 0; return 1; }
+    if (name[16] != '-' || name[17] == 0) return 0;
+    int val = 0, digits = 0;
+    for (const char *p = name + 17; *p; ++p) {
+        if (*p < '0' || *p > '9' || ++digits > 4) return 0;
+        val = val * 10 + (*p - '0');
+    }
+    *suffix = val;
+    return 1;
+}
+
+static int cloud_backup_entry_cmp_desc(const void *pa, const void *pb) {
+    const cloud_backup_entry *a = (const cloud_backup_entry *)pa;
+    const cloud_backup_entry *b = (const cloud_backup_entry *)pb;
+    int c = strcmp(a->stamp, b->stamp);
+    if (c != 0) return -c;
+    if (a->suffix > b->suffix) return -1;
+    if (a->suffix < b->suffix) return 1;
+    return 0;
+}
+
+static int cloud_backup_dir_owned(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
+    if (st.st_uid != geteuid() || (st.st_mode & 0077) != 0) return 0;
+    char mp[4096];
+    if (cloud_path_join(mp, sizeof mp, path, "manifest.txt") != 0) return 0;
+    if (lstat(mp, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+    if (st.st_uid != geteuid() || (st.st_mode & 0077) != 0 ||
+        st.st_size <= 0) return 0;
+    return 1;
+}
+
+/* Remove one old backup directory only when every entry inside is one of the
+ * known slot files or the manifest; unknown content is left untouched. */
+static int cloud_backup_dir_remove(const char *dir) {
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+    int known_all = 1;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) continue;
+        int known = !strcmp(ent->d_name, "manifest.txt");
+        for (int i = 0; i < CLOUD_BACKUP_SLOTS && !known; ++i) {
+            if (!strcmp(ent->d_name, cloud_backup_slot_names[i])) known = 1;
+        }
+        if (!known) { known_all = 0; break; }
+    }
+    closedir(d);
+    if (!known_all) return -1;
+    char p[4096];
+    for (int i = 0; i < CLOUD_BACKUP_SLOTS; ++i) {
+        if (cloud_path_join(p, sizeof p, dir, cloud_backup_slot_names[i]) == 0)
+            (void)unlink(p);
+    }
+    if (cloud_path_join(p, sizeof p, dir, "manifest.txt") == 0)
+        (void)unlink(p);
+    return rmdir(dir);
+}
+
+/* Newest-N retention for the timestamped backups in base. Best-effort: a
+ * prune failure never fails the backup that was just written. */
+static void cloud_prune_backups(const char *base, int keep) {
+    if (!base || !*base || keep < 0) return;
+    DIR *d = opendir(base);
+    if (!d) return;
+    cloud_backup_entry entries[256];
+    int count = 0;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (count >= (int)(sizeof entries / sizeof entries[0])) break;
+        cloud_backup_entry e;
+        memset(&e, 0, sizeof e);
+        if (!cloud_backup_name_parse(ent->d_name, e.stamp, &e.suffix)) continue;
+        if (snprintf(e.name, sizeof e.name, "%s", ent->d_name) >=
+            (int)sizeof e.name) continue;
+        char full[4096];
+        if (cloud_path_join(full, sizeof full, base, e.name) != 0) continue;
+        if (!cloud_backup_dir_owned(full)) continue;
+        entries[count++] = e;
+    }
+    closedir(d);
+    if (count <= keep) return;
+    qsort(entries, (size_t)count, sizeof entries[0], cloud_backup_entry_cmp_desc);
+    for (int i = keep; i < count; ++i) {
+        char full[4096];
+        if (cloud_path_join(full, sizeof full, base, entries[i].name) != 0)
+            continue;
+        (void)cloud_backup_dir_remove(full);
+    }
+}
+
+/* Best-effort rollback of a backup directory this attempt created. Unlinks
+ * only the slot files this attempt copied and the manifest it created, then
+ * rmdir. Never called on a pre-existing directory. */
+static void cloud_backup_abort_dir(const char *dir, const int *copied,
+                                   const char *manifest_path,
+                                   int manifest_created) {
+    if (!dir || !*dir) return;
+    char p[4096];
+    if (copied) {
+        for (int i = 0; i < CLOUD_BACKUP_SLOTS; ++i) {
+            if (!copied[i]) continue;
+            if (cloud_path_join(p, sizeof p, dir, cloud_backup_slot_names[i]) == 0)
+                (void)unlink(p);
+        }
+    }
+    if (manifest_created && manifest_path && *manifest_path)
+        (void)unlink(manifest_path);
+    (void)rmdir(dir);
+}
+
 /* Copies all six local synced slot files (persistentgamedata1..3.dat and
  * gamestate1..3.dat, matching upstream SLOTS) into
  * <app_dir>/steam-cloud-backup/<UTC-stamp>/ before an explicit replace and
@@ -1168,15 +1350,29 @@ static int cloud_backup_saves(const char *app_dir, const char *saves_dir,
     int copies = 0;
     int copied[CLOUD_BACKUP_SLOTS];
     memset(copied, 0, sizeof copied);
+    char mp[4096];
+    mp[0] = 0;
+    int manifest_created = 0;
+    int mp_joined = (cloud_path_join(mp, sizeof mp, dir, "manifest.txt") == 0);
     for (int slot = 0; slot < CLOUD_BACKUP_SLOTS; ++slot) {
         const char *name = cloud_backup_slot_names[slot];
         char src[4096], dst[4096];
         if (cloud_path_join(src, sizeof src, saves_dir, name) != 0 ||
-            cloud_path_join(dst, sizeof dst, dir, name) != 0)
+            cloud_path_join(dst, sizeof dst, dir, name) != 0) {
+            cloud_backup_abort_dir(dir, copied, mp, manifest_created);
             return -1;
+        }
         int cr = cloud_copy_save_file(src, dst);
-        if (cr < 0) return -1;
+        if (cr < 0) {
+            cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+            return -1;
+        }
         if (cr == 0) {
+            if (cloud_verify_copy(src, dst) != 0) {
+                (void)unlink(dst);
+                cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+                return -1;
+            }
             copies++;
             copied[slot] = 1;
         }
@@ -1188,28 +1384,49 @@ static int cloud_backup_saves(const char *app_dir, const char *saves_dir,
     int mn = snprintf(manifest, sizeof manifest,
                       "schema=1\nside=local\noperation=%s\nstamp=%s\n",
                       op, stamp);
-    if (mn <= 0 || (size_t)mn >= sizeof manifest) return -1;
+    if (mn <= 0 || (size_t)mn >= sizeof manifest) {
+        cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+        return -1;
+    }
     for (int slot = 0; slot < CLOUD_BACKUP_SLOTS; ++slot) {
         if (!copied[slot]) continue;
         int add = snprintf(manifest + mn, sizeof manifest - (size_t)mn,
                            "slot=%d\n", slot + 1);
-        if (add <= 0 || (size_t)add >= sizeof manifest - (size_t)mn) return -1;
+        if (add <= 0 || (size_t)add >= sizeof manifest - (size_t)mn) {
+            cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+            return -1;
+        }
         mn += add;
     }
     int add = snprintf(manifest + mn, sizeof manifest - (size_t)mn,
                        "copies=%d\n", copies);
-    if (add <= 0 || (size_t)add >= sizeof manifest - (size_t)mn) return -1;
+    if (add <= 0 || (size_t)add >= sizeof manifest - (size_t)mn) {
+        cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+        return -1;
+    }
     mn += add;
-    char mp[4096];
-    if (cloud_path_join(mp, sizeof mp, dir, "manifest.txt") != 0) return -1;
+    if (!mp_joined) {
+        cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+        return -1;
+    }
     int mfd = open(mp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (mfd < 0) return -1;
+    if (mfd < 0) {
+        cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+        return -1;
+    }
+    manifest_created = 1;
     int ok = 1;
     if (fchmod(mfd, 0600) != 0) ok = 0;
     if (ok && cloud_write_all(mfd, manifest, (size_t)mn) != 0) ok = 0;
     if (ok && fsync(mfd) != 0) ok = 0;
     if (close(mfd) != 0) ok = 0;
-    if (!ok) return -1;
+    if (!ok) {
+        cloud_backup_abort_dir(dir, copied, mp, manifest_created);
+        return -1;
+    }
+    /* Keep the newest five verified local backups; older timestamped
+     * directories owned by us are pruned best-effort. */
+    cloud_prune_backups(base, CLOUD_BACKUP_KEEP);
     return copies;
 }
 /* STEAM_CLOUD_HOST_END */
@@ -1565,8 +1782,7 @@ static int steam_sync_run(int push, const char *internal_game, const char *saves
         shutting = g_steam_cloud.shutting_down;
         /* An unresolved conflict must not be papered over by the automatic
          * clean-quit push: the user resolves it from the Cloud menu first. */
-        if (push && g_steam_cloud.last_result_status == CLOUD_STATUS_CONFLICT)
-            conflict_blocked = 1;
+        conflict_blocked = cloud_auto_sync_blocked(&g_steam_cloud, push);
         if (enabled && !busy && !shutting && !conflict_blocked) {
             g_steam_cloud.operation_active = 1;
             g_steam_cloud.cancel_pending = 0;

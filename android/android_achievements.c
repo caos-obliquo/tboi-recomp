@@ -2123,11 +2123,15 @@ int android_achievements_apply_ack(const char *steam_name) {
     if (at < 0) return AA_ERR_INVALID;
     android_achievement_queue_entry *e = &g_queue[at];
     if (e->state != AA_QUEUE_CONFIRMED) {
+        android_achievement_queue_entry prev = *e;
         e->state = AA_QUEUE_CONFIRMED;
         e->next_retry_epoch = 0;
         e->attempts = 0;
         snprintf(e->last_error, sizeof e->last_error, "%s", AA_DEFAULT_ERROR_CATEGORY);
         if (android_achievements_queue_save(NULL, 0) != AA_OK) {
+            /* Confirmation is only valid once persisted: roll back memory so a
+             * failed state write never leaves an unconfirmed-looking entry. */
+            *e = prev;
             set_last_error("state");
             return AA_ERR_IO;
         }
@@ -2155,12 +2159,16 @@ int android_achievements_apply_failure(const char *steam_name, const char *categ
     if (e->state == AA_QUEUE_CONFIRMED) {
         return AA_OK; /* never demote a confirmed entry */
     }
+    android_achievement_queue_entry prev = *e;
     if (e->attempts < 1000000) e->attempts++;
     int64_t delay = backoff_delay(e->attempts);
     e->next_retry_epoch = now_epoch + delay;
     sanitize_category(e->last_error, sizeof e->last_error,
                       category && *category ? category : "unknown");
     if (android_achievements_queue_save(NULL, 0) != AA_OK) {
+        /* Retry state only changes once persisted; keep the old in-memory
+         * entry if the atomic save failed so attempts/backoff cannot drift. */
+        *e = prev;
         set_last_error("state");
         return AA_ERR_IO;
     }
