@@ -8,8 +8,11 @@ prints token values.
 from __future__ import annotations
 
 import base64
+import calendar
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -18,6 +21,11 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPT_PATH = SCRIPT_DIR / "push-steam-token.sh"
 REPO_ROOT = SCRIPT_DIR.parent
+JNI_C_PATH = REPO_ROOT / "android" / "android_jni.c"
+UPSTREAM_SYNC_C = (
+    REPO_ROOT / "src" / "erofey88" / "sources" / "isaac-switch-native"
+    / "host" / "native" / "native_steamsync.c"
+)
 
 FAKE_ADB_SCRIPT = r"""#!/usr/bin/env python3
 import base64
@@ -338,6 +346,872 @@ class PushSteamTokenTest(unittest.TestCase):
                         stat_events,
                         "script must stat the installed token to verify it",
                     )
+
+
+CLOUD_BLOCK_BEGIN = "/* STEAM_CLOUD_HOST_BEGIN"
+CLOUD_BLOCK_END = "/* STEAM_CLOUD_HOST_END */"
+
+
+def extract_cloud_host_block(source: str) -> str:
+    begin = source.find(CLOUD_BLOCK_BEGIN)
+    if begin < 0:
+        raise AssertionError("missing STEAM_CLOUD_HOST_BEGIN marker")
+    end = source.find(CLOUD_BLOCK_END, begin)
+    if end < 0:
+        raise AssertionError("missing STEAM_CLOUD_HOST_END marker")
+    return source[begin:end]
+
+
+HARNESS_HEADER = r"""
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <time.h>
+#include <unistd.h>
+"""
+
+HARNESS_MAIN = r"""
+static void print_state_pref(const char *pref, const steam_cloud_state *s) {
+    printf("%sschema=%d sync=%d policy=%d corrupt=%d init=%d ls=%d le=%d "
+           "lepoch=%lld sepoch=%lld pulled=%d pushed=%d conflicts=%d backups=%d\n",
+           pref, s->schema, s->sync_enabled, s->conflict_policy,
+           s->settings_corrupt, s->initialized, s->last_result_status,
+           s->last_result_error, (long long)s->last_result_epoch,
+           (long long)s->last_success_epoch, s->last_pulled, s->last_pushed,
+           s->last_conflicts, s->last_backups);
+}
+
+static void print_status_values(const int *out) {
+    for (int i = 0; i < CLOUD_STATUS_LEN; ++i) printf("%s%d", i ? " " : "", out[i]);
+    printf("\n");
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    const char *cmd = argv[1];
+    if (!strcmp(cmd, "load")) {
+        if (argc < 3) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], argc > 3 ? argv[3] : "");
+        print_state_pref("", &s);
+        return 0;
+    }
+    if (!strcmp(cmd, "set")) {
+        if (argc < 5) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        int rc1 = cloud_set_enabled(&s, atoi(argv[3]));
+        int rc2 = cloud_set_policy(&s, atoi(argv[4]));
+        printf("rc_enabled=%d rc_policy=%d\n", rc1, rc2);
+        print_state_pref("", &s);
+        return 0;
+    }
+    if (!strcmp(cmd, "token_status")) {
+        if (argc < 3) return 2;
+        printf("%d\n", token_file_status(argv[2]));
+        return 0;
+    }
+    if (!strcmp(cmd, "gate")) {
+        if (argc < 8) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        s.sync_enabled = atoi(argv[6]);
+        s.operation_active = atoi(argv[7]);
+        int rc = cloud_request_manual(&s, atoi(argv[3]), atoi(argv[4]), atoi(argv[5]));
+        printf("rc=%d active=%d\n", rc, s.operation_active);
+        return 0;
+    }
+    if (!strcmp(cmd, "gate_prompt")) {
+        if (argc < 4) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        s.sync_enabled = 1;
+        int pid = cloud_prompt_begin(&s, 1700000000, 1700000100);
+        int rc = cloud_request_manual(&s, 0, atoi(argv[3]), 1);
+        printf("pid=%d rc=%d active=%d\n", pid, rc, s.operation_active);
+        return 0;
+    }
+    if (!strcmp(cmd, "status")) {
+        if (argc < 5) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        int env_disabled = atoi(argv[3]);
+        int in_run = atoi(argv[4]);
+        int token_state = argc > 5 ? atoi(argv[5]) : cloud_token_state_for_dir(s.app_dir);
+        int out[CLOUD_STATUS_LEN];
+        cloud_fill_status(&s, env_disabled, in_run, token_state, out);
+        print_status_values(out);
+        return 0;
+    }
+    if (!strcmp(cmd, "status_defaults")) {
+        steam_cloud_state s;
+        memset(&s, 0, sizeof s);
+        int out[CLOUD_STATUS_LEN];
+        cloud_fill_status(&s, 0, 0, 0, out);
+        print_status_values(out);
+        return 0;
+    }
+    if (!strcmp(cmd, "policy")) {
+        if (argc < 3) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        for (int p = -1; p <= 3; p += 1)
+            printf("norm %d=%d\n", p, cloud_normalize_policy(p));
+        printf("norm 99=%d\n", cloud_normalize_policy(99));
+        s.last_success_epoch = 0;
+        for (int p = 0; p <= 2; ++p)
+            printf("choice0 %d=%d\n", p, cloud_explicit_policy_choice(&s, p));
+        s.last_success_epoch = 123;
+        for (int p = 0; p <= 2; ++p)
+            printf("choice1 %d=%d\n", p, cloud_explicit_policy_choice(&s, p));
+        for (int m = 0; m <= 1; ++m)
+            for (int p = 0; p <= 2; ++p)
+                printf("askmode %d %d=%d\n", m, p, cloud_ask_mode(m, p));
+        return 0;
+    }
+    if (!strcmp(cmd, "desc")) {
+        for (int i = 2; i < argc; ++i)
+            printf("desc %d=%lld\n", i - 2,
+                   (long long)cloud_parse_desc_mtime(argv[i]));
+        return 0;
+    }
+    if (!strcmp(cmd, "prompt")) {
+        if (argc < 3) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+        pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+        int id1 = cloud_prompt_begin(&s, 1700000000, 1700000100);
+        int out[CLOUD_STATUS_LEN];
+        cloud_fill_status(&s, 0, 0, 1, out);
+        printf("pending flags=%d live=%d id=%d local=%d remote=%d\n",
+               out[1], out[3], out[12], out[13], out[14]);
+        printf("id1=%d\n", id1);
+        printf("wrong=%d\n", cloud_resolve_prompt(&s, 99, 1));
+        printf("badchoice=%d\n", cloud_resolve_prompt(&s, id1, 3));
+        printf("resolve1=%d\n", cloud_resolve_prompt(&s, id1, 2));
+        pthread_mutex_lock(&mu);
+        int w1 = cloud_prompt_wait(&s, &mu, &cv, id1, 100);
+        pthread_mutex_unlock(&mu);
+        printf("wait1=%d\n", w1);
+        printf("double=%d\n", cloud_resolve_prompt(&s, id1, 1));
+        int id2 = cloud_prompt_begin(&s, 100, 200);
+        printf("id2=%d id2_value=%d\n", id2, id2);
+        pthread_mutex_lock(&mu);
+        int w2 = cloud_prompt_wait(&s, &mu, &cv, id2, 20);
+        pthread_mutex_unlock(&mu);
+        printf("wait2=%d\n", w2);
+        printf("stale_timeout=%d\n", cloud_resolve_prompt(&s, id2, 1));
+        int id3 = cloud_prompt_begin(&s, 300, 400);
+        printf("resolve3=%d\n", cloud_resolve_prompt(&s, id3, 0));
+        pthread_mutex_lock(&mu);
+        int w3 = cloud_prompt_wait(&s, &mu, &cv, id3, 100);
+        pthread_mutex_unlock(&mu);
+        printf("wait3=%d\n", w3);
+        int id4 = cloud_prompt_begin(&s, 500, 600);
+        printf("abort4=%d\n", cloud_prompt_abort(&s, id4));
+        printf("after_abort=%d\n", cloud_resolve_prompt(&s, id4, 1));
+        pthread_mutex_lock(&mu);
+        int w4 = cloud_prompt_wait(&s, &mu, &cv, id4, 10);
+        pthread_mutex_unlock(&mu);
+        printf("wait4=%d\n", w4);
+        cloud_fill_status(&s, 0, 0, 1, out);
+        printf("after_pending flags=%d live=%d id=%d\n", out[1], out[3], out[12]);
+        return 0;
+    }
+    if (!strcmp(cmd, "finish")) {
+        if (argc < 5) return 2;
+        steam_cloud_state s;
+        cloud_state_init(&s, argv[2], "");
+        int64_t now = (int64_t)strtoll(argv[4], NULL, 10);
+        cloud_attempt_result r;
+        memset(&r, 0, sizeof r);
+        r.transport_error = CLOUD_CAT_NONE;
+        const char *kind = argv[3];
+        if (!strcmp(kind, "success")) {
+            r.rc = 0; r.downloaded = 2; r.uploaded = 1; r.backups = 1;
+        } else if (!strcmp(kind, "partial")) {
+            r.rc = -1; r.downloaded = 1; r.failed_slots = 1; r.backups = 1;
+            r.transport_error = CLOUD_CAT_OFFLINE;
+        } else if (!strcmp(kind, "timeout")) {
+            r.rc = -1; r.transport_error = CLOUD_CAT_TIMEOUT;
+        } else if (!strcmp(kind, "conflict")) {
+            r.rc = 0; r.conflicts = 1; r.unresolved_conflict = 1; r.backups = 2;
+        } else if (!strcmp(kind, "skip_no_token")) {
+            r.rc = -1; r.skip_error = CLOUD_CAT_NO_TOKEN;
+        } else if (!strcmp(kind, "skip_in_run")) {
+            r.rc = -1; r.skip_error = CLOUD_CAT_IN_RUN;
+        } else if (!strcmp(kind, "skip_env")) {
+            r.rc = -1; r.skip_error = CLOUD_CAT_ENV_DISABLED;
+        } else if (!strcmp(kind, "skip_sync_disabled")) {
+            r.rc = -1; r.skip_error = CLOUD_CAT_SYNC_DISABLED;
+        } else if (!strcmp(kind, "skip_token_invalid")) {
+            r.rc = -1; r.skip_error = CLOUD_CAT_TOKEN_INVALID;
+        } else if (!strcmp(kind, "skip_save_invalid")) {
+            r.rc = -1; r.skip_error = CLOUD_CAT_SAVE_INVALID;
+        } else {
+            return 2;
+        }
+        int frc = cloud_finish_attempt(&s, now, &r);
+        printf("frc=%d\n", frc);
+        print_state_pref("state ", &s);
+        steam_cloud_state reloaded;
+        cloud_state_init(&reloaded, argv[2], "");
+        print_state_pref("reloaded ", &reloaded);
+        return 0;
+    }
+    if (!strcmp(cmd, "backup")) {
+        if (argc < 6) return 2;
+        int64_t now = (int64_t)strtoll(argv[5], NULL, 10);
+        int count = cloud_backup_saves(argv[2], argv[3], argv[4], now);
+        printf("count=%d\n", count);
+        return 0;
+    }
+    return 2;
+}
+"""
+
+
+class CloudHostHarness:
+    """Compiles the pure native Cloud state section with a host C compiler."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        source = JNI_C_PATH.read_text(encoding="utf-8")
+        block = extract_cloud_host_block(source)
+        self.source_path = root / "cloud_block.c"
+        self.exe = root / "cloud_harness"
+        self.source_path.write_text(
+            HARNESS_HEADER + "\n" + block + "\n" + HARNESS_MAIN,
+            encoding="utf-8",
+        )
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            raise unittest.SkipTest("no host C compiler available")
+        result = subprocess.run(
+            [cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+             "-Wno-unused-function", "-Wno-unused-parameter",
+             "-D_GNU_SOURCE", "-pthread",
+             str(self.source_path), "-o", str(self.exe)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if result.returncode != 0:
+            raise AssertionError(
+                "native Cloud harness build failed:\n" + result.stdout + result.stderr
+            )
+
+    def run(self, *args: object, check: bool = True) -> subprocess.CompletedProcess[str]:
+        argv = [str(self.exe)] + [str(a) for a in args]
+        env = os.environ.copy()
+        env["TZ"] = "UTC"
+        result = subprocess.run(
+            argv,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if check and result.returncode != 0:
+            raise AssertionError(
+                f"harness failed: {argv}\n{result.stdout}{result.stderr}"
+            )
+        return result
+
+    def state_fields(self, *args: object, prefix: str = "") -> dict[str, int]:
+        result = self.run(*args)
+        for line in result.stdout.splitlines():
+            if line.startswith(prefix + "schema="):
+                fields: dict[str, int] = {}
+                for part in line[len(prefix):].split():
+                    key, _, val = part.partition("=")
+                    fields[key] = int(val)
+                return fields
+        raise AssertionError("state line missing in harness output:\n" + result.stdout)
+
+    def status(self, *args: object) -> list[int]:
+        result = self.run("status", *args)
+        for line in result.stdout.splitlines():
+            parts = line.strip().split()
+            if len(parts) == 16 and all(p.lstrip("-").isdigit() for p in parts):
+                return [int(p) for p in parts]
+        raise AssertionError("status line missing in harness output:\n" + result.stdout)
+
+
+SETTINGS_FILENAME = "steam-cloud-settings.txt"
+SETTINGS_KEYS = {
+    "schema", "sync_enabled", "conflict_policy", "last_result_status",
+    "last_result_error", "last_result_epoch", "last_success_epoch",
+    "last_pulled", "last_pushed", "last_conflicts", "last_backups",
+}
+
+
+class SteamCloudNativeSettingsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        build_dir = cls.root / "build"
+        build_dir.mkdir()
+        cls.harness = CloudHostHarness(build_dir)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def make_dirs(self) -> tuple[Path, Path]:
+        case = Path(tempfile.mkdtemp(prefix="cloud-case-", dir=self.root))
+        app = case / "app"
+        saves = case / "saves"
+        app.mkdir()
+        saves.mkdir()
+        return app, saves
+
+    def test_missing_settings_defaults_and_snapshot_schema(self) -> None:
+        app, saves = self.make_dirs()
+        state = self.harness.state_fields("load", app, saves)
+        self.assertEqual(state["schema"], 1)
+        self.assertEqual(state["sync"], 0)
+        self.assertEqual(state["policy"], 0)
+        self.assertEqual(state["corrupt"], 0)
+        self.assertEqual(state["ls"], 0)
+        self.assertEqual(state["le"], 0)
+        result = self.harness.run("status_defaults")
+        status = [int(x) for x in result.stdout.strip().split()]
+        self.assertEqual(len(status), 16)
+        self.assertEqual(status[0], 1)
+        self.assertEqual(status[1:], [0] * 15)
+
+    def test_settings_roundtrip_atomic_mode_whitelist_no_secrets(self) -> None:
+        app, _ = self.make_dirs()
+        result = self.harness.run("set", app, 1, 2)
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[0], "rc_enabled=0 rc_policy=0")
+        path = app / SETTINGS_FILENAME
+        self.assertTrue(path.is_file())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(app.joinpath(SETTINGS_FILENAME + ".tmp").exists())
+        content = path.read_text(encoding="utf-8")
+        parsed = {}
+        for line in content.splitlines():
+            key, sep, value = line.partition("=")
+            self.assertEqual(sep, "=", "every settings line must be key=value")
+            parsed[key] = value
+        self.assertEqual(set(parsed.keys()), SETTINGS_KEYS)
+        self.assertEqual(parsed["schema"], "1")
+        self.assertEqual(parsed["sync_enabled"], "1")
+        self.assertEqual(parsed["conflict_policy"], "keep_remote")
+        for secret in (SYNTHETIC_TOKEN, SYNTHETIC_STEAM_ID):
+            self.assertNotIn(secret, content)
+        self.assertNotIn("token", content)
+        self.assertNotIn("steamid", content)
+        self.assertNotIn(str(app), content)
+        reloaded = self.harness.state_fields("load", app)
+        self.assertEqual(reloaded["sync"], 1)
+        self.assertEqual(reloaded["policy"], 2)
+        self.assertEqual(reloaded["corrupt"], 0)
+        # Unknown policy values normalize to Ask and persist safely.
+        result = self.harness.run("set", app, 0, 99)
+        self.assertIn("rc_enabled=0 rc_policy=0", result.stdout)
+        reloaded = self.harness.state_fields("load", app)
+        self.assertEqual(reloaded["sync"], 0)
+        self.assertEqual(reloaded["policy"], 0)
+
+    def test_corrupt_and_insecure_settings_fail_closed(self) -> None:
+        cases = {
+            "unknown key": "schema=1\nsync_enabled=1\naccount=x\n",
+            "unknown policy": "schema=1\nsync_enabled=1\nconflict_policy=overwrite\n",
+            "bad schema": "schema=2\nsync_enabled=1\nconflict_policy=ask\n",
+            "bad bool": "schema=1\nsync_enabled=yes\n",
+            "duplicate key": "schema=1\nsync_enabled=1\nsync_enabled=0\n",
+            "truncated value": "schema=1\nsync_enabled=1\nconflict_policy=keep_lo",
+            "missing schema": "sync_enabled=1\nconflict_policy=ask\n",
+            "raw token": VALID_TOKEN_BYTES.decode("utf-8"),
+        }
+        for label, content in cases.items():
+            with self.subTest(case=label):
+                app, _ = self.make_dirs()
+                path = app / SETTINGS_FILENAME
+                path.write_text(content, encoding="utf-8")
+                path.chmod(0o600)
+                state = self.harness.state_fields("load", app)
+                self.assertEqual(state["sync"], 0, f"{label} must default sync off")
+                self.assertEqual(state["policy"], 0, f"{label} must default to ask")
+                self.assertEqual(state["corrupt"], 1, f"{label} must flag corrupt")
+                self.assertFalse(path.exists(), f"{label} corrupt file moved aside")
+                self.assertTrue(app.joinpath(SETTINGS_FILENAME + ".corrupt").exists())
+                for secret in (SYNTHETIC_TOKEN, SYNTHETIC_STEAM_ID):
+                    self.assertNotIn(secret, str(state))
+        # Insecure mode is rejected as corrupt and does not trust values.
+        app, _ = self.make_dirs()
+        path = app / SETTINGS_FILENAME
+        path.write_text("schema=1\nsync_enabled=1\nconflict_policy=keep_local\n",
+                        encoding="utf-8")
+        path.chmod(0o644)
+        state = self.harness.state_fields("load", app)
+        self.assertEqual(state["sync"], 0)
+        self.assertEqual(state["policy"], 0)
+        self.assertEqual(state["corrupt"], 1)
+
+    def test_token_status_matrix_is_presence_only(self) -> None:
+        app, _ = self.make_dirs()
+        tok = app / "steam-token.txt"
+        self.assertEqual(self.harness.run("token_status", tok).stdout.strip(), "0")
+        tok.write_bytes(VALID_TOKEN_BYTES)
+        tok.chmod(0o600)
+        self.assertEqual(self.harness.run("token_status", tok).stdout.strip(), "1")
+        tok.chmod(0o644)
+        self.assertEqual(self.harness.run("token_status", tok).stdout.strip(), "-1")
+        tok.chmod(0o600)
+        tok.unlink()
+        tok.mkdir(mode=0o700)
+        self.assertEqual(self.harness.run("token_status", tok).stdout.strip(), "-1")
+
+    def test_status_snapshot_flags_and_token_presence(self) -> None:
+        app, _ = self.make_dirs()
+        settings = app / SETTINGS_FILENAME
+        settings.write_text("schema=1\nsync_enabled=1\nconflict_policy=keep_local\n",
+                            encoding="utf-8")
+        settings.chmod(0o600)
+        tok = app / "steam-token.txt"
+        tok.write_bytes(VALID_TOKEN_BYTES)
+        tok.chmod(0o600)
+        status = self.harness.status(app, 0, 1)
+        self.assertEqual(status[0], 1)
+        self.assertEqual(status[2], 1)
+        flags = status[1]
+        self.assertTrue(flags & 1 << 0, "sync_enabled flag")
+        self.assertFalse(flags & 1 << 1, "env_disabled flag clear")
+        self.assertTrue(flags & 1 << 2, "token present flag")
+        self.assertTrue(flags & 1 << 3, "token valid private flag")
+        self.assertTrue(flags & 1 << 4, "in_run flag")
+        status_env = self.harness.status(app, 1, 0)
+        self.assertTrue(status_env[1] & 1 << 1, "env disabled flag")
+        self.assertFalse(status_env[1] & 1 << 4, "in_run clear")
+        tok.chmod(0o644)
+        status_bad = self.harness.status(app, 0, 0)
+        self.assertTrue(status_bad[1] & 1 << 2, "present but invalid token flag")
+        self.assertFalse(status_bad[1] & 1 << 3, "invalid token validity flag")
+        for status_row in (status, status_env, status_bad):
+            self.assertEqual(len(status_row), 16)
+            self.assertEqual(status_row[15], 0)
+            self.assertNotIn(SYNTHETIC_TOKEN, " ".join(map(str, status_row)))
+            self.assertNotIn(SYNTHETIC_STEAM_ID, " ".join(map(str, status_row)))
+
+    def test_policy_mapping_and_missing_cache_no_overwrite(self) -> None:
+        app, _ = self.make_dirs()
+        result = self.harness.run("policy", app)
+        out = result.stdout
+        self.assertIn("norm -1=0", out)
+        self.assertIn("norm 0=0", out)
+        self.assertIn("norm 1=1", out)
+        self.assertIn("norm 2=2", out)
+        self.assertIn("norm 3=0", out)
+        self.assertIn("norm 99=0", out)
+        self.assertIn("choice0 1=0", out)
+        self.assertIn("choice0 2=0", out)
+        # Upstream ask contract (native_steamsync.c:472): `g_ask(...) != 0`
+        # means "use the cloud copy"; 0 means "keep the console copy".
+        # keep_local must therefore be 0 and keep_remote nonzero (1).
+        self.assertIn("choice1 1=0", out)
+        self.assertIn("choice1 2=1", out)
+        self.assertIn("askmode 0 0=0", out)
+        self.assertIn("askmode 0 1=0", out)
+        self.assertIn("askmode 0 2=0", out)
+        self.assertIn("askmode 1 0=2", out)
+        self.assertIn("askmode 1 1=1", out)
+        self.assertIn("askmode 1 2=1", out)
+
+    def test_manual_request_gates(self) -> None:
+        app, _ = self.make_dirs()
+        # app, env, in_run, token_state, enabled, active
+        cases = [
+            ("env disabled", (str(app), 1, 0, 1, 1, 0), -5, 0),
+            ("not initialized", ("", 0, 0, 1, 1, 0), -1, 0),
+            ("in run", (str(app), 0, 1, 1, 1, 0), -2, 0),
+            ("busy", (str(app), 0, 0, 1, 1, 1), -3, 1),
+            ("sync off", (str(app), 0, 0, 1, 0, 0), -4, 0),
+            ("no token", (str(app), 0, 0, 0, 1, 0), -6, 0),
+            ("invalid token", (str(app), 0, 0, -1, 1, 0), -7, 0),
+            ("allowed", (str(app), 0, 0, 1, 1, 0), 0, 1),
+        ]
+        for label, args, expected_rc, expected_active in cases:
+            with self.subTest(case=label):
+                result = self.harness.run("gate", *args)
+                self.assertEqual(
+                    result.stdout.strip(),
+                    f"rc={expected_rc} active={expected_active}",
+                    label,
+                )
+
+    def test_finish_result_semantics_no_false_success(self) -> None:
+        app, _ = self.make_dirs()
+        now = 1900000000
+        success = self.harness.run("finish", app, "success", now)
+        self.assertIn("frc=0", success.stdout)
+        state = self.harness.state_fields("load", app)
+        self.assertEqual(state["ls"], 1)
+        self.assertEqual(state["le"], 0)
+        self.assertEqual(state["sepoch"], now)
+        self.assertEqual(state["pulled"], 2)
+        self.assertEqual(state["pushed"], 1)
+        self.assertEqual(state["backups"], 1)
+        # Partial/failure/conflict must not advance last_success_epoch.
+        for kind, expected_status, expected_error in (
+            ("partial", 2, 9),
+            ("timeout", 6, 2),
+            ("conflict", 3, 8),
+            ("skip_no_token", 5, 3),
+            ("skip_in_run", 4, 7),
+        ):
+            with self.subTest(kind=kind):
+                app2, _ = self.make_dirs()
+                # Seed a confirmed baseline then attempt a non-success result.
+                seed = self.harness.run("finish", app2, "success", 1500000000)
+                self.assertIn("frc=0", seed.stdout)
+                res = self.harness.run("finish", app2, kind, now)
+                self.assertIn("frc=0", res.stdout)
+                lines = [ln for ln in res.stdout.splitlines() if "schema=" in ln]
+                self.assertTrue(lines)
+                current = {}
+                for part in lines[0].split():
+                    key, _, val = part.partition("=")
+                    if key != "state":
+                        current[key] = int(val)
+                self.assertEqual(current["ls"], expected_status)
+                self.assertEqual(current["le"], expected_error)
+                self.assertEqual(current["sepoch"], 1500000000)
+                self.assertEqual(current["lepoch"], now)
+                reloaded = self.harness.state_fields("load", app2)
+                self.assertEqual(reloaded["ls"], expected_status)
+                self.assertEqual(reloaded["le"], expected_error)
+                self.assertEqual(reloaded["sepoch"], 1500000000)
+
+    def test_conflict_prompt_bridge_ids_choices_stale_timeout(self) -> None:
+        app, _ = self.make_dirs()
+        out = self.harness.run("prompt", app).stdout
+        self.assertIn("pending flags=", out)
+        self.assertIn("live=3", out)
+        self.assertIn("id=1 local=1700000000 remote=1700000100", out)
+        self.assertIn("id1=1", out)
+        self.assertIn("wrong=-9", out)          # stale prompt id
+        self.assertIn("badchoice=-8", out)      # invalid choice
+        self.assertIn("resolve1=0", out)
+        self.assertIn("wait1=2", out)           # keep_remote choice preserved
+        self.assertIn("double=-9", out)         # cannot answer same prompt twice
+        self.assertIn("id2=2", out)
+        self.assertIn("wait2=0", out)           # timeout cancels/no mutation
+        self.assertIn("stale_timeout=-9", out)
+        self.assertIn("resolve3=0", out)
+        self.assertIn("wait3=0", out)           # cancel choice 0
+        self.assertIn("abort4=0", out)
+        self.assertIn("after_abort=-9", out)
+        self.assertIn("wait4=0", out)           # unavailable/closed cancels
+        self.assertIn("after_pending flags=12 live=0 id=0", out)
+
+    def test_desc_mtime_parser_never_stores_descriptions(self) -> None:
+        result = self.harness.run(
+            "desc", "", "local 1700000000", "remote 1700000100",
+            "garbage", "12345", "9000000000", "2000000000 bytes",
+        )
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[0], "desc 0=0")
+        self.assertEqual(lines[1], "desc 1=1700000000")
+        self.assertEqual(lines[2], "desc 2=1700000100")
+        self.assertEqual(lines[3], "desc 3=0")
+        self.assertEqual(lines[4], "desc 4=0")
+        self.assertEqual(lines[5], "desc 5=0")
+        self.assertEqual(lines[6], "desc 6=2000000000")
+
+    def test_backup_before_replace_copies_saves_metadata_only(self) -> None:
+        app, saves = self.make_dirs()
+        (saves / "persistentgamedata1.dat").write_bytes(b"save-one")
+        (saves / "persistentgamedata2.dat").write_bytes(b"save-two")
+        now = 1700000000
+        result = self.harness.run("backup", app, saves, "pull", now)
+        self.assertEqual(result.stdout.strip(), "count=2")
+        base = app / "steam-cloud-backup"
+        self.assertEqual(base.stat().st_mode & 0o777, 0o700)
+        stamp_dirs = sorted(p for p in base.iterdir() if p.is_dir())
+        self.assertEqual(len(stamp_dirs), 1)
+        self.assertEqual(stamp_dirs[0].name, "20231114T221320Z")
+        self.assertEqual(stamp_dirs[0].stat().st_mode & 0o777, 0o700)
+        copy1 = stamp_dirs[0] / "persistentgamedata1.dat"
+        copy2 = stamp_dirs[0] / "persistentgamedata2.dat"
+        self.assertEqual(copy1.read_bytes(), b"save-one")
+        self.assertEqual(copy2.read_bytes(), b"save-two")
+        self.assertEqual(copy1.stat().st_mode & 0o777, 0o600)
+        manifest = (stamp_dirs[0] / "manifest.txt").read_text(encoding="utf-8")
+        self.assertEqual(
+            manifest,
+            "schema=1\nside=local\noperation=pull\nstamp=20231114T221320Z\n"
+            "slot=1\nslot=2\ncopies=2\n",
+        )
+        self.assertNotIn(str(app), manifest)
+        self.assertNotIn(str(saves), manifest)
+        # Same timestamp still creates a fresh directory (no overwrite).
+        result2 = self.harness.run("backup", app, saves, "push", now)
+        self.assertEqual(result2.stdout.strip(), "count=2")
+        dirs = sorted(p.name for p in base.iterdir() if p.is_dir())
+        self.assertEqual(len(dirs), 2)
+        self.assertIn("20231114T221320Z-1", dirs)
+
+    def test_uninitialized_state_fails_closed(self) -> None:
+        state = self.harness.state_fields("load", "")
+        self.assertEqual(state["init"], 0)
+        self.assertEqual(state["schema"], 1)
+        self.assertEqual(state["sync"], 0)
+        self.assertEqual(state["policy"], 0)
+        result = self.harness.run("set", "", 1, 2)
+        self.assertEqual(
+            result.stdout.splitlines()[0], "rc_enabled=-1 rc_policy=-1"
+        )
+        gate = self.harness.run("gate", "", 0, 0, 1, 1, 0)
+        self.assertEqual(gate.stdout.strip(), "rc=-1 active=0")
+
+    def test_finish_skip_category_mapping(self) -> None:
+        app, _ = self.make_dirs()
+        now = 1900000000
+        cases = (
+            ("skip_env", 5, 6),
+            ("skip_sync_disabled", 5, 5),
+            ("skip_token_invalid", 5, 4),
+            ("skip_save_invalid", 6, 11),
+        )
+        for kind, expected_status, expected_error in cases:
+            with self.subTest(kind=kind):
+                app2, _ = self.make_dirs()
+                self.assertIn(
+                    "frc=0",
+                    self.harness.run("finish", app2, "success", 1500000000).stdout,
+                )
+                result = self.harness.run("finish", app2, kind, now)
+                self.assertIn("frc=0", result.stdout)
+                state = self.harness.state_fields("load", app2)
+                self.assertEqual(state["ls"], expected_status)
+                self.assertEqual(state["le"], expected_error)
+                self.assertEqual(state["sepoch"], 1500000000)
+                self.assertEqual(state["lepoch"], now)
+
+    def test_manual_request_busy_while_prompt_pending(self) -> None:
+        app, _ = self.make_dirs()
+        out = self.harness.run("gate_prompt", app, 0).stdout.strip()
+        self.assertEqual(out, "pid=1 rc=-3 active=0")
+        in_run = self.harness.run("gate_prompt", app, 1).stdout.strip()
+        self.assertEqual(in_run, "pid=1 rc=-2 active=0")
+
+    def test_engine_conflict_descriptions_parse_to_timestamps(self) -> None:
+        # native_steamsync.c:209 formats descriptions with strftime
+        # "%Y-%m-%d %H:%M"; the status snapshot must carry real mtimes.
+        expected = calendar.timegm((2023, 11, 14, 22, 13, 0))
+        result = self.harness.run("desc", "2023-11-14 22:13", "unknown")
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[0], f"desc 0={expected}")
+        self.assertEqual(lines[1], "desc 1=0")
+
+    def test_status_snapshot_result_indices_are_exact(self) -> None:
+        app, _ = self.make_dirs()
+        settings = app / SETTINGS_FILENAME
+        settings.write_text(
+            "schema=1\nsync_enabled=1\nconflict_policy=keep_local\n",
+            encoding="utf-8",
+        )
+        settings.chmod(0o600)
+        self.assertIn("frc=0", self.harness.run("finish", app, "success", 1900000000).stdout)
+        status = self.harness.status(app, 0, 0)
+        expected = [1, 1 << 0, 1, 1, 1, 0, 1900000000, 1900000000, 2, 1, 0, 1, 0, 0, 0, 0]
+        self.assertEqual(status, expected)
+
+        app2, _ = self.make_dirs()
+        app2.joinpath(SETTINGS_FILENAME).write_text(
+            "schema=1\nsync_enabled=1\nconflict_policy=ask\n", encoding="utf-8"
+        )
+        app2.joinpath(SETTINGS_FILENAME).chmod(0o600)
+        self.assertIn("frc=0", self.harness.run("finish", app2, "success", 1500000000).stdout)
+        self.assertIn("frc=0", self.harness.run("finish", app2, "partial", 1900000000).stdout)
+        status2 = self.harness.status(app2, 0, 0)
+        expected2 = [1, 1 << 0, 0, 1, 2, 9, 1900000000, 1500000000, 1, 0, 0, 1, 0, 0, 0, 0]
+        self.assertEqual(status2, expected2)
+
+    def test_backup_rejects_symlink_base_dir(self) -> None:
+        app, saves = self.make_dirs()
+        (saves / "persistentgamedata1.dat").write_bytes(b"save-one")
+        elsewhere = app.parent / "elsewhere"
+        elsewhere.mkdir(mode=0o700)
+        (app / "steam-cloud-backup").symlink_to(elsewhere)
+        result = self.harness.run("backup", app, saves, "pull", 1700000000)
+        self.assertEqual(result.stdout.strip(), "count=-1")
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+
+class SteamCloudNativeStaticTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = JNI_C_PATH.read_text(encoding="utf-8")
+        cls.cloud_block = extract_cloud_host_block(cls.source)
+
+    def test_jni_entry_points_and_bridge_method(self) -> None:
+        for name in (
+            "steamCloudStatus", "steamCloudSetEnabled", "steamCloudSetPolicy",
+            "steamCloudPullNow", "steamCloudPushNow", "steamCloudResolveConflict",
+        ):
+            self.assertIn(
+                f"Java_org_tboi_recomp_NativeBridge_{name}",
+                self.source,
+                f"missing JNI entry point {name}",
+            )
+        self.assertIn("steamCloudStatus(JNIEnv *env, jclass cls", self.source)
+        self.assertIn("CLOUD_STATUS_LEN", self.source)
+        self.assertIn('CLOUD_BRIDGE_METHOD "steamCloudOnConflict"', self.source)
+        self.assertIn('CLOUD_BRIDGE_SIG "(IJJ)V"', self.source)
+        self.assertIn("NewGlobalRef", self.source)
+        self.assertIn("steam_cloud_bridge_init((void *)vm)", self.source)
+        self.assertIn("GetStaticMethodID", self.source)
+
+    def test_ask_hook_marshalled_and_auto_non_interactive(self) -> None:
+        self.assertIn("isaac_steamsync_set_ask(steam_sync_ask, &ask_ctx)", self.source)
+        self.assertIn("isaac_steamsync_set_ask(NULL, NULL)", self.source)
+        self.assertIn("cfg.prompt = (mode != CLOUD_ASK_MODE_NONE) ? 1 : 0", self.source)
+        self.assertIn("steam_sync_run_options(push, internal_game, saves, 0,",
+                      self.source)
+        self.assertIn("CLOUD_POLICY_ASK, &res)", self.source)
+        self.assertIn("steam_cloud_notify_java(prompt_id, local_m, remote_m)", self.source)
+        self.assertIn("cloud_prompt_wait(&g_steam_cloud", self.source)
+        self.assertIn("CLOUD_PROMPT_TIMEOUT_MS", self.source)
+        self.assertIn("cloud_prompt_abort(&g_steam_cloud, prompt_id)", self.source)
+
+    def test_pull_push_not_on_ui_thread_and_run_gate(self) -> None:
+        self.assertIn("cloud_request_manual(&g_steam_cloud, env_disabled, in_run, token_state)",
+                      self.source)
+        self.assertIn("pthread_create(&worker, NULL, steam_cloud_worker, job)", self.source)
+        self.assertIn("cloud_backup_saves(job->internal_game, job->saves", self.source)
+        self.assertIn("android_in_run_now", self.source)
+        self.assertIn("if (in_run) return -CLOUD_ERR_IN_RUN", self.source)
+        self.assertNotIn("static int g_in_run", self.source)
+        self.assertIn("if (len < CLOUD_STATUS_LEN)", self.source)
+        self.assertIn("-CLOUD_ERR_BAD_ARG", self.source)
+
+    def test_internal_token_path_no_env_regression(self) -> None:
+        self.assertIn('getenv("ISAAC_STEAM_SYNC")', self.source)
+        self.assertIn('off && !strcmp(off, "0")', self.source)
+        self.assertIn('"%s/steam-token.txt"', self.source)
+        self.assertIn("token_file_status(tokpath)", self.source)
+        self.assertIn("cloud_token_state_for_dir", self.source)
+        self.assertIn("static int steam_sync_run(int push, const char *internal_game",
+                      self.source)
+        self.assertNotIn("/data/local/tmp", self.source)
+        self.assertNotIn("/home/", self.source)
+
+    def test_logging_has_no_secrets_or_raw_errors(self) -> None:
+        sync_opts_start = self.source.index("static int steam_sync_run_options")
+        sync_opts_end = self.source.index("static int steam_sync_run(", sync_opts_start)
+        sync_opts = self.source[sync_opts_start:sync_opts_end]
+        self.assertNotIn("err[0] ? err", sync_opts)
+        self.assertIn('%s: token unreadable (sync skipped)\\n', sync_opts)
+        self.assertNotIn("account %llu", self.source)
+        self.assertNotIn("steamid=%", self.source)
+        for line in self.source.splitlines():
+            if "[steam-cloud]" in line:
+                low = line.lower()
+                for banned in ("steamid", "account", "token", "desc", "%s"):
+                    self.assertNotIn(banned, low, f"unsafe cloud log line: {line}")
+        for fn in ("steam_cloud_log_last_result",):
+            self.assertIn(fn, self.source)
+        log_start = self.source.index("static void steam_cloud_log_last_result")
+        log_end = self.source.index("typedef struct", log_start)
+        log_fn = self.source[log_start:log_end]
+        self.assertNotIn("%s", log_fn)
+        for banned in ("token", "steamid", "account", "desc", "path"):
+            self.assertNotIn(banned, log_fn.lower())
+
+    def test_no_unverified_reference_offsets_in_cloud_code(self) -> None:
+        self.assertNotIn("1.9.7.17", self.cloud_block)
+        self.assertNotIn("0x00c9", self.cloud_block)
+        self.assertNotIn("ANDROID_", self.cloud_block)
+        self.assertNotIn("recomp_mem_base", self.cloud_block)
+        self.assertNotIn("getenv", self.cloud_block)
+        self.assertNotIn("steamid", self.cloud_block.lower())
+        self.assertNotIn("token=", self.cloud_block.lower())
+
+    def test_persistence_schema_whitelist_and_modes_in_source(self) -> None:
+        self.assertIn('"steam-cloud-settings.txt"', self.cloud_block)
+        self.assertIn('"steam-cloud-backup"', self.cloud_block)
+        for key in ("schema", "sync_enabled", "conflict_policy",
+                    "last_result_status", "last_result_error",
+                    "last_result_epoch", "last_success_epoch",
+                    "last_pulled", "last_pushed", "last_conflicts",
+                    "last_backups"):
+            self.assertIn(f'"{key}"', self.cloud_block)
+        self.assertIn("O_NOFOLLOW", self.cloud_block)
+        self.assertIn("fsync", self.cloud_block)
+        self.assertIn("rename(tmp, path)", self.cloud_block)
+        self.assertIn("0600", self.cloud_block)
+        self.assertIn("0700", self.cloud_block)
+
+    def test_jni_entry_signatures_and_fail_closed_status_write(self) -> None:
+        expected = {
+            "steamCloudStatus": r"JNIEnv \*env,\s*jclass cls,\s*jintArray out",
+            "steamCloudSetEnabled": r"JNIEnv \*env,\s*jclass cls,\s*jboolean enabled",
+            "steamCloudSetPolicy": r"JNIEnv \*env,\s*jclass cls,\s*jint policy",
+            "steamCloudPullNow": r"JNIEnv \*env,\s*jclass cls",
+            "steamCloudPushNow": r"JNIEnv \*env,\s*jclass cls",
+            "steamCloudResolveConflict": r"JNIEnv \*env,\s*jclass cls,\s*jint promptId,\s*jint choice",
+        }
+        for name, params in expected.items():
+            pattern = (
+                r"Java_org_tboi_recomp_NativeBridge_"
+                + name
+                + r"\s*\(\s*"
+                + params
+                + r"\s*\)"
+            )
+            self.assertRegex(self.source, pattern, f"signature mismatch for {name}")
+        self.assertIn("if (out == NULL) return (jint)(-CLOUD_ERR_BAD_ARG);", self.source)
+        self.assertIn("jsize len = (*env)->GetArrayLength(env, out);", self.source)
+        self.assertIn("memset(zeros, 0, sizeof zeros);", self.source)
+        self.assertIn("SetIntArrayRegion(env, out, 0, len, zeros)", self.source)
+        self.assertIn("SetIntArrayRegion(env, out, 0, CLOUD_STATUS_LEN, jbuf)", self.source)
+
+    def test_ask_return_maps_to_upstream_use_cloud_boolean(self) -> None:
+        # Pinned upstream contract: the ask hook return is a boolean
+        # `use_cloud` (native_steamsync.h:70-73, native_steamsync.c:472),
+        # while the Java-facing choice codes are 0=cancel, 1=keep_local,
+        # 2=keep_remote. Passing choice 1 (keep_local) straight through makes
+        # upstream download the cloud copy over the phone save.
+        upstream = UPSTREAM_SYNC_C.read_text(encoding="utf-8")
+        self.assertIn(
+            "use_cloud = g_ask(g_ask_user, SLOTS[slot].local, local_when, cloud_when) != 0;",
+            upstream,
+        )
+        start = self.source.index("static int steam_sync_ask(")
+        end = self.source.index("\n}\n", start)
+        body = self.source[start:end]
+        self.assertNotIn(
+            "return choice;",
+            body,
+            "steam_sync_ask returns the Java choice code directly; upstream "
+            "treats any non-zero as use_cloud, so keep_local (1) overwrites "
+            "the local save with the cloud copy",
+        )
+        self.assertNotIn(
+            "return cloud_explicit_policy_choice(&g_steam_cloud, ctx->policy);",
+            body,
+            "policy choice codes must be translated to upstream use_cloud",
+        )
 
 
 if __name__ == "__main__":
