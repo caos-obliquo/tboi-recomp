@@ -1766,7 +1766,7 @@ static int scan_saves_enqueue(const char *saves_dir, const char *label,
     }
     g_last_added = added;
     g_last_skipped_unknown = skipped_unknown;
-    if (added > 0) {
+    if (added > 0 || g_state_corrupt_rejected) {
         int rc = android_achievements_queue_save(err, errcap);
         if (rc != AA_OK) {
             set_last_error("state");
@@ -1836,7 +1836,7 @@ int android_achievements_capture_save(const uint8_t *data, size_t len,
     android_achievements_names_free(&names);
     g_last_added = added;
     g_last_skipped_unknown = skipped;
-    if (added > 0) {
+    if (added > 0 || g_state_corrupt_rejected) {
         rc = android_achievements_queue_save(err, errcap);
         if (rc != AA_OK) {
             set_last_error("state");
@@ -1890,7 +1890,7 @@ int android_achievements_enqueue_save_diff(const android_achievement_save *befor
     android_achievements_names_free(&names);
     g_last_added = added;
     g_last_skipped_unknown = skipped;
-    if (added > 0) {
+    if (added > 0 || g_state_corrupt_rejected) {
         rc = android_achievements_queue_save(err, errcap);
         if (rc != AA_OK) {
             set_last_error("state");
@@ -1933,18 +1933,63 @@ int android_achievements_enqueue(const char *steam_name, char *err, size_t errca
     return AA_OK;
 }
 
+static int entry_is_due(const android_achievement_queue_entry *e,
+                        int64_t now_epoch) {
+    return e->state == AA_QUEUE_PENDING && now_epoch >= e->next_retry_epoch;
+}
+
+int android_achievements_due_count(int64_t now_epoch) {
+    if (!g_initialized) return AA_ERR_STATE;
+    int due = 0;
+    for (int i = 0; i < g_queue_count; ++i) {
+        if (entry_is_due(&g_queue[i], now_epoch)) due++;
+    }
+    return due;
+}
+
+int android_achievements_queue_due_names(int64_t now_epoch,
+                                         android_achievement_names *out) {
+    if (!out) return AA_ERR_INVALID;
+    memset(out, 0, sizeof *out);
+    if (!g_initialized) return AA_ERR_STATE;
+    int due = android_achievements_due_count(now_epoch);
+    if (due < 0) return due;
+    size_t cap = due > 0 ? (size_t)due : 1u;
+    char (*names)[AA_STEAM_NAME_MAX] =
+        (char (*)[AA_STEAM_NAME_MAX])calloc(cap, sizeof *names);
+    if (!names) return AA_ERR_MEMORY;
+    int count = 0;
+    for (int i = 0; i < g_queue_count; ++i) {
+        if (!entry_is_due(&g_queue[i], now_epoch)) continue;
+        snprintf(names[count], AA_STEAM_NAME_MAX, "%s", g_queue[i].name);
+        count++;
+    }
+    out->names = names;
+    out->count = count;
+    out->skipped_unknown = 0;
+    return AA_OK;
+}
+
 int android_achievements_flush_request(int64_t now_epoch, char *err, size_t errcap) {
-    (void)now_epoch;
     if (!g_initialized) {
         set_err(err, errcap, "state: not initialized");
         return AA_ERR_STATE;
     }
+    int due = 0;
+    int waiting = 0;
+    for (int i = 0; i < g_queue_count; ++i) {
+        const android_achievement_queue_entry *e = &g_queue[i];
+        if (e->state == AA_QUEUE_CONFIRMED) continue;
+        if (entry_is_due(e, now_epoch)) due++;
+        else waiting++;
+    }
     if (local_only_mode()) {
         snprintf(g_last_flush_status, sizeof g_last_flush_status, "local-only");
-        ach_logf("flush: deferred (local-only; no network)");
+        ach_logf("flush: deferred (local-only; due=%d waiting=%d)", due, waiting);
     } else {
         snprintf(g_last_flush_status, sizeof g_last_flush_status, "deferred/unverified");
-        ach_logf("flush: deferred/unverified (transport not verified; no network)");
+        ach_logf("flush: deferred/unverified (transport not verified; due=%d waiting=%d)",
+                 due, waiting);
     }
     set_last_error(AA_DEFAULT_ERROR_CATEGORY);
     return AA_FLUSH_DEFERRED_UNVERIFIED;

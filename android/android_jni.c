@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "android_achievements.h"
@@ -680,7 +681,8 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
                 fflush(stderr);
             }
             char ferr[128] = "";
-            (void)android_achievements_flush_request(0, ferr, sizeof ferr);
+            (void)android_achievements_flush_request((int64_t)time(NULL),
+                                                     ferr, sizeof ferr);
         }
     }
     if (ach_ready) isaac_fs_set_persist_observer(android_save_observer);
@@ -690,7 +692,8 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
     if (ach_ready) isaac_fs_set_persist_observer(NULL);
 
     /* Clean-quit capture of any save bytes not already seen by the persist
-     * observer, then the deferred/unverified flush request (no network). */
+     * observer, then the deferred/unverified flush request (no network). State
+     * is freed after the flush and before the Cloud push. */
     {
         char cerr[128] = "";
         int crc = android_achievements_capture_saves_dir(saves, cerr, sizeof cerr);
@@ -700,8 +703,10 @@ Java_org_tboi_recomp_NativeBridge_start(JNIEnv *env, jclass cls,
             fflush(stderr);
         }
         char ferr[128] = "";
-        (void)android_achievements_flush_request(1, ferr, sizeof ferr);
+        (void)android_achievements_flush_request((int64_t)time(NULL),
+                                                 ferr, sizeof ferr);
     }
+    android_achievements_shutdown();
 
     steam_sync_run(1, internal_game, saves);
     fflush(stderr);

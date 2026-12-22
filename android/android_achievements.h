@@ -5,7 +5,7 @@
  * persistentgamedataN.dat files are
  * the only sources of achievement names and local unlocked state. Nothing in
  * this API reads a token or sends network traffic; the flush entry point is a
- * deliberate deferred/unverified stub for Task 3.2.
+ * deliberate deferred/unverified stub until the verified transport exists.
  *
  * All parsers are bounded and reject malformed input without partial unlocks.
  * Queued keys are the definitions' stable steam_name values, never local ids.
@@ -49,7 +49,7 @@ extern "C" {
 #define AA_QUEUE_PENDING 0
 #define AA_QUEUE_CONFIRMED 1
 
-/* Flush result: transport calls are deliberately deferred/unverified in 3.2. */
+/* Flush result: transport calls are deliberately deferred/unverified. */
 #define AA_FLUSH_DEFERRED_UNVERIFIED 1
 
 #define AA_DEFAULT_ERROR_CATEGORY "none"
@@ -162,6 +162,29 @@ int android_achievements_enqueue_save_diff(const android_achievement_save *befor
 int android_achievements_capture_saves_dir(const char *saves_dir,
                                            char *err, size_t errcap);
 int android_achievements_enqueue(const char *steam_name, char *err, size_t errcap);
+
+/* Retry policy and due selection:
+ *   - A pending entry is due when now_epoch >= next_retry_epoch. New pending
+ *     entries start with next_retry_epoch = 0, so they are due immediately.
+ *   - Confirmed entries are never due and are never demoted by failures.
+ *   - android_achievements_apply_failure() increments attempts and sets
+ *     next_retry_epoch = now_epoch + bounded exponential backoff
+ *     (60s .. 3600s). attempts, next_retry_epoch, state and last_error persist
+ *     across process restarts in the atomic state file.
+ *   - android_achievements_flush_request() evaluates due vs waiting-backoff
+ *     counts and logs counts only; it never marks entries confirmed and never
+ *     clears attempts. Only an explicit transport acknowledgement
+ *     (android_achievements_apply_ack) may confirm an entry.
+ *
+ * android_achievements_due_count() returns the number of due pending entries
+ * at now_epoch (or a negative AA_ERR_* when state is not initialized).
+ * android_achievements_queue_due_names() zeroes *out on entry, fills it with
+ * the due pending steam_name values only on AA_OK, and is freed with
+ * android_achievements_names_free(). */
+int android_achievements_due_count(int64_t now_epoch);
+int android_achievements_queue_due_names(int64_t now_epoch,
+                                         android_achievement_names *out);
+
 int android_achievements_flush_request(int64_t now_epoch, char *err, size_t errcap);
 int android_achievements_apply_ack(const char *steam_name);
 int android_achievements_apply_failure(const char *steam_name, const char *category,
