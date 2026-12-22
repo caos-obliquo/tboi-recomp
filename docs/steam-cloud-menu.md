@@ -253,9 +253,10 @@ not move it into this file.
   `steam-cloud-backup` before applying, so a policy is never a silent,
   unrecoverable overwrite.
 - Missing sync cache/hash state is never treated as "safe to overwrite":
-  compare per-file hashes/change numbers when available; if cache is missing
-  and local/remote differ, report conflict rather than overwrite (the
-  GameNative PR #1169/#1228 failure class).
+  compare per-file hashes/change numbers when available; if the actual
+  upstream baseline file (`saves/steam-sync-state.txt`) is missing, empty,
+  unreadable, or non-regular, explicit `keep_local`/`keep_remote` policies
+  defer rather than overwrite (the GameNative PR #1169/#1228 failure class).
 - Update `last_result_status=synced` only after the transport call returns a
   verified success for every expected slot. If any slot fails or the transport
   is unverified, report `partial` or `failed` with a fixed error category and
@@ -286,7 +287,7 @@ not move it into this file.
 | In run (`stInRun != 0`) | chip hidden; manual API `deferred` / `in_run` | none from menu | none | Return to title/menu; automatic startup/quit sync is separate. |
 | Conflict with `ask` | `conflict`; prompt with timestamps | awaits answer | none until answer; both sides backed up before apply | Choose Keep phone / Keep Steam / Cancel. Unanswered/closed/timeout => cancel, no overwrite. |
 | Conflict with `keep_local`/`keep_remote` | `conflict` while unresolved; `synced` only after a later confirmed apply, else `partial`/`failed` | yes | replaced side copied to backup first | Explicit policy; status shows backup count; never silent. |
-| Conflict at automatic startup/quit | `conflict` / `deferred` | attempted | none | Automatic path never waits on UI; resolve manually from menu later. |
+| Conflict at automatic startup/quit | `conflict` / `deferred` | attempted | none; any existing pull marker invalidated, later automatic push skipped | Automatic path never waits on UI; resolve manually from menu later. |
 | Partial failure (some slots fail) | `partial` / `partial_failure` | partial | failed slots untouched; successful slots only if verified | Do not claim full sync; retry failed slots. |
 | Corrupt settings state | `failed` / `state_corrupt`; defaults restored (`sync_enabled=0`, `ask`) | none until user re-enables | none | Corrupt file kept/aside for diagnosis; re-enter settings explicitly. |
 | Corrupt/malformed save or CRC failure | `failed` / `save_invalid` | sync rejected | none; backup if one exists | Restore from backup/manual copy; do not overwrite with malformed data. |
@@ -441,8 +442,11 @@ implements the Java panel against these contracts.
   signature extended by tracked patch
   `patches/0003-steamsync-conflict-defer.patch`. Patch 0003 gives the ask hook a
   third outcome: `2 = defer/skip this slot` (no download, no `state_write`
-  entry, no `pending=1`, no pull marker; the pull returns
-  `ISAAC_STEAMSYNC_DEFERRED (-3)`). The Android mapping is: Java
+  entry, no `pending=1`, and any pre-existing pull marker is removed so a
+  later push refuses; the pull returns `ISAAC_STEAMSYNC_DEFERRED (-3)`). Push
+  emits per-slot `UPLOAD`/`FAILED` statuses so mixed pushes report `partial`
+  with accurate `last_pushed` counts instead of falling through to
+  failed/offline. The Android mapping is: Java
   `keep_remote -> 1` (cloud copy), `keep_local -> 0` (console copy),
   `cancel/timeout/missing-cache -> 2` (defer). It also adds an optional
   cancellation predicate checked before downloads/uploads and before writing a
@@ -450,7 +454,8 @@ implements the Java panel against these contracts.
   installs the same hook in non-interactive defer mode (`prompt=1`, ask returns
   defer) and never waits for UI. Any conflict/defer leaves
   `last_result_status=conflict` (or `deferred` for a run/shutdown
-  cancellation) and never advances `last_success_epoch`.
+  cancellation) and never advances `last_success_epoch`; the automatic
+  clean-quit push is skipped while `last_result_status` is still `conflict`.
 - Parse the engine's conflict descriptions (`describe_time`, local
   `"%Y-%m-%d %H:%M"`) into real epoch mtimes via `mktime` local round-trip; the
   status snapshot reports non-zero prompt timestamps (10-digit epoch

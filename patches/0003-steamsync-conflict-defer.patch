@@ -3,11 +3,13 @@
 #   sources/isaac-switch-native/host/native/native_steamsync.h
 #   sources/isaac-switch-native/host/native/native_steamsync.c
 # It extends the ask callback return contract with 2 = defer/skip this slot:
-# no download, no state_write entry, no pending=1, no pull marker, and the pull
-# returns ISAAC_STEAMSYNC_DEFERRED (-3). It also adds an optional cancellation
-# predicate checked before slot downloads/uploads and before writing a save, so
-# the Android layer can defer a manual sync when a run starts or the app shuts
-# down without mutating saves.
+# no download, no state_write entry, no pending=1, no valid pull marker (any
+# existing marker is removed so a later push refuses), and the pull returns
+# ISAAC_STEAMSYNC_DEFERRED (-3). Push emits per-slot UPLOAD/FAILED statuses so
+# mixed results are reported as partial with accurate uploaded counts. It also
+# adds an optional cancellation predicate checked before slot downloads/uploads
+# and before writing a save, so the Android layer can defer a manual sync when
+# a run starts or the app shuts down without mutating saves.
 # No network, token, Steam account or platform-specific code is added here.
 #
 # Apply to a fresh upstream clone after 0001 and 0002 with:
@@ -21,8 +23,8 @@ index 0000000..0000000 100644
  #define ISAAC_STEAMSYNC_NOT_OWNED (-2)
 +
 +/* isaac_steamsync_pull: at least one conflict was deferred (cancel/run/quit):
-+ * no pull was performed for it and the state file / pull marker were left
-+ * untouched. Patch 0003. */
++ * no pull was performed for it, the state file is left untouched, and any
++ * existing pull marker is removed so a later push refuses. Patch 0003. */
 +#define ISAAC_STEAMSYNC_DEFERRED (-3)
  
  /* What Steam says the account owns. It decides whether the saves sync, never
@@ -163,11 +165,15 @@ index 0000000..0000000 100644
                  ++failed;
              }
          } else {
-@@ -491,6 +536,14 @@
+@@ -491,6 +536,18 @@
 +    if (deferred) {
-+        /* A deferred/cancelled pull leaves the state file and pull marker
-+         * untouched: no state_write entry is recorded, no pending upload is
-+         * set, and a later push refuses because there is no pull marker. */
++        /* A deferred/cancelled pull must not leave an older pull marker
++         * behind: the marker is what authorizes a later push, so remove any
++         * existing one. The state file is not updated, no pending upload is
++         * set, and the next push refuses until a complete pull runs. */
++        char marker[512];
++        marker_path(cfg, marker, sizeof marker);
++        remove(marker);
 +        say("steam sync: pull deferred, %d slot(s) left untouched", deferred);
 +        if (failed) return -1;
 +        return ISAAC_STEAMSYNC_DEFERRED;
@@ -178,7 +184,7 @@ index 0000000..0000000 100644
          say("steam sync: pull incomplete, %d file(s) replaced, %d could not be downloaded", changed, failed);
          return -1;
      }
-@@ -509,4 +562,8 @@
+@@ -509,4 +566,8 @@
      state_read(cfg);
 -    int uploaded = 0, failed = 0;
 +    int uploaded = 0, failed = 0, deferred = 0;
@@ -188,15 +194,19 @@ index 0000000..0000000 100644
 +            break;
 +        }
          char path[512], local_sha[41] = "";
-@@ -524,3 +581,7 @@
+@@ -524,3 +585,10 @@
 +        if (cancelled()) {
 +            ++deferred;
 +            break;
 +        }
          char err[160] = "";
          uint64_t ts = 0;
-         if (t->upload(t->state, APPID, SLOTS[slot].cloud, g_raw, len, &ts, err, sizeof err) != 0) {
-@@ -538,8 +599,12 @@
+-        if (t->upload(t->state, APPID, SLOTS[slot].cloud, g_raw, len, &ts, err, sizeof err) != 0) {
++        int upload_rc = t->upload(t->state, APPID, SLOTS[slot].cloud, g_raw, len, &ts, err, sizeof err);
++        if (upload_rc == 0) slot_status(slot, ISAAC_SYNC_SLOT_UPLOAD);
++        else slot_status(slot, ISAAC_SYNC_SLOT_FAILED);
++        if (upload_rc != 0) {
+@@ -538,8 +606,12 @@
      state_write(cfg);
 +    if (deferred) {
 +        say("steam sync: push deferred, %d slot(s) left untouched", deferred);

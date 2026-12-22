@@ -105,7 +105,8 @@ out of the box.
   bash scripts/sync-pc.sh mods
   ```
 
-- **Steam Cloud sync** is on by default. Provision a token once from the PC:
+- **Steam Cloud sync** is opt-in and off by default (the persisted Cloud
+  setting starts disabled). Provision a token once from the PC:
 
   ```sh
   python3 src/erofey88/sources/isaac-switch-native/host/steam_cloud_cm.py login
@@ -115,9 +116,13 @@ out of the box.
 
   On launch the app pulls newer cloud saves before starting the game and pushes
   after a clean quit (`[steam-sync]` in `adb logcat -s IsaacRecomp`). Conflicting
-  local copies are backed up under `saves/save_backups/steam-<date>/`; nothing
-  is deleted. Set `ISAAC_STEAM_SYNC=0` to disable sync. The token is never
-  printed. On-device QR sign-in and conflict dialogs are not wired yet.
+  local copies are backed up under the app-private
+  `files/game/steam-cloud-backup/<UTC-timestamp>/`; nothing is deleted. A
+  deferred or conflicting pull leaves saves untouched and invalidates any
+  previous pull marker, and the automatic clean-quit push is skipped while an
+  unresolved conflict is recorded, so a conflict cannot upload over the cloud
+  copy. Set `ISAAC_STEAM_SYNC=0` to disable sync. The token is never printed.
+  On-device QR sign-in and the Java conflict panel are not wired yet.
 
 ## Install
 

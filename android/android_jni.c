@@ -175,6 +175,7 @@ static int token_file_status(const char *path) {
 #define CLOUD_SCHEMA_VERSION 1
 #define CLOUD_SETTINGS_FILENAME "steam-cloud-settings.txt"
 #define CLOUD_BACKUP_DIRNAME "steam-cloud-backup"
+#define CLOUD_SYNC_STATE_FILENAME "steam-sync-state.txt"
 #define CLOUD_STATUS_LEN 16
 #define CLOUD_PROMPT_TIMEOUT_MS 30000
 
@@ -676,6 +677,16 @@ static int cloud_cancel_for_run(steam_cloud_state *s) {
     return 1;
 }
 
+/* Whether a run-start observation should cancel the current sync attempt.
+ * Automatic startup/quit runs leave cancel_on_run=0 and must not be cancelled
+ * by a stale in-run poll; a pending conflict prompt is always cancelled when a
+ * run starts. Manual attempts opt in with cancel_on_run=1. */
+static int cloud_should_cancel_for_run(const steam_cloud_state *s, int in_run) {
+    if (!s || !s->initialized || !in_run) return 0;
+    if (s->pending_prompt_id != 0) return 1;
+    return s->cancel_on_run != 0 && s->operation_active != 0;
+}
+
 static int cloud_prompt_begin(steam_cloud_state *s, int64_t local_mtime,
                               int64_t remote_mtime) {
     if (!s || !s->initialized || s->pending_prompt_id != 0) return 0;
@@ -689,11 +700,17 @@ static int cloud_prompt_begin(steam_cloud_state *s, int64_t local_mtime,
     return s->pending_prompt_id;
 }
 
+static int cloud_prompt_is_current(const steam_cloud_state *s, int prompt_id) {
+    if (!s || prompt_id <= 0) return 0;
+    if (!s->initialized || s->pending_prompt_id == 0 ||
+        s->pending_prompt_id != prompt_id || s->prompt_resolved)
+        return 0;
+    return 1;
+}
+
 static int cloud_resolve_prompt(steam_cloud_state *s, int prompt_id, int choice) {
     if (!s || prompt_id <= 0 || choice < 0 || choice > 2) return -CLOUD_ERR_BAD_ARG;
-    if (!s->initialized) return -CLOUD_ERR_STALE_PROMPT;
-    if (s->pending_prompt_id == 0 || s->pending_prompt_id != prompt_id ||
-        s->prompt_resolved) return -CLOUD_ERR_STALE_PROMPT;
+    if (!cloud_prompt_is_current(s, prompt_id)) return -CLOUD_ERR_STALE_PROMPT;
     s->prompt_choice = choice;
     s->prompt_resolved = 1;
     return CLOUD_OK;
@@ -836,12 +853,43 @@ static int cloud_auto_conflict_return(void) {
     return CLOUD_ASK_RET_DEFER;
 }
 
+/* The upstream sync baseline (saves/steam-sync-state.txt) is the actual cache
+ * that lets the engine tell local/cloud changes apart. Missing, empty,
+ * unreadable, or non-regular state must never authorize an explicit policy
+ * overwrite, even when the settings file still has old timestamps. */
+static int cloud_sync_state_present(const steam_cloud_state *s) {
+    if (!s || !s->saves_dir[0]) return 0;
+    char path[4096];
+    if (cloud_path_join(path, sizeof path, s->saves_dir,
+                        CLOUD_SYNC_STATE_FILENAME) != 0)
+        return 0;
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return 0;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+        close(fd);
+        return 0;
+    }
+    char buf[512];
+    ssize_t n;
+    do {
+        n = read(fd, buf, sizeof buf);
+    } while (n < 0 && errno == EINTR);
+    close(fd);
+    if (n <= 0) return 0;
+    for (ssize_t i = 0; i < n; ++i) {
+        if (buf[i] == '\0') return 0;
+    }
+    return 1;
+}
+
 static int cloud_explicit_policy_choice(const steam_cloud_state *s, int policy) {
     if (!s || !s->initialized) return CLOUD_ASK_RET_DEFER;
     if (policy != CLOUD_POLICY_KEEP_LOCAL && policy != CLOUD_POLICY_KEEP_REMOTE)
         return CLOUD_ASK_RET_DEFER;
-    /* A missing sync cache/baseline is a conflict, never permission to overwrite. */
-    if (s->last_success_epoch <= 0) return CLOUD_ASK_RET_DEFER;
+    /* A missing corrupt/unreadable sync cache/baseline is a conflict, never
+     * permission to overwrite. */
+    if (!cloud_sync_state_present(s)) return CLOUD_ASK_RET_DEFER;
     return policy == CLOUD_POLICY_KEEP_LOCAL ? CLOUD_ASK_RET_KEEP_LOCAL
                                              : CLOUD_ASK_RET_USE_CLOUD;
 }
@@ -873,6 +921,19 @@ static void cloud_count_slot_status(int is_push, int status,
         if (is_push) (*uploaded)++;
     } else if (status == CLOUD_SLOT_FAILED) (*failed)++;
     else if (status == CLOUD_SLOT_DEFERRED) { /* counted as a conflict by ask */ }
+}
+
+/* Copy the engine slot-callback counts into an attempt result. Pulls report
+ * pending-upload slots as UPLOAD, so only a push run's uploaded count is
+ * meaningful; failed_slots applies to either direction. */
+static void cloud_apply_slot_counts(cloud_attempt_result *r, int rc,
+                                    int downloaded, int uploaded,
+                                    int failed_slots) {
+    if (!r) return;
+    r->rc = rc;
+    r->downloaded = downloaded;
+    r->uploaded = uploaded;
+    r->failed_slots = failed_slots;
 }
 
 static int cloud_clamp_int(int v) {
@@ -1452,9 +1513,8 @@ static int steam_sync_run_options(int push, const char *internal_game, const cha
     long elapsed_ms = (ended.tv_sec - started.tv_sec) * 1000L +
                       (ended.tv_nsec - started.tv_nsec) / 1000000L;
     if (result) {
-        result->downloaded = slot_counts.downloaded;
-        result->uploaded = slot_counts.uploaded;
-        result->failed_slots = slot_counts.failed_slots;
+        cloud_apply_slot_counts(result, rc, slot_counts.downloaded,
+                                slot_counts.uploaded, slot_counts.failed_slots);
         if (rc == CLOUD_SYNC_DEFERRED_RC) result->deferred = 1;
         if (rc != 0 && rc != CLOUD_SYNC_DEFERRED_RC &&
             result->transport_error == CLOUD_CAT_NONE) {
@@ -1481,14 +1541,18 @@ static int steam_sync_run(int push, const char *internal_game, const char *saves
         fflush(stderr);
         return 0;
     }
-    int init = 0, enabled = 0, busy = 0, shutting = 0;
+    int init = 0, enabled = 0, busy = 0, shutting = 0, conflict_blocked = 0;
     pthread_mutex_lock(&g_steam_cloud_lock);
     init = g_steam_cloud.initialized;
     if (init) {
         enabled = g_steam_cloud.sync_enabled ? 1 : 0;
         busy = g_steam_cloud.operation_active;
         shutting = g_steam_cloud.shutting_down;
-        if (enabled && !busy && !shutting) {
+        /* An unresolved conflict must not be papered over by the automatic
+         * clean-quit push: the user resolves it from the Cloud menu first. */
+        if (push && g_steam_cloud.last_result_status == CLOUD_STATUS_CONFLICT)
+            conflict_blocked = 1;
+        if (enabled && !busy && !shutting && !conflict_blocked) {
             g_steam_cloud.operation_active = 1;
             g_steam_cloud.cancel_pending = 0;
             g_steam_cloud.cancel_on_run = 0;
@@ -1520,6 +1584,11 @@ static int steam_sync_run(int push, const char *internal_game, const char *saves
         fflush(stderr);
         return 0;
     }
+    if (conflict_blocked) {
+        fprintf(stderr, "[steam-sync] push: unresolved conflict (auto sync deferred)\n");
+        fflush(stderr);
+        return 0;
+    }
     cloud_attempt_result res;
     memset(&res, 0, sizeof res);
     res.transport_error = CLOUD_CAT_NONE;
@@ -1543,6 +1612,16 @@ typedef struct {
     char saves[4096];
 } steam_cloud_job;
 
+static void steam_cloud_worker_mark_finished(void) {
+    pthread_t self = pthread_self();
+    pthread_mutex_lock(&g_cloud_worker_lock);
+    /* Only the registered worker may mark its own slot finished; an old
+     * worker exiting late can never mark a newer worker. */
+    if (g_cloud_worker_joinable && pthread_equal(g_cloud_worker_thread, self))
+        g_cloud_worker_finished = 1;
+    pthread_mutex_unlock(&g_cloud_worker_lock);
+}
+
 static void steam_cloud_worker_finish(cloud_attempt_result *res) {
     pthread_mutex_lock(&g_steam_cloud_lock);
     if (g_steam_cloud.initialized) {
@@ -1551,28 +1630,26 @@ static void steam_cloud_worker_finish(cloud_attempt_result *res) {
         g_steam_cloud.operation_active = 0;
         cloud_prompt_reset(&g_steam_cloud);
     }
+    /* Mark finished in the same locked transition that clears
+     * operation_active so a new request cannot race the old worker handle. */
+    steam_cloud_worker_mark_finished();
     pthread_mutex_unlock(&g_steam_cloud_lock);
     steam_cloud_log_last_result();
 }
 
-static void steam_cloud_worker_mark_finished(void) {
-    pthread_mutex_lock(&g_cloud_worker_lock);
-    g_cloud_worker_finished = 1;
-    pthread_mutex_unlock(&g_cloud_worker_lock);
-}
-
-static void steam_cloud_reap_worker(void) {
-    pthread_t thread;
+/* Caller holds g_steam_cloud_lock. Takes a finished worker handle so it can be
+ * joined after releasing the state lock. */
+static int steam_cloud_take_finished_worker(pthread_t *out) {
     int have = 0;
     pthread_mutex_lock(&g_cloud_worker_lock);
     if (g_cloud_worker_joinable && g_cloud_worker_finished) {
-        thread = g_cloud_worker_thread;
+        if (out) *out = g_cloud_worker_thread;
         g_cloud_worker_joinable = 0;
         g_cloud_worker_finished = 0;
         have = 1;
     }
     pthread_mutex_unlock(&g_cloud_worker_lock);
-    if (have) pthread_join(thread, NULL);
+    return have;
 }
 
 static void *steam_cloud_worker(void *arg) {
@@ -1597,7 +1674,7 @@ static void *steam_cloud_worker(void *arg) {
     res.transport_error = CLOUD_CAT_NONE;
     if (!init) {
         free(job);
-        steam_cloud_worker_mark_finished();
+        steam_cloud_worker_finish(&res);
         return NULL;
     }
     int env_disabled = steam_sync_disabled();
@@ -1614,7 +1691,6 @@ static void *steam_cloud_worker(void *arg) {
         res.skip_error = skip;
         steam_cloud_worker_finish(&res);
         free(job);
-        steam_cloud_worker_mark_finished();
         return NULL;
     }
 
@@ -1625,7 +1701,6 @@ static void *steam_cloud_worker(void *arg) {
         res.skip_error = CLOUD_CAT_SAVE_INVALID;
         steam_cloud_worker_finish(&res);
         free(job);
-        steam_cloud_worker_mark_finished();
         return NULL;
     }
     res.backups = backups;
@@ -1635,7 +1710,6 @@ static void *steam_cloud_worker(void *arg) {
         res.skip_error = CLOUD_CAT_IN_RUN;
         steam_cloud_worker_finish(&res);
         free(job);
-        steam_cloud_worker_mark_finished();
         return NULL;
     }
     int rc = steam_sync_run_options(job->push, job->internal_game, job->saves,
@@ -1643,45 +1717,57 @@ static void *steam_cloud_worker(void *arg) {
     res.rc = rc;
     steam_cloud_worker_finish(&res);
     free(job);
-    steam_cloud_worker_mark_finished();
     return NULL;
 }
 
 static jint steam_cloud_request_manual(int push) {
-    steam_cloud_reap_worker();
     int env_disabled = steam_sync_disabled();
     int in_run = android_in_run_now();
     int token_state = 0;
-    int rc;
+    int rc = CLOUD_ERR_NOT_READY;
     steam_cloud_job *job = (steam_cloud_job *)calloc(1, sizeof *job);
     if (!job) return (jint)(-CLOUD_ERR_IO);
-    pthread_mutex_lock(&g_steam_cloud_lock);
-    if (g_steam_cloud.initialized) {
-        token_state = cloud_token_state_for_dir(g_steam_cloud.app_dir);
-    }
-    rc = cloud_request_manual(&g_steam_cloud, env_disabled, in_run, token_state);
-    if (rc == CLOUD_OK) {
-        job->push = push;
-        snprintf(job->internal_game, sizeof job->internal_game, "%s",
-                 g_steam_cloud.app_dir);
-        snprintf(job->saves, sizeof job->saves, "%s", g_steam_cloud.saves_dir);
-        g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
-        pthread_t worker;
-        int started = 0;
-        pthread_mutex_lock(&g_cloud_worker_lock);
-        g_cloud_worker_finished = 0;
-        if (pthread_create(&worker, NULL, steam_cloud_worker, job) == 0) {
-            g_cloud_worker_thread = worker;
-            g_cloud_worker_joinable = 1;
-            started = 1;
+    for (;;) {
+        pthread_mutex_lock(&g_steam_cloud_lock);
+        /* Reap a finished previous worker before creating the next one. Its
+         * finished flag was set while operation_active was cleared, so when
+         * operation_active==0 a finished handle is safe to join here (outside
+         * the state lock) and not overwrite. */
+        pthread_t old_thread;
+        if (steam_cloud_take_finished_worker(&old_thread)) {
+            pthread_mutex_unlock(&g_steam_cloud_lock);
+            pthread_join(old_thread, NULL);
+            continue;
         }
-        pthread_mutex_unlock(&g_cloud_worker_lock);
-        if (!started) {
-            if (g_steam_cloud.initialized) g_steam_cloud.operation_active = 0;
-            rc = -CLOUD_ERR_IO;
+        if (g_steam_cloud.initialized) {
+            token_state = cloud_token_state_for_dir(g_steam_cloud.app_dir);
         }
+        rc = cloud_request_manual(&g_steam_cloud, env_disabled, in_run, token_state);
+        if (rc == CLOUD_OK) {
+            job->push = push;
+            snprintf(job->internal_game, sizeof job->internal_game, "%s",
+                     g_steam_cloud.app_dir);
+            snprintf(job->saves, sizeof job->saves, "%s",
+                     g_steam_cloud.saves_dir);
+            g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
+            pthread_t worker;
+            int started = 0;
+            pthread_mutex_lock(&g_cloud_worker_lock);
+            g_cloud_worker_finished = 0;
+            if (pthread_create(&worker, NULL, steam_cloud_worker, job) == 0) {
+                g_cloud_worker_thread = worker;
+                g_cloud_worker_joinable = 1;
+                started = 1;
+            }
+            pthread_mutex_unlock(&g_cloud_worker_lock);
+            if (!started) {
+                if (g_steam_cloud.initialized) g_steam_cloud.operation_active = 0;
+                rc = -CLOUD_ERR_IO;
+            }
+        }
+        pthread_mutex_unlock(&g_steam_cloud_lock);
+        break;
     }
-    pthread_mutex_unlock(&g_steam_cloud_lock);
     if (rc != CLOUD_OK) {
         free(job);
         return (jint)rc;
@@ -1744,8 +1830,7 @@ Java_org_tboi_recomp_NativeBridge_steamCloudStatus(JNIEnv *env, jclass cls,
     if (g_steam_cloud.initialized) {
         token_state = cloud_token_state_for_dir(g_steam_cloud.app_dir);
         g_steam_cloud.cancel_poll = steam_sync_in_run_poll;
-        if (in_run && (g_steam_cloud.operation_active ||
-                       g_steam_cloud.pending_prompt_id != 0)) {
+        if (cloud_should_cancel_for_run(&g_steam_cloud, in_run)) {
             if (cloud_cancel_for_run(&g_steam_cloud))
                 pthread_cond_broadcast(&g_steam_cloud_cond);
         }
@@ -1803,8 +1888,16 @@ Java_org_tboi_recomp_NativeBridge_steamCloudResolveConflict(JNIEnv *env, jclass 
     pthread_mutex_lock(&g_steam_cloud_lock);
     int rc;
     if (in_run) {
-        (void)cloud_cancel_for_run(&g_steam_cloud);
-        rc = -CLOUD_ERR_IN_RUN;
+        /* Validate the prompt id before cancelling so a stale/unknown answer
+         * cannot cancel or flag a newer prompt. */
+        if (promptId <= 0) {
+            rc = -CLOUD_ERR_BAD_ARG;
+        } else if (!cloud_prompt_is_current(&g_steam_cloud, (int)promptId)) {
+            rc = -CLOUD_ERR_STALE_PROMPT;
+        } else {
+            (void)cloud_cancel_for_run(&g_steam_cloud);
+            rc = -CLOUD_ERR_IN_RUN;
+        }
     } else {
         rc = cloud_resolve_prompt(&g_steam_cloud, (int)promptId, (int)choice);
     }
