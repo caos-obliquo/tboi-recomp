@@ -264,10 +264,10 @@ python3 scripts/make_hud_assets.py
 python3 scripts/make_hud_assets.py --payload /path/to/isaac-repentance --out /path/to/hud-assets
 ```
 
-The pack is generated locally and pushed by `scripts/device-install.sh`; there
-is no runtime HUD-pack loader in `ControlsView.java` yet. Runtime loading and
-fallback consumption are upcoming Task 2.2; `ControlsView` currently always
-draws the vector HUD (`drawHud`/`drawBar`).
+The pack is generated locally and pushed by `scripts/device-install.sh`, and
+`ControlsView.java` loads it at runtime from the app-internal
+`files/game/hud-assets` directory (`HudAssets`, `HudManifest`, `HudFont`). When
+the pack is absent or cannot be decoded, the HUD falls back to vector drawing.
 
 - **Input:** defaults to `build/isaac-work/out/sd-card/ports/isaac-repentance`
   and reads the archives in `guest/resources/packed` in engine mount order
@@ -292,33 +292,39 @@ draws the vector HUD (`drawHud`/`drawBar`).
   `android/build/hud-assets/hud.json`, tars the pack to
   `android/build/hud-assets.tar`, pushes it to `/data/local/tmp/hud-assets.tar`
   and extracts it with `run-as org.tboi.recomp` into the app-internal
-  `files/game/hud-assets` directory. When the pack is absent it prints a notice
-  and skips that step; the existing APK install and game-payload push logic is
-  unchanged. This step only stages the pack; runtime loading is not
-  implemented yet (upcoming Task 2.2).
-- **Vector fallback (current behavior):** no runtime pack loader exists yet,
-  so `ControlsView.java` always draws the item bar with vector panels/text
-  labels (item id, charge/max, bomb count) and the HUD controls with simple
-  vector panels. The game is playable without pack art, but it does not yet
-  render icons or log a pack-decode condition. The current corner `< BACK`
-  sticker is painted at `4..60 x 6..38` with Escape on `0..62 x 0..42`; it
-  does not yet match the reference §3.4 geometry, and two-finger tap and
-  Android back handling are not implemented.
-- **Upcoming Task 2.2 (runtime loader and fallback):** load the pack from
-  app-internal `files/game/hud-assets`; use icons, card fronts, marks, charge
-  bar and HUD font when present; if the pack is absent, sheets are missing, or
-  decoding fails, stay playable without crashing, log the condition once, and
-  fall back to the vector panels/text labels above. At that point align the
-  vector `< BACK` sticker with the reference placement, hit box and Escape
-  action (§3.4) and keep two-finger tap and Android back handling active.
+  `files/game/hud-assets` directory, where `ControlsView` loads it at runtime.
+  When the pack is absent it prints a notice and skips that step; the existing
+  APK install and game-payload push logic is unchanged.
+- **Runtime loader:** on construction `ControlsView.ensureHudAssets()` calls
+  `HudAssets.load()` once, reading `files/game/hud-assets/hud.json` and the
+  sheets it names (`hud-actives.png`, `hud-pocket.png`, `hud-cardfronts.png`,
+  `hud-bombs.png`, `hud-marks.png`, `hud-chargebar.png`, `hud-font_0.png` and
+  `hud-font.fnt`). The manifest must declare format `isaac-touch-hud-2` and all
+  sheets plus the BMFont must exist, decode and parse; loading is all-or-nothing
+  and any failure returns `null`. When loaded, the HUD uses the pack for active
+  item icons (including swap badges), pocket card fronts/frames and pill frames,
+  bomb and golden-bomb art, pause/twin/BACK marks, the charge bar
+  empty/fill/overlay cells, and the HUD font for the bomb count.
+- **Vector fallback:** when `HudAssets.load()` returns `null` (no `hud.json`,
+  invalid manifest, missing/corrupt sheet, or font decode/parse failure),
+  `ControlsView` logs `[touch] HUD asset pack unavailable at files/game/hud-assets;
+  using vector fallback` once and stays playable; per-art guards also fall back
+  when a manifest cell or icon id is missing. The vector HUD draws shape-based
+  active/pocket/bomb icons, a vector charge bar with notch marks, vector
+  pause/twin marks, the `< BACK` sticker (vector arrow + `BACK` label), and a
+  stroke-and-fill text bomb count. The `< BACK` sticker uses
+  `TouchState.backLayout`/`backHit`: placed at `6..6`, at least `52` css px wide
+  with the pack cell's aspect (default `96x48` source) and a `10` css-px padded
+  hit rectangle; Escape fires on lift over the sticker. Two-finger tap sends
+  Escape (`twoFingerTap`: second pointer under `400 ms`, no move or swipe).
+  Android back handling is not implemented.
 
 ## Notes
 
-- The item bar and HUD controls currently use vector panels and text badges
-  only. The generated pack (icons, card fronts, marks, charge bar, HUD font)
-  is not loaded by `ControlsView.java` yet; runtime pack loading and its
-  vector fallback are upcoming Task 2.2. See "HUD icon pack (local payload
-  only)" above. No game assets are committed to the repository.
+- The HUD loads the local pack from app-internal `files/game/hud-assets` at
+  runtime and falls back to vector drawing when the pack is absent or invalid
+  (see "HUD icon pack (local payload only)" above). No game assets are
+  committed to the repository or packed into the APK.
 - On-device verification and updated screenshots need the phone reconnected.
   Build and Java/native compilation are verified locally where the toolchain
   is available.
