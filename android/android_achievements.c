@@ -194,7 +194,7 @@ static int hex_val(int c) {
     return -1;
 }
 
-/* Decodes the five common XML entities and basic numeric references.
+/* Decodes the five common XML entities and simple numeric references.
  * Sets *truncated when the decoded value did not fit in cap-1. */
 static void xml_unescape(const char *src, size_t len, char *dst, size_t cap,
                          int *truncated) {
