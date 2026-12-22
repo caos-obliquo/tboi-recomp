@@ -1097,10 +1097,16 @@ public class ControlsView extends View {
         padLy = (int) (-TouchState.clamp(y) * 32767f);
         padRx = (int) (TouchState.clamp(ax) * 32767f);
         padRy = (int) (-TouchState.clamp(ay) * 32767f);
-        /* Always assign from the axis value so releasing a trigger returns to
-         * 0 instead of sticking at 255. */
-        padLt = TouchState.triggerAxis(e.getAxisValue(MotionEvent.AXIS_LTRIGGER));
-        padRt = TouchState.triggerAxis(e.getAxisValue(MotionEvent.AXIS_RTRIGGER));
+        /* Combine held L2/R2 key-event triggers (-1/-2 in held values) with the
+         * trigger axes via max, so a stick motion event never clobbers a held
+         * key-event trigger while releasing still returns to 0. */
+        int heldL2 = 0, heldR2 = 0;
+        for (Integer v : held.values()) {
+            if (v == -1) heldL2 = -1;
+            else if (v == -2) heldR2 = -2;
+        }
+        padLt = TouchState.triggerCombine(heldL2, e.getAxisValue(MotionEvent.AXIS_LTRIGGER));
+        padRt = TouchState.triggerCombine(heldR2, e.getAxisValue(MotionEvent.AXIS_RTRIGGER));
         int hat = TouchState.hatBits(e.getAxisValue(MotionEvent.AXIS_HAT_X),
                 e.getAxisValue(MotionEvent.AXIS_HAT_Y));
         int bits = 0;
@@ -2370,6 +2376,16 @@ final class TouchState {
     /** Trigger axis -> 0..255 (released axis 0 returns 0). */
     static int triggerAxis(float v) {
         return (int) (clampRange(v, 0f, 1f) * 255f);
+    }
+
+    /**
+     * Combine a held L2/R2 key-event marker (-1/-2 from padKeyBit) with a
+     * trigger axis. Held key events win over axis 0 via max, while release
+     * (heldKey 0 and axis 0) returns 0.
+     */
+    static int triggerCombine(int heldKey, float axisValue) {
+        int held = (heldKey == -1 || heldKey == -2) ? 255 : 0;
+        return Math.max(held, triggerAxis(axisValue));
     }
 
     /** D-pad hat axes -> direction bits (same bits as physical pad). */

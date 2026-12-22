@@ -650,6 +650,10 @@ function mToggledPadVisible(current) {
 function mTriggerAxis(v) {
   return Math.trunc(f(mClampRange(v, 0, 1) * 255));
 }
+function mTriggerCombine(heldKey, axisValue) {
+  const held = (heldKey === -1 || heldKey === -2) ? 255 : 0;
+  return Math.max(held, mTriggerAxis(axisValue));
+}
 function mHatBits(hx, hy) {
   hx = f(hx); hy = f(hy);
   let hat = 0;
@@ -1577,6 +1581,11 @@ class Recorder {
   triggerAxis(v) {
     const r = mTriggerAxis(v);
     this._add(['triggeraxis', this._num(v)].join('\t'), String(r));
+    return r;
+  }
+  triggerCombine(heldKey, axisValue) {
+    const r = mTriggerCombine(heldKey, axisValue);
+    this._add(['triggercombine', heldKey, this._num(axisValue)].join('\t'), String(r));
     return r;
   }
   hatBits(hx, hy) {
@@ -2910,6 +2919,16 @@ function testPhysicalPadMapping(R) {
   eq(R.triggerAxis(0.25), 63, 'trigger quarter axis -> 63');
   eq(R.triggerAxis(0.1), 25, 'trigger small axis -> 25');
 
+  eq(R.triggerCombine(-1, 0), 255, 'held L2 survives motion sample with zero trigger axes');
+  eq(R.triggerCombine(-2, 0), 255, 'held R2 survives motion sample with zero trigger axes');
+  eq(R.triggerCombine(-1, 0.25), 255, 'held L2 max-combines with partial trigger axis');
+  eq(R.triggerCombine(-2, 0.5), 255, 'held R2 max-combines with partial trigger axis');
+  eq(R.triggerCombine(-1, 1), 255, 'held L2 with full axis stays 255');
+  eq(R.triggerCombine(0, 0.5), 127, 'no held key uses trigger axis');
+  eq(R.triggerCombine(0, 0), 0, 'trigger release resets to 0');
+  eq(R.triggerCombine(-1, 0), 255, 'held L2 still active before release');
+  eq(R.triggerCombine(0, 0), 0, 'released L2 falls back to 0 axis');
+
   eq(R.hatBits(0, 0), 0, 'hat neutral');
   eq(R.hatBits(0, -1), 1, 'hat up');
   eq(R.hatBits(0, 1), 2, 'hat down');
@@ -4195,6 +4214,7 @@ function testStaticJavaSource() {
   has(/static boolean padToggleHit\(float gx, float gy\)/, 'TouchState.padToggleHit defined');
   has(/static boolean toggledPadVisible\(boolean current\)/, 'TouchState.toggledPadVisible defined');
   has(/static int triggerAxis\(float v\)/, 'TouchState.triggerAxis defined');
+  has(/static int triggerCombine\(int heldKey, float axisValue\)/, 'TouchState.triggerCombine defined');
   has(/static int hatBits\(float hx, float hy\)/, 'TouchState.hatBits defined');
   ok(precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.padHit(')
     && precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.barHit(')
@@ -4224,10 +4244,11 @@ function testStaticJavaSource() {
   ok(/InputDevice\.SOURCE_JOYSTICK/.test(handleMotion)
     && /InputDevice\.SOURCE_GAMEPAD/.test(handleMotion),
     'handleMotion accepts both joystick and gamepad motion sources');
-  ok(/padLt = TouchState\.triggerAxis\(e\.getAxisValue\(MotionEvent\.AXIS_LTRIGGER\)\);/.test(handleMotion)
-    && /padRt = TouchState\.triggerAxis\(e\.getAxisValue\(MotionEvent\.AXIS_RTRIGGER\)\);/.test(handleMotion)
+  ok(/if \(v == -1\) heldL2 = -1;\s*else if \(v == -2\) heldR2 = -2;/.test(handleMotion)
+    && /padLt = TouchState\.triggerCombine\(heldL2, e\.getAxisValue\(MotionEvent\.AXIS_LTRIGGER\)\);/.test(handleMotion)
+    && /padRt = TouchState\.triggerCombine\(heldR2, e\.getAxisValue\(MotionEvent\.AXIS_RTRIGGER\)\);/.test(handleMotion)
     && !/if \(lt > 0f\)/.test(handleMotion) && !/if \(rt > 0f\)/.test(handleMotion),
-    'handleMotion always assigns triggers from axes so release resets to 0');
+    'handleMotion combines held L2/R2 triggers with axes via max and resets on release');
   ok(/int hat = TouchState\.hatBits\(e\.getAxisValue\(MotionEvent\.AXIS_HAT_X\)/.test(handleMotion)
     && /padButtons = bits \| hat;/.test(handleMotion),
     'handleMotion combines D-pad hat with held button bits');
@@ -4705,6 +4726,10 @@ public final class TouchStateDriver {
         }
         if ("triggeraxis".equals(op)) {
             return Integer.toString(TouchState.triggerAxis(Float.parseFloat(a[1])));
+        }
+        if ("triggercombine".equals(op)) {
+            return Integer.toString(TouchState.triggerCombine(Integer.parseInt(a[1]),
+                    Float.parseFloat(a[2])));
         }
         if ("hatbits".equals(op)) {
             return Integer.toString(TouchState.hatBits(Float.parseFloat(a[1]),
