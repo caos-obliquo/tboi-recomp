@@ -123,19 +123,19 @@ Synthesis for TBOI Recomp:
 
 - Touch geometry is authored in the game's 480x270 logical coordinates and
   mapped through the letterboxed 16:9 viewport computed in
-  `ControlsView.java:268-301`; game coordinates are converted with
+  `ControlsView.java:312-331`; game coordinates are converted with
   `toGameX`/`toGameY`, and CSS-pixel scaling uses `stageScaleCss()`
-  (`ControlsView.java:338-350`). Do not use raw display pixels for hit boxes.
+  (`ControlsView.java:567-571`). Do not use raw display pixels for hit boxes.
 - The compact optional-pad toggle icon is checked before pad buttons, HUD
-  hotspots, BACK, menu taps, and sticks (`ControlsView.java:441-448`) and is
-  drawn from `TouchState.padToggleRect()` (`ControlsView.java:1656` and
-  `TouchState` at `:2362-2368`). The default touch-only HUD hides optional pad
+  hotspots, BACK, menu taps, and sticks (`ControlsView.java:673-680`) and is
+  drawn from `TouchState.padToggleRect()` (`ControlsView.java:2007-2011` and
+  `TouchState` at `:2909-2911`). The default touch-only HUD hides optional pad
   buttons; physical gamepad/keyboard routing remains independent
-  (`docs/touch-hud.md:75-87`; `ControlsView.java:1061-1117`).
+  (`docs/touch-hud.md:75-87`; `ControlsView.java:1315-1391, 1393-1460`).
 - Existing menus use direct taps/swipes and native key events
   (`docs/touch-hud.md:47-58`); `menuTap` handles title/back/rows
-  (`ControlsView.java:981-1017`), and touch is routed by `TouchState.menuTap`
-  (`:2707`). Any overlay entry/panel must intercept input before those paths
+  (`ControlsView.java:1234-1270`), and touch is routed by `TouchState.menuTap`
+  (`:3254`). Any overlay entry/panel must intercept input before those paths
   and never leak keys to the game.
 - The verified target payload/offset policy is 1.9.7.20.J514 only
   (`docs/touch-hud.md`; static guard in `scripts/test_touch_state.mjs`). The
@@ -352,7 +352,7 @@ not move it into this file.
 All geometry uses the same 480x270 logical coordinate system and
 `ControlsView` viewport mapping as `docs/touch-hud.md:273-298`; physical
 controller handling uses the existing `handleKey`/`handleMotion` paths
-(`ControlsView.java:1061-1117`) and does not depend on the optional pad being
+(`ControlsView.java:1315-1391, 1393-1460`) and does not depend on the optional pad being
 visible.
 
 | Element | Logical geometry | Touch | Controller |
@@ -373,12 +373,12 @@ Input rules:
   activation or panel navigation.
 - On close/pause/run transition, call `cancel` release for any panel-held keys
   and reset focus; `ControlsView.releaseAll()` must also close the panel and
-  clear pending status/prompt UI (`ControlsView.java:1136-1147`).
+  clear pending status/prompt UI (`ControlsView.java:1479-1498`).
 - A conflict prompt is modal within the panel; touch/keyboard cannot activate
   underlying rows or game input until answered/cancelled.
 - Panel state is transient; only persisted settings/last-result values
   survive restart.
-- The clean-quit combo (`Start+Select`, `ControlsView.java:781-789`) still
+- The clean-quit combo (`Start+Select`, `ControlsView.java:1033-1042`) still
   quits cleanly even while the panel is open and is not the Cloud shortcut.
 - During a run the entry is hidden and the panel cannot open; touch inputs go
   only through the existing HUD/menu paths (`docs/touch-hud.md:21-89`).
@@ -489,13 +489,13 @@ implements the Java panel against these contracts.
   `android_achievements.c` build-registration pattern). It owns the settings
   file listed in §3.3 and serializes all settings/status writes with a mutex.
 - Resolve paths from the app-private `internal_game` directory passed by
-  `NativeBridge.start` (`android/android_jni.c:626-633`), never from the
-  external root. Use `token_file_status` (`:129-137`) for presence-only token
+  `NativeBridge.start` (`android/android_jni.c:2317-2325`), never from the
+  external root. Use `token_file_status` (`:166-173`) for presence-only token
   state. Never log or return token contents or account identifiers.
 - Extend `steam_sync_run`/its caller to consult persisted `sync_enabled` for
   automatic startup pull and clean-quit push, while keeping
   `ISAAC_STEAM_SYNC=0` as the hard override. Preserve existing timeout and
-  no-token skip behavior (`:124-194`).
+  no-token skip behavior (`:1452-1462, 1508`).
 - Wire the conflict-ask hook (`isaac_steamsync_set_ask`) using the upstream
   signature extended by tracked patch
   `patches/0003-steamsync-conflict-defer.patch`. Patch 0003 gives the ask hook a
@@ -621,23 +621,23 @@ existing check list).
   prompt rendering; hit-test/consume input before game menu paths; draw only
   using 480x270 logical coordinates through existing viewport helpers. Poll
   `NativeBridge.steamCloudStatus` via the existing main-looper `Handler`
-  (the 120 ms `statePoll` pattern at `ControlsView.java:107-113, 305-336`)
+  (the 120 ms `statePoll` pattern at `ControlsView.java:110-116, 348-383`)
   and update the panel only on the UI thread. On open/close, call
-  `cancelMenuWalk`/key release patterns (`ControlsView.java:864-870,
-  1136-1147`). Never open files, call network, or wait on native worker from
-  the UI thread.
+  `cancelMenuWalk`/key release patterns (`ControlsView.java:416-450,
+  1117-1123, 1479-1498`). Never open files, call network, or wait on native
+  worker from the UI thread.
 - **`IsaacActivity.java`**: install/clear the Java conflict-notification
   target for the native bridge on create/pause; on `onPause` close the panel,
-  release keys, and clear prompt UI (`IsaacActivity.java:125-131, 133-145`).
+  release keys, and clear prompt UI (`IsaacActivity.java:49-54, 125-144`).
   Keep existing `isaac_touch` pad preference untouched. Do not duplicate
   settings persistence in SharedPreferences.
 - **`NativeBridge.java`**: declare the Task 3.6 native methods/constants and
   a minimal static conflict-listener hook; no token/account fields, no
   file/network code. Keep `STATE_LEN = 142` schema untouched
-  (`NativeBridge.java:51-171`).
+  (`NativeBridge.java:51-151, 299`).
 - **No changes to `SteamTls.java`** are required for this menu; reuse the
   existing session/TLS path and ask bridge through `android_jni.c` /
-  `android_steam_jni.c` conventions (`SteamTls.java:12-21, 34-56`).
+  `android_steam_jni.c` conventions (`SteamTls.java:13-21, 34-56`).
 
 ### 8.2 UI state machine requirements
 
@@ -730,19 +730,19 @@ No device, network, token, or save fixture is used by these tests.
 Repository-relative citations used in this document:
 
 - Existing Cloud sync/token/session:
-  - `android/android_jni.c:53-65, 87-194, 583, 626-633, 663-672, 674-738`
+  - `android/android_jni.c:61-72, 95-175, 1439-1607, 2317-2493`
   - `android/android_steam_jni.c:1-8, 99-140`
-  - `android/java/org/tboi/recomp/SteamTls.java:12-21, 34-56, 88-98`
-  - `android/java/org/tboi/recomp/NativeBridge.java:15-49, 51-171`
+  - `android/java/org/tboi/recomp/SteamTls.java:13-21, 34-56, 88-98`
+  - `android/java/org/tboi/recomp/NativeBridge.java:15-49, 51-151, 153-276, 299`
   - `scripts/push-steam-token.sh:1-44`
   - `scripts/test_steam_cloud.py:22-90, 92-135, 147-340`
   - `docs/steam-achievements.md:19-38, 104-160, 279-300, 405-491, 517-553`
   - `docs/touch-hud.md:21-121, 123-251, 273-298`
 - Existing Android UI/input:
-  - `android/java/org/tboi/recomp/ControlsView.java:107-113, 268-301, 305-336,
-    338-350, 441-448, 781-789, 864-870, 981-1017, 1061-1117, 1136-1147,
-    1656, 2362-2368, 2707`
-  - `android/java/org/tboi/recomp/IsaacActivity.java:29-30, 46-51, 55-78,
+  - `android/java/org/tboi/recomp/ControlsView.java:110-116, 312-331, 348-383,
+    416-450, 452-460, 567-571, 673-680, 1033-1042, 1117-1123, 1234-1270,
+    1315-1391, 1393-1460, 1479-1498, 1518, 2007-2011, 2909-2911, 3254`
+  - `android/java/org/tboi/recomp/IsaacActivity.java:29-30, 46-54, 55-80,
     125-145`
   - `scripts/test_touch_state.mjs:1-26, 59-63, 3432-3503, 4654+, 5356+, 4603-4635, 4968-4971`
   - `scripts/test_achievements.py:1-8, 22-29`

@@ -33,20 +33,20 @@ locally only and remain untracked (`.gitignore:2-12`).
 | Finding | Evidence |
 |---|---|
 | The token file is app-private `files/game/steam-token.txt`, two lines (`steamid=` and `token=`). It is installed by `scripts/push-steam-token.sh`, streamed over adb stdin without a temp file, verified as mode `600`, and never echoed. | `scripts/push-steam-token.sh:9-11, 24-27, 32-44`; install path and mode assertions in `scripts/test_steam_cloud.py:148-180, 247-253` |
-| The token is a Steam refresh token used to log on to the Steam CM websocket. It is parsed/consumed by the upstream `native_steamsync.c` and passed to the CM client as `steamid` + `token`. | `android/android_jni.c:121-156` (specifically `:129-149`); spike probe of `src/erofey88/sources/isaac-switch-native/host/native/native_steamsync.c` (gitignored upstream tree; see `android/build_android.py:45`) |
+| The token is a Steam refresh token used to log on to the Steam CM websocket. It is parsed/consumed by the upstream `native_steamsync.c` and passed to the CM client as `steamid` + `token`. | `android/android_jni.c:1439-1506` (specifically `:1467-1478, 1505-1506`); spike probe of `src/erofey88/sources/isaac-switch-native/host/native/native_steamsync.c` (gitignored upstream tree; see `android/build_android.py:45`) |
 | Android already compiles the real CM/sync transport: `native_steamcm.c`, `native_steamproto.c`, `native_steamsync.c`, `native_steamauth.c`, `native_qr.c`, `native_sha1.c`, `native_zip.c`, without `ISAAC_NO_STEAM`. | `android/build_android.py:58-60, 78-80, 179-182`; `CHANGELOG.md:72-77`; `PLAN.md:147-155` |
-| The CM transport resolves CM hosts (`CMListForConnect`) and speaks a TLS websocket. On Android the TLS layer is Java `SSLSocket` through `SteamTls.java` and `android_steam_jni.c`; the upstream patch switches the `__SWITCH__` TLS path to `__ANDROID__` calls. | `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79`; `android/android_steam_tls.h:1-5, 19-29`; `android/android_steam_jni.c:1-8, 99-140`; `android/java/org/tboi/recomp/SteamTls.java:12-21, 34-56` |
+| The CM transport resolves CM hosts (`CMListForConnect`) and speaks a TLS websocket. On Android the TLS layer is Java `SSLSocket` through `SteamTls.java` and `android_steam_jni.c`; the upstream patch switches the `__SWITCH__` TLS path to `__ANDROID__` calls. | `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79`; `android/android_steam_tls.h:1-5, 19-29`; `android/android_steam_jni.c:1-8, 99-140`; `android/java/org/tboi/recomp/SteamTls.java:13-21, 34-56` |
 | CM logon (`cm_logon`), session open (`isaac_steamcm_open`) and token revoke (`isaac_steamcm_revoke`) are the existing refresh-token paths. | `patches/0001-native-steamcm-android-tls.patch:162-170` (old `native_steamcm.c:733`, new `:812`), `:180-190` (old `:1150`, new `:1229`), `:192-203` (old `:1226`, new `:1302`) |
 | Implemented CM operations verified by the spike probe: `Cloud.EnumerateUserFiles`, `Cloud.ClientFileDownload`, `Cloud.BeginHTTPUpload`, `Cloud.CommitHTTPUpload`, ownership ticket `857`/`858`, and `Authentication.RevokeToken`. | Task 3.1 spike probe of the upstream `native_steamcm.c` (path above; patch hunks in `patches/0001-native-steamcm-android-tls.patch:162-214`) |
 | The plain HTTPS helper (`isaac_steamcm_webapi`) is unauthenticated and is only used alongside the QR auth flow. There is no Web API OAuth flow and no publisher/Web API key path in this repo or the upstream host. | `patches/0001-native-steamcm-android-tls.patch:212-220`; `android/java/org/tboi/recomp/SteamTls.java:15-18`; spike probe (no OAuth/publisher key configuration is present) |
 | Candidate achievement CM service calls (`Player.*`, `ClientGetUserStats`, `ClientStoreUserStats2`) are plausible from the protocol, but **UNVERIFIED**: no live CM exchange, protobuf acceptance or EMSG acknowledgement has been observed. | Task 3.1 spike finding; **no claim of a working unlock path is made** |
 
-Current wiring fact: `android_jni.c` calls `steam_sync_run(0, root, saves)`
-before `isaac_native_main` and `steam_sync_run(1, root, saves)` after it
-(`android/android_jni.c:560-568`). `ISAAC_STEAM_SYNC=0` disables the sync run
-(`:121-123`). With no token file, the run is skipped cleanly and the game stays
-offline (`:129-133`). The `INTERNET` permission is already declared
-(`android/AndroidManifest.xml:9`).
+Current wiring fact: `android_jni.c` calls `steam_sync_run(0, internal_game,
+saves)` before `isaac_native_main` and `steam_sync_run(1, internal_game, saves)`
+after it (`android/android_jni.c:2425, 2489`). `ISAAC_STEAM_SYNC=0` disables
+the sync run (`:147-150, 1538-1543`). With no token file, the run is skipped
+cleanly and the game stays offline (`:1452-1460`). The `INTERNET` permission
+is already declared (`android/AndroidManifest.xml:9`).
 
 ### 1.2 Definitions and local save state
 
@@ -64,13 +64,13 @@ seeded into a device that does not have the corresponding local save bytes.
 
 - `android/build_android.py:185-187` lists the explicit Android C source tuple:
   `native_window_android.c`, `android_input.c`, `android_jni.c`,
-  `android_steam_jni.c`, `android_isaac_gaps.c`.
-- `android/android_jni.c:53-63` (`JNI_OnLoad`) initializes the Steam TLS JNI
-  bridge and pipes stderr to logcat.
-- `android/android_jni.c:85-157` contains only the existing Cloud save sync
-  helper and its callbacks; there are no achievement hooks.
-- `android/java/org/tboi/recomp/NativeBridge.java:1-171` has no achievement
-  methods (only lifecycle, input, menu screen and `readGameState`).
+  `android_steam_jni.c`, `android_isaac_gaps.c`, `android_achievements.c`.
+- `android/android_jni.c:61-72` (`JNI_OnLoad`) initializes the Steam TLS JNI
+  bridge, the Cloud bridge and pipes stderr to logcat.
+- `android/android_jni.c:95-175, 1439-1607` contains the Cloud save sync
+  helpers/callbacks and sync run; achievement hooks are in §6.4.
+- `android/java/org/tboi/recomp/NativeBridge.java:1-300` has no achievement
+  methods (lifecycle/input/menu, Cloud `:236-249`, `readGameState` `:299`).
 - `README.md:198, 372` and `PLAN.md:180-183` record achievements (issue #8)
   as open work.
 
@@ -86,7 +86,7 @@ sync, in the same refresh-token logon (`native_steamcm.c` / `native_steamcm.h`,
 TLS through `android_steam_jni.c` → `SteamTls.java`). Rationale:
 
 1. The app already has a working, patched CM transport and token provisioning
-   path (`android/android_jni.c:85-157`; `patches/0001-native-steamcm-android-tls.patch`).
+   path (`android/android_jni.c:95-175, 1439-1478`; `patches/0001-native-steamcm-android-tls.patch`).
 2. The refresh token already authorizes the CM session; no additional secret,
    OAuth flow or publisher key is needed.
 3. Adding achievement operations to that same session keeps one token store and
@@ -144,25 +144,25 @@ message and UI surface:
    assert that script output and adb arguments do not leak either value
    (`scripts/test_steam_cloud.py:1-6, 148-180, 247-253`).
 2. Logs show **token presence only**, for example `token present` or `no token
-   file`, never the parsed identities. The existing Cloud-sync code currently
-   logs the numeric account id at `android/android_jni.c:134`; Task 3.2/3.3
-   must replace that line with a presence-only message. This is a tracked
-   remediation item, not an accepted pattern.
+   file`, never the parsed identities. Current Cloud-sync code logs only token
+   presence (`android/android_jni.c:1478`) and fixed skip/error categories
+   (`:1446-1474`). Any line that logs the numeric account id is a regression
+   and must be rejected, not accepted as a pattern.
 3. The token stays in the **app-private** file
    `files/game/steam-token.txt`, mode `600`, installed only by
    `scripts/push-steam-token.sh:9-11, 32-44`. No temporary copy, no adb-pushed
    temp file, no external-storage copy, no APK resource and no repository file.
-   `steam_sync_run` currently builds `<root>/steam-token.txt`
-   (`android/android_jni.c:124-125`) while `root` can be an external game root
-   (`android/android_jni.c:500-514`). Task 3.2/3.3 must resolve the token from
-   the app-private internal game directory (or an explicit internal override)
-   rather than reading it from shared external storage, and must verify file
-   ownership/mode when practical.
+   `steam_sync_run_options` resolves the token from the app-private internal
+   game directory (`android/android_jni.c:1439-1452`); `Java_start` may still
+   take an external game root for payload files (`android/android_jni.c:2322-2336`)
+   but derives `internal_game` for the token/state path (`:2361-2369, 2400-2405`),
+   and `token_file_status` checks ownership/mode (`:166-173`). It must never
+   read the token from shared external storage.
 4. No raw account identifiers in the achievement queue, status file, logcat,
    status overlay or UI. Queue keys are stable Steam achievement API names;
    state files contain no `steamid`, token, email or personal path.
 5. `ISAAC_STEAM_SYNC=0` continues to disable network sync
-   (`android/android_jni.c:121-123`); when disabled or when no token is
+   (`android/android_jni.c:147-150, 1538-1543`); when disabled or when no token is
    present, achievement tracking remains local-only and never opens a network
    session.
 6. The upstream test fixture uses synthetic fragments and never a real token
@@ -180,7 +180,7 @@ When the CM achievement transport is absent, disabled, unverified or failing:
 - **Local-only tracking/queue is always available.** The app records unlocks
   and backfill candidates against stable Steam API names in an app-private
   queue, persists the queue and retries later. No network call is required for
-  a run to start or finish (`android/android_jni.c:560-568` game-launch path
+  a run to start or finish (`android/android_jni.c:2425, 2467-2489` game-launch path
   must remain protected from sync failures).
 - **Never claim a Steam-side unlock without confirmed transport.** UI, logs
   and status files must distinguish `local` / `pending` from
@@ -275,7 +275,7 @@ payload are skipped; nothing is guessed or fabricated.
 ### 5.5 Startup backfill vs real-time unlock capture
 
 - **Startup backfill:** run after the pre-launch Cloud pull
-  (`android/android_jni.c:560-564`) so the newest local save is present, and
+  (`android/android_jni.c:2425, 2431-2465`) so the newest local save is present, and
   before/alongside any network flush. Parse definitions + local save, enqueue
   stable names. If the pull or parse fails, skip backfill without blocking game
   launch.
@@ -288,7 +288,7 @@ payload are skipped; nothing is guessed or fabricated.
   restarting from validated file bytes. Never copy offsets from the 1.9.7.17
   reference build.
 - **Flush:** after clean quit (`isaac_native_main` returns,
-  `android/android_jni.c:564-567`) and optionally at next startup, flush
+  `android/android_jni.c:2467-2489`) and optionally at next startup, flush
   pending entries over the CM session if the transport is verified and a token
   is present. `ISAAC_STEAM_SYNC=0` or missing token skips network flush and
   keeps entries pending.
@@ -363,7 +363,7 @@ surface is needed), upstream CM op additions plus tracked upstream patch.
 
 - Hook startup backfill after the Cloud pull and before/alongside game launch;
   hook clean-quit save capture/flush after `isaac_native_main` returns
-  (`android/android_jni.c:560-568`), without ever blocking game start/exit on
+  (`android/android_jni.c:2467-2489`), without ever blocking game start/exit on
   achievement failures.
 - Real-time capture: implement validated save-diff detection on save/quit; any
   in-memory achievement read must wait for verified 1.9.7.20.J514 evidence and
@@ -380,13 +380,13 @@ surface is needed), upstream CM op additions plus tracked upstream patch.
   `ClientStoreUserStats2` framing, EMSG acceptance and error/ack semantics.
   When unverified/offline/no token/`ISAAC_STEAM_SYNC=0`, retain local queue only
   and never claim Steam confirmation.
-- Privacy fixes in this task:
-  - replace the account-id log at `android/android_jni.c:134` with
-    token-presence-only logging;
-  - resolve the token from the app-private internal game directory even when
-    an external game root is selected (`android/android_jni.c:500-514`);
-  - ensure status/UI/log text contains stable achievement names and state only
-    (no `steamid`, token, account identifiers or personal paths).
+- Privacy fixes in this task (implemented):
+  - account-id logging removed; token-presence-only log at `:1478`
+    (`android/android_jni.c:1446-1474` skip/error categories);
+  - token resolved from the app-private internal game directory even when
+    an external game root is selected (`android/android_jni.c:1439-1452,
+    2322-2336, 2400-2405`); status/UI/log text contains stable achievement
+    names and state only (no `steamid`, token, account identifiers or personal paths).
 - Retry/backoff flush: pending entries retried on later launches; only an
   explicit transport acknowledgement marks `confirmed`.
 
@@ -531,8 +531,8 @@ entry is dropped and nothing is confirmed.
 - [x] Protocol uses the existing CM refresh-token/TLS session; Web API unlock
       remains no-go; unverified service calls stay gated until a live probe.
 - [x] Token/account privacy rules enforced in code, logs, queue, status and UI;
-      account-id log at `android/android_jni.c:134` removed; internal-only
-      token path verified.
+      account-id log removed; token-presence-only log at `android/android_jni.c:1478`;
+      internal-only token path verified (`:1439-1452, 2400-2405`).
 - [x] Local-only fallback/queue works without token or transport; no false
       Steam-unlock claims; absent local state is re-earned, never fabricated.
 - [x] Stable `steam_name` keys from the game's own definitions; local save
@@ -555,10 +555,10 @@ All evidence below is repository-relative or a gitignored local artifact path;
 no personal absolute path or account data is included.
 
 - Existing Cloud transport and token path:
-  - `android/android_jni.c:53-63, 85-157, 500-514, 560-568`
+  - `android/android_jni.c:61-72, 95-175, 1439-1607, 2322-2336, 2361-2369, 2400-2405, 2425, 2467-2493`
   - `android/android_steam_jni.c:1-8, 99-140`
   - `android/android_steam_tls.h:1-5, 19-29`
-  - `android/java/org/tboi/recomp/SteamTls.java:12-21, 34-56, 88-98`
+  - `android/java/org/tboi/recomp/SteamTls.java:13-21, 34-56, 88-98`
   - `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79, 162-214`
   - `scripts/push-steam-token.sh:6-11, 24-27, 30-44`
   - `scripts/test_steam_cloud.py:1-6, 63-80, 148-180, 247-253`
@@ -579,8 +579,8 @@ no personal absolute path or account data is included.
     `docs/touch-hud.md:300-335`; `scripts/make_hud_assets.py:4-17, 38-43`
 - Build/JNI surface:
   - `android/build_android.py:43-60, 65-80, 179-187`
-  - `android/java/org/tboi/recomp/NativeBridge.java:1-171` (no achievement
-    hooks yet)
+  - `android/java/org/tboi/recomp/NativeBridge.java:1-300, 236-249, 299`
+    (no achievement hooks)
   - `PLAN.md:136-144, 147-158, 180-183`; `README.md:236-244`;
     `NEXT-CHAT.md:77-80, 132-152`
 - Open work: achievements issue #8 (`PLAN.md:180-183`,
