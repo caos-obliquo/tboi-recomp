@@ -270,6 +270,33 @@ values are verified.
 
 Nothing from `stash@{0}` is retained as verified in the Android code.
 
+## In-run diagnostics (`[touch-diag]`)
+
+`android_in_run_now` and `NativeBridge.readGameState` emit one bounded,
+read-only diagnostic line to stderr (which `JNI_OnLoad` pipes to logcat tag
+`IsaacRecomp`). The line reports the values those functions already read
+through the verified 1.9.7.20.J514 offsets above; diagnostics add no guest
+reads, no offsets, and change neither the return values nor the 142-int state
+schema:
+
+```text
+[touch-diag] #1 site=read_game_state mem=1 screen=5 screen_ok=1 game=0x00c9a5f8 game_ok=1 begin=0x... end=0x... bytes=16 bytes_ok=1 count=4 first=0x... first_ok=1 in_run=1
+```
+
+Fields: `site` (`in_run_now` or `read_game_state`), `mem` (guest memory
+present), `screen` (raw MenuManager screen id, `-1` when unavailable) and
+`screen_ok`, `game` (`Game*` pointer) and `game_ok` (guest-span check),
+`begin`/`end`/`bytes`/`count` (players vector) and `bytes_ok` (size,
+alignment and guest validity), `first` (first player pointer) and `first_ok`
+(guest-span check), and the computed `in_run`.
+
+Output is bounded: a line is written only when the observed state changes, or
+otherwise at most once per 500 ms, with a hard cap of 64 lines per process
+lifetime. Repeated same-state polling is silent, so it never logs per frame or
+unbounded. On-device capture of these lines is **gated to Task 5.2** and
+requires owner approval plus a save backup; Task 5.1 itself is offline-only
+(no adb, device, save or Steam actions).
+
 ## HUD panel bounds and hit boxes
 
 The HUD panel bounds are painted inside the 480x270 game picture (mapped

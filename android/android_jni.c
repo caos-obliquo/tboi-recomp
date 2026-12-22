@@ -2233,26 +2233,139 @@ static int android_menu_screen(void) {
     return (int)android_rd32s(mgr + 0x40u);
 }
 
+/* ---- bounded offline touch diagnostics ----------------------------------
+ * Read-only trace of the in-run inference, written to stderr (piped to logcat
+ * tag IsaacRecomp by JNI_OnLoad) so on-device capture is possible without a
+ * debugger. Values are exactly those already read through the verified
+ * 1.9.7.20.J514 offsets above; diagnostics add no guest reads and never change
+ * results. Output is emitted only when the observed state changes, otherwise
+ * at most once per 500 ms, and is hard-capped per process so it can never run
+ * unbounded or log per frame. */
+#define ANDROID_TOUCH_DIAG_INTERVAL_MS 500u
+#define ANDROID_TOUCH_DIAG_CAP         64u
+
+typedef struct {
+    const char *site;
+    int has_mem;
+    int screen;
+    int screen_ok;
+    uint32_t game;
+    int game_ok;
+    uint32_t begin;
+    uint32_t end;
+    uint32_t bytes;
+    int bytes_ok;
+    int count;
+    uint32_t first;
+    int first_ok;
+    int in_run;
+} android_touch_diag;
+
+static pthread_mutex_t g_touch_diag_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned g_touch_diag_lines = 0;
+static uint64_t g_touch_diag_last_ms = 0;
+static int g_touch_diag_have_last = 0;
+static android_touch_diag g_touch_diag_last;
+
+static uint64_t android_touch_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000L);
+}
+
+static int android_touch_diag_same(const android_touch_diag *a,
+                                   const android_touch_diag *b) {
+    return a->has_mem == b->has_mem &&
+           a->screen == b->screen &&
+           a->screen_ok == b->screen_ok &&
+           a->game == b->game &&
+           a->game_ok == b->game_ok &&
+           a->begin == b->begin &&
+           a->end == b->end &&
+           a->bytes == b->bytes &&
+           a->bytes_ok == b->bytes_ok &&
+           a->count == b->count &&
+           a->first == b->first &&
+           a->first_ok == b->first_ok &&
+           a->in_run == b->in_run;
+}
+
+static void android_touch_diag_emit(const android_touch_diag *d) {
+    unsigned line_no;
+    pthread_mutex_lock(&g_touch_diag_lock);
+    if (g_touch_diag_lines >= ANDROID_TOUCH_DIAG_CAP) {
+        pthread_mutex_unlock(&g_touch_diag_lock);
+        return;
+    }
+    uint64_t now = android_touch_now_ms();
+    int changed = !g_touch_diag_have_last ||
+                  !android_touch_diag_same(d, &g_touch_diag_last);
+    if (!changed && g_touch_diag_have_last &&
+        now - g_touch_diag_last_ms < ANDROID_TOUCH_DIAG_INTERVAL_MS) {
+        pthread_mutex_unlock(&g_touch_diag_lock);
+        return;
+    }
+    g_touch_diag_last = *d;
+    g_touch_diag_have_last = 1;
+    g_touch_diag_last_ms = now;
+    g_touch_diag_lines++;
+    line_no = g_touch_diag_lines;
+    pthread_mutex_unlock(&g_touch_diag_lock);
+
+    fprintf(stderr,
+            "[touch-diag] #%u site=%s mem=%d screen=%d screen_ok=%d "
+            "game=0x%08x game_ok=%d begin=0x%08x end=0x%08x bytes=%u "
+            "bytes_ok=%d count=%d first=0x%08x first_ok=%d in_run=%d\n",
+            line_no, d->site, d->has_mem, d->screen, d->screen_ok,
+            d->game, d->game_ok, d->begin, d->end, d->bytes,
+            d->bytes_ok, d->count, d->first, d->first_ok, d->in_run);
+    fflush(stderr);
+}
+
 /* Same derivation as readGameState's in-run flag: a non-menu screen id plus a
  * valid player vector. Never uses an invented global; guest memory
  * unavailable fails closed to 0 (not in a run). */
 static int android_in_run_now(void) {
-    if (!recomp_mem_base) return 0;
-    int screen = android_menu_screen();
-    if (screen < 0 || android_screen_is_menu(screen)) return 0;
-    uint32_t game = android_rd32(ANDROID_GAME_PTR);
-    if (!android_guest_ok(game, ANDROID_GAME_SPAN)) return 0;
-    uint32_t begin = android_rd32(game + ANDROID_GAME_PLAYERS);
-    uint32_t end = android_rd32(game + ANDROID_GAME_PLAYERS + 4u);
-    if (begin < 0x10000u || end <= begin) return 0;
-    uint32_t bytes = end - begin;
-    if ((uint64_t)bytes > (uint64_t)ANDROID_MAX_PLAYERS * 4u) return 0;
-    if ((bytes & 3u) != 0u || !android_guest_ok(begin, bytes)) return 0;
-    int count = (int)(bytes / 4u);
-    if (count <= 0) return 0;
-    uint32_t first = android_rd32(begin);
-    if (!android_guest_ok(first, ANDROID_PLAYER_SPAN)) return 0;
-    return 1;
+    android_touch_diag diag;
+    uint32_t game = 0, begin = 0, end = 0, bytes = 0, first = 0;
+    int screen = -1;
+    int in_run = 0;
+
+    memset(&diag, 0, sizeof diag);
+    diag.site = "in_run_now";
+    diag.screen = -1;
+    diag.has_mem = recomp_mem_base != NULL;
+
+    if (!recomp_mem_base) goto done;
+    screen = android_menu_screen();
+    diag.screen = screen;
+    diag.screen_ok = screen >= 0;
+    if (screen < 0 || android_screen_is_menu(screen)) goto done;
+    game = android_rd32(ANDROID_GAME_PTR);
+    diag.game = game;
+    diag.game_ok = android_guest_ok(game, ANDROID_GAME_SPAN);
+    if (!diag.game_ok) goto done;
+    begin = android_rd32(game + ANDROID_GAME_PLAYERS);
+    end = android_rd32(game + ANDROID_GAME_PLAYERS + 4u);
+    diag.begin = begin;
+    diag.end = end;
+    if (begin < 0x10000u || end <= begin) goto done;
+    bytes = end - begin;
+    diag.bytes = bytes;
+    diag.count = (int)(bytes / 4u);
+    if ((uint64_t)bytes > (uint64_t)ANDROID_MAX_PLAYERS * 4u) goto done;
+    if ((bytes & 3u) != 0u || !android_guest_ok(begin, bytes)) goto done;
+    diag.bytes_ok = 1;
+    if (diag.count <= 0) goto done;
+    first = android_rd32(begin);
+    diag.first = first;
+    diag.first_ok = android_guest_ok(first, ANDROID_PLAYER_SPAN);
+    if (!diag.first_ok) goto done;
+    in_run = 1;
+done:
+    diag.in_run = in_run;
+    android_touch_diag_emit(&diag);
+    return in_run;
 }
 
 JNIEXPORT jint JNICALL
@@ -2270,27 +2383,44 @@ Java_org_tboi_recomp_NativeBridge_readGameState(JNIEnv *env, jclass cls, jintArr
     jint state[ANDROID_STATE_LEN];
     memset(state, 0, sizeof state);
     int in_run = 0;
+    android_touch_diag diag;
+
+    memset(&diag, 0, sizeof diag);
+    diag.site = "read_game_state";
+    diag.screen = -1;
+    diag.has_mem = recomp_mem_base != NULL;
 
     if (out_len >= ANDROID_STATE_LEN && recomp_mem_base != NULL) {
         int screen = android_menu_screen();
         int screen_ok = screen >= 0;
+        diag.screen = screen;
+        diag.screen_ok = screen_ok;
         if (screen_ok) {
             state[ANDROID_STATE_IDX_MENU_SCREEN] = (jint)screen;
             state[ANDROID_STATE_IDX_CAPS] |= ANDROID_STATE_CAP_MENU_SCREEN;
         }
         uint32_t game = android_rd32(ANDROID_GAME_PTR);
-        if (android_guest_ok(game, ANDROID_GAME_SPAN)) {
+        diag.game = game;
+        diag.game_ok = android_guest_ok(game, ANDROID_GAME_SPAN);
+        if (diag.game_ok) {
             uint32_t begin = android_rd32(game + ANDROID_GAME_PLAYERS);
             uint32_t end = android_rd32(game + ANDROID_GAME_PLAYERS + 4u);
+            diag.begin = begin;
+            diag.end = end;
             if (begin >= 0x10000u && end > begin) {
                 uint32_t bytes = end - begin;
+                int count = (int)(bytes / 4u);
+                diag.bytes = bytes;
+                diag.count = count;
                 if ((uint64_t)bytes <= (uint64_t)ANDROID_MAX_PLAYERS * 4u &&
                     (bytes & 3u) == 0u && android_guest_ok(begin, bytes)) {
-                    int count = (int)(bytes / 4u);
+                    diag.bytes_ok = 1;
                     uint32_t first = android_rd32(begin);
+                    diag.first = first;
+                    diag.first_ok = android_guest_ok(first, ANDROID_PLAYER_SPAN);
                     if (count > 0 && screen_ok &&
                         !android_screen_is_menu(screen) &&
-                        android_guest_ok(first, ANDROID_PLAYER_SPAN)) {
+                        diag.first_ok) {
                         int i;
                         in_run = 1;
                         state[ANDROID_STATE_IDX_IN_RUN] = 1;
@@ -2309,6 +2439,9 @@ Java_org_tboi_recomp_NativeBridge_readGameState(JNIEnv *env, jclass cls, jintArr
             }
         }
     }
+    diag.in_run = in_run;
+    if (out_len >= ANDROID_STATE_LEN)
+        android_touch_diag_emit(&diag);
     jsize copy = out_len < ANDROID_STATE_LEN ? out_len : ANDROID_STATE_LEN;
     (*env)->SetIntArrayRegion(env, out, 0, copy, state);
     return (jint)in_run;
