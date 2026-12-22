@@ -71,8 +71,8 @@ seeded into a device that does not have the corresponding local save bytes.
   helper and its callbacks; there are no achievement hooks.
 - `android/java/org/tboi/recomp/NativeBridge.java:1-171` has no achievement
   methods (only lifecycle, input, menu screen and `readGameState`).
-- `README.md:242-244` and `PLAN.md:180-183` record achievements (issue #8) as
-  open work.
+- `README.md:198, 372` and `PLAN.md:180-183` record achievements (issue #8)
+  as open work.
 
 ---
 
@@ -374,7 +374,7 @@ surface is needed), upstream CM op additions plus tracked upstream patch.
   connect/logon path. Keep the Web API unlock no-go. Add the operation framing
   and protobuf helpers to the upstream host tree and record them in a tracked
   patch (new patch file or extension of the tracked Android TLS patch; keep the
-  `git apply` runbook in `README.md:152-158` accurate).
+  `git apply` runbook in `README.md:247-255` accurate).
 - Gate network achievement sends behind a default-off verified-transport flag
   until the live probe confirms `Player.*`/`ClientGetUserStats`/
   `ClientStoreUserStats2` framing, EMSG acceptance and error/ack semantics.
@@ -515,7 +515,7 @@ logs/queue/status, and static/JNI default-off wiring checks. All transport
 behavior in tests is an in-process C mock in the host harness: no network, no
 adb, no real token or save fixtures. Live CM exchange, protobuf acceptance
 and EMSG acknowledgement are **not** tested and remain deferred to Task 4.2 /
-issue #8 (`PLAN.md:180-183`, `README.md:242-244`).
+issue #8 (`PLAN.md:180-183`, `README.md:198, 372`).
 
 **Fallback when unverified.** With no verified transport (the default), the
 app records unlocks/backfill candidates locally, persists the queue, logs
@@ -562,7 +562,7 @@ no personal absolute path or account data is included.
   - `patches/0001-native-steamcm-android-tls.patch:1-3, 10, 19, 30-34, 51-79, 162-214`
   - `scripts/push-steam-token.sh:6-11, 24-27, 30-44`
   - `scripts/test_steam_cloud.py:1-6, 63-80, 148-180, 247-253`
-  - `README.md:108-120`; `PLAN.md:147-155`; `CHANGELOG.md:72-77`;
+  - `README.md:105-169`; `PLAN.md:147-155`; `CHANGELOG.md:72-77`;
     `android/AndroidManifest.xml:9`
 - Payload definitions/save format and PC-import provenance (Task 3.1 spike
   probe, 2026-12-22; upstream/local artifacts ignored by `.gitignore:2-12`):
@@ -581,8 +581,8 @@ no personal absolute path or account data is included.
   - `android/build_android.py:43-60, 65-80, 179-187`
   - `android/java/org/tboi/recomp/NativeBridge.java:1-171` (no achievement
     hooks yet)
-  - `PLAN.md:136-144, 147-158, 180-183`; `README.md:242-244`;
+  - `PLAN.md:136-144, 147-158, 180-183`; `README.md:236-244`;
     `NEXT-CHAT.md:77-80, 132-152`
 - Open work: achievements issue #8 (`PLAN.md:180-183`,
-  `README.md:242-244`), Steam Cloud real-token verification issue #9/#10
-  (`PLAN.md:153-155`, `README.md:240-241`).
+  `README.md:198, 372`), Steam Cloud real-token verification issue #9/#10
+  (`PLAN.md:153-155`, `README.md:368, 378`).

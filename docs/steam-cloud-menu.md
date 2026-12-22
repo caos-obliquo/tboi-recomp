@@ -453,7 +453,7 @@ Input rules:
 - The Android build's verified target is the **1.9.7.20.J514** payload; the
   older 1.9.7.17 reference values are documentation-only and never used by
   Android code (`docs/touch-hud.md:91-121, 196-225`;
-  `scripts/test_touch_state.mjs:4603-4634, 4966-4969`, the static
+  `scripts/test_touch_state.mjs:4603-4635, 4968-4971`, the static
   no-reference-offset scan plus Java-source lacks check). Save-sync work must
   not copy unverified 1.9.7.17 offsets or claim cross-version save
   compatibility.
@@ -665,9 +665,9 @@ existing check list).
 
 Extend the existing deterministic harness (compiles `ControlsView.java` with
 generated driver and runs static Java checks; see
-`scripts/test_touch_state.mjs:1-26`, JS mirror helpers `:56+`, pad toggle
-assertions `:2841-2852`, offset guard `:4603-4634`, Java-source lacks check
-`:4966-4969`, source checks `:3584+`):
+`scripts/test_touch_state.mjs:1-26`, JS mirror helpers `:59-63`, pad toggle
+assertions `:3432-3503`, offset guard `:4603-4635`, Java-source lacks check
+`:4968-4971`, Java source checks `:4654+`, static-cloud checks `:5356+`):
 
 1. Geometry mirror tests: Cloud chip rect `152..222 x 8..36` (plus 4 px hit
    padding), panel rect/frame and row hit boxes; assert no overlap with pad
@@ -744,12 +744,12 @@ Repository-relative citations used in this document:
     1656, 2362-2368, 2707`
   - `android/java/org/tboi/recomp/IsaacActivity.java:29-30, 46-51, 55-78,
     125-145`
-  - `scripts/test_touch_state.mjs:1-26, 2841-2852, 3584+, 4603-4634, 4966-4969`
+  - `scripts/test_touch_state.mjs:1-26, 59-63, 3432-3503, 4654+, 5356+, 4603-4635, 4968-4971`
   - `scripts/test_achievements.py:1-8, 22-29`
 - Build/manifest and current open-work references:
   - `android/AndroidManifest.xml:9`
   - `android/build_android.py:43-60, 65-80, 179-187`
-  - `README.md:108-120, 240-244`; `PLAN.md:147-155, 180-183`
+  - `README.md:105-169, 236-244, 247-255`; `PLAN.md:147-155, 180-183`
 - Public survey references (observed 2026-12-22; not copied claims):
   - [please-be-nice/Shipwright-android](https://github.com/please-be-nice/Shipwright-android)
   - [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports)
