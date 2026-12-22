@@ -140,19 +140,23 @@ out of the box.
   input, is hidden/closed in a run, and an `Ask` conflict opens a Keep phone /
   Keep Steam / Cancel sync prompt. Settings and the last result are persisted
   atomically in the app-private game directory (not SharedPreferences).
-- **Backups and gating:** before every pull/push replace, the app copies all
-  six local phone-side slot files (`persistentgamedata1-3.dat`,
-  `gamestate1-3.dat`) to app-private
-  `files/game/steam-cloud-backup/<UTC-timestamp>/` with a metadata-only
-  manifest. The Steam cloud copy is never pre-downloaded before a replace, so
-  for `Keep phone` (`keep_local`) only the local-side backup exists and nothing
-  is silently overwritten. Automatic startup pull and clean-quit push run only
-  when Sync is ON; `ISAAC_STEAM_SYNC=0` is the hard override. A deferred or
-  unresolved conflict leaves saves untouched, invalidates any previous pull
-  marker and skips the automatic clean-quit push until resolved in the menu; a
-  missing or corrupt `saves/steam-sync-state.txt` baseline defers rather than
-  overwrite. Offline, timeout, missing/invalid token and disabled states report
-  fixed categories and never claim success.
+- **Backups and gating:** before every explicit pull/push replace from the
+  Cloud menu (`Pull now` / `Push now`), the native worker copies all six local
+  phone-side slot files (`persistentgamedata1-3.dat`, `gamestate1-3.dat`) to
+  app-private `files/game/steam-cloud-backup/<UTC-timestamp>/` with a
+  metadata-only manifest. The automatic startup pull instead backs up only each
+  slot it replaces via the upstream engine under
+  `saves/save_backups/steam-<timestamp>/`, and the automatic clean-quit push
+  replaces no local saves and writes no local backup. The Steam cloud copy is
+  never pre-downloaded before a replace, so for `Keep phone` (`keep_local`) only
+  the local-side backup exists and nothing is silently overwritten. Automatic
+  startup pull and clean-quit push run only when Sync is ON;
+  `ISAAC_STEAM_SYNC=0` is the hard override. A deferred or unresolved conflict
+  leaves saves untouched, invalidates any previous pull marker and skips the
+  automatic clean-quit push until resolved in the menu; a missing or corrupt
+  `saves/steam-sync-state.txt` baseline defers rather than overwrite. Offline,
+  timeout, missing/invalid token and disabled states report fixed categories
+  and never claim success.
 - **Token and sign-in boundary:** on-device QR sign-in/token entry is not
   implemented yet, so first-time token provisioning still needs a PC/adb step;
   without a token the game stays playable offline and the panel shows

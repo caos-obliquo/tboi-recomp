@@ -48,9 +48,11 @@ Synthesis for TBOI Recomp:
 2. **Touch + controller parity:** both paths open and operate the same panel;
    the panel captures input while visible.
 3. **No silent overwrite:** conflicts stop and ask; Ask is the default policy;
-   before any pull/push replace the app copies the six local phone-side slot
-   files to an app-private conflict backup (the remote copy is not
-   pre-downloaded).
+   before every explicit Cloud-menu pull/push replace the native worker copies
+   the six local phone-side slot files to an app-private conflict backup (the
+   remote copy is not pre-downloaded). Automatic startup pull backs up only
+   each slot it replaces into `saves/save_backups/steam-<timestamp>/`, and
+   automatic clean-quit push replaces no local saves and writes no local backup.
 4. **Preserve and report:** persisted last-result status/counts/timestamps are
    counts-only; token state is presence-only.
 5. **Fail closed:** missing/corrupt state, offline/timeout, missing token, and
@@ -194,7 +196,7 @@ footer. Content:
 | Sync | `Sync: OFF` / `Sync: ON` | Toggles persisted `sync_enabled`. Default is **OFF** on first install/corrupt state. Turned ON by explicit user action only. |
 | Pull now | button | Requests a pull from Steam. Enabled only when sync is ON, not in a run, no operation running, token is present/private, and `ISAAC_STEAM_SYNC` is not `0`. Otherwise shows the reason category and does nothing. |
 | Push now | button | Symmetric push request under the same gates. |
-| On conflict | `Ask` / `Keep phone` / `Keep Steam` | Cycles conflict policy. Default `Ask`. Policy is applied only to conflicts detected on both sides; `Ask` opens a prompt. Before any pull/push replace (all policies), the six local phone-side slot files are copied to the conflict backup; the Steam copy is not pre-downloaded, so `Keep phone` leaves only the local-side backup. |
+| On conflict | `Ask` / `Keep phone` / `Keep Steam` | Cycles conflict policy. Default `Ask`. Policy is applied only to conflicts detected on both sides; `Ask` opens a prompt. Before every explicit Cloud-menu pull/push replace (all policies), the native worker copies the six local phone-side slot files to `files/game/steam-cloud-backup/<UTC-timestamp>/`; the Steam copy is not pre-downloaded, so `Keep phone` leaves only the local-side backup. |
 | Token | `Token: present` / `not installed` / `invalid` | Presence-only state from the existing private-file check; never value, size (except internal validation), account identifier, or path in user text. |
 | Last result | status/category + timestamp + counts, e.g. `Last: synced, 2026-12-22 14:03, pulled 2, pushed 1, backups 0` | Reads persisted last finished result; runtime-only `running`/`conflict` may show temporarily. Fixed categories only, never raw exception/TLS text. |
 | Close | button / Back / B / Esc | Closes panel and consumes input; no save mutation. Settings apply synchronously to the atomic settings file when changed. |
@@ -217,9 +219,9 @@ token, not SharedPreferences and not external storage:
   (`sync_enabled=0`, `conflict_policy=ask`), log only the category, and keep
   the corrupt file for diagnosis (or rename aside) rather than trusting it.
 - No token, account identifier, email, raw error string, or personal path is
-  stored. Conflict backups live separately under
+  stored. Explicit Cloud-menu conflict backups live separately under
   `<internal>/game/steam-cloud-backup/<UTC-timestamp>/` (app-private), with
-  copies of the local phone-side slot files and a small manifest containing
+  copies of all six local phone-side slot files and a small manifest containing
   only side, slot, and timestamp metadata.
 
 Persisted keys (UTF-8 `key=value`, one per line, `schema=1`):
@@ -292,11 +294,15 @@ not move it into this file.
 #### Conflict policy, backup, and no false success
 
 - `ask` is the default. `keep_local` and `keep_remote` are explicit user
-  policies. Before every pull/push replace, regardless of policy, the native
-  worker copies the six local phone-side slot files into
-  `steam-cloud-backup`. The remote Steam copy is never pre-downloaded before a
-  replace; for `keep_local` only the local-side backup exists, so a policy is
-  explicit rather than silent but is not a full two-sided backup.
+  policies. Before every explicit pull/push replace from the Cloud menu,
+  regardless of policy, the native worker copies the six local phone-side slot
+  files into `steam-cloud-backup`. Automatic startup pull and clean-quit push
+  bypass that worker: the startup pull backs up only each replaced slot under
+  `saves/save_backups/steam-<timestamp>/` via the upstream engine, and the
+  clean-quit push replaces no local saves and writes no local backup. The remote
+  Steam copy is never pre-downloaded before a replace; for `keep_local` only the
+  local-side backup exists, so a policy is explicit rather than silent but is
+  not a full two-sided backup.
 - Missing sync cache/hash state is never treated as "safe to overwrite":
   compare per-file hashes/change numbers when available; if the actual
   upstream baseline file (`saves/steam-sync-state.txt`) is missing, empty,
@@ -330,13 +336,13 @@ not move it into this file.
 | Sync setting OFF | `disabled` / `sync_disabled` | none | none | User turns Sync ON in panel. |
 | `ISAAC_STEAM_SYNC=0` env override | `disabled` / `env_disabled` | none | none | Hard kill overrides panel setting; remove env only by explicit host action. |
 | In run (`stInRun != 0`) | chip hidden; manual API `deferred` / `in_run` | none from menu | none | Return to title/menu; automatic startup/quit sync is separate. |
-| Conflict with `ask` | `conflict`; prompt with timestamps | awaits answer | none until answer; six local phone-side slot files backed up before apply (remote copy not pre-downloaded) | Choose Keep phone / Keep Steam / Cancel. Unanswered/closed/timeout => cancel, no overwrite. |
-| Conflict with `keep_local`/`keep_remote` | `conflict` while unresolved; `synced` only after a later confirmed apply, else `partial`/`failed` | yes | six local phone-side slot files copied to backup first (remote copy not pre-downloaded) | Explicit policy; status shows backup count; never silent. |
+| Conflict with `ask` | `conflict`; prompt with timestamps | awaits answer | none until answer; on an explicit Cloud-menu apply the manual worker backs up the six local phone-side slot files first (remote copy not pre-downloaded) | Choose Keep phone / Keep Steam / Cancel. Unanswered/closed/timeout => cancel, no overwrite. |
+| Conflict with `keep_local`/`keep_remote` | `conflict` while unresolved; `synced` only after a later confirmed apply, else `partial`/`failed` | yes | on an explicit Cloud-menu apply the manual worker copies the six local phone-side slot files to `steam-cloud-backup` first (remote copy not pre-downloaded) | Explicit policy; status shows backup count; never silent. |
 | Conflict at automatic startup/quit | `conflict` / `deferred` | attempted | none; any existing pull marker invalidated, later automatic push skipped | Automatic path never waits on UI; resolve manually from menu later. |
 | Partial failure (some slots fail) | `partial` / `partial_failure` | partial | failed slots untouched; successful slots only if verified | Do not claim full sync; retry failed slots. |
 | Corrupt settings state | `failed` / `state_corrupt`; defaults restored (`sync_enabled=0`, `ask`) | none until user re-enables | none | Corrupt file kept/aside for diagnosis; re-enter settings explicitly. |
 | Corrupt/malformed save or CRC failure | `failed` / `save_invalid` | sync rejected | none; backup if one exists | Restore from backup/manual copy; do not overwrite with malformed data. |
-| Version mismatch (older PC build or non-1.9.7.20.J514 save) | `failed` / `version_mismatch` or `conflict` | pull/push rejected or stopped | none; six local phone-side slot files backed up before apply (remote copy not pre-downloaded) | Back up first; never claim cross-version save safety. See §6.3. |
+| Version mismatch (older PC build or non-1.9.7.20.J514 save) | `failed` / `version_mismatch` or `conflict` | pull/push rejected or stopped | none until an explicit Cloud-menu apply, whose manual worker backs up the six local phone-side slot files first (remote copy not pre-downloaded) | Back up first; never claim cross-version save safety. See §6.3. |
 | Busy (another operation active) | control disabled / busy | none new | none | Wait for current operation; serialized worker. |
 
 ---
@@ -420,10 +426,11 @@ Input rules:
 4. Tap `Sync` to change it from `OFF` to `ON` (or focus it and press A). The
    setting is saved atomically immediately.
 5. Leave `On conflict` at `Ask` for the safest behavior. If you choose
-   `Keep phone` or `Keep Steam`, remember the app copies the six local
-   phone-side slot files to the app-private conflict backup before any
-   pull/push, but the Steam copy is not pre-downloaded: keep your own copy of
-   the remote side before choosing `Keep phone`.
+   `Keep phone` or `Keep Steam`, remember the native worker copies the six
+   local phone-side slot files to the app-private conflict backup
+   (`files/game/steam-cloud-backup/<UTC-timestamp>/`) before every explicit
+   `Pull now` / `Push now`, but the Steam copy is not pre-downloaded: keep your
+   own copy of the remote side before choosing `Keep phone`.
 6. Tap `Pull now` to fetch Steam's saves. Wait for the Last result row to
    leave `running`; only a confirmed `synced` result means success. If the row
    says `conflict`, open the prompt and choose `Keep phone` or `Keep Steam` to
@@ -433,7 +440,9 @@ Input rules:
    shows `synced` (or investigate `partial`/`failed`; do not assume success).
 8. Close the panel with Close, Back, Esc, or physical B. Enter a run or quit
    normally; clean quit remains `Start+Select` and may push automatically when
-   Sync is ON.
+   Sync is ON. Automatic startup pull backs up only each slot it replaces into
+   `saves/save_backups/steam-<timestamp>/`, and automatic clean-quit push
+   replaces no local saves and writes no local backup.
 9. If the panel cannot open, confirm you are not in a run, the chip is not
    covered by another overlay, and (for controller) hold Select long enough.
    If `Token:` is invalid, fix the private file; mode/size failures are
@@ -444,8 +453,10 @@ Input rules:
 - The Android build's verified target is the **1.9.7.20.J514** payload; the
   older 1.9.7.17 reference values are documentation-only and never used by
   Android code (`docs/touch-hud.md:91-121, 196-225`;
-  `scripts/test_touch_state.mjs:3550-3582`). Save-sync work must not copy
-  unverified 1.9.7.17 offsets or claim cross-version save compatibility.
+  `scripts/test_touch_state.mjs:4603-4634, 4966-4969`, the static
+  no-reference-offset scan plus Java-source lacks check). Save-sync work must
+  not copy unverified 1.9.7.17 offsets or claim cross-version save
+  compatibility.
 - An older PC build, or a save created by a different/newer PC version, may
   produce different `persistentgamedataN.dat` bytes, definition counts, or
   ids. Never claim that a pull/push between an older PC build and this
@@ -509,11 +520,16 @@ implements the Java panel against these contracts.
   descriptions remain accepted as a fallback).
 - Back up all six synced slot files (`persistentgamedata1-3.dat` and
   `gamestate1-3.dat`) to `files/game/steam-cloud-backup/<stamp>/` before any
-  explicit pull/push replace; the backup base directory rejects symlinks and
-  the manifest holds only side/slot/operation/stamp metadata. For `keep_local`
-  the cloud side is not separately downloadable before the later upload, so
-  the phone side is copied in full and the local-side backup is the documented
-  recovery copy; `keep_remote` copies the phone side before download.
+  explicit pull/push replace from the Cloud menu; the backup base directory
+  rejects symlinks and the manifest holds only side/slot/operation/stamp
+  metadata. Automatic startup pull and clean-quit push bypass the manual
+  worker: the startup pull backs up only each slot it replaces under
+  `saves/save_backups/steam-<timestamp>/` via the upstream engine, and the
+  clean-quit push replaces no local saves and writes no local backup. For
+  `keep_local` the cloud side is not separately downloadable before the later
+  upload, so the phone side is copied in full and the local-side backup is the
+  documented recovery copy; `keep_remote` copies the phone side before
+  download.
 - Re-check `android_in_run_now()` before applying any conflict choice or
   mutation, cancel pending prompts when a run starts, and defer with no save
   mutation if a run starts during prompt wait or network work. Shutdown cancels
@@ -574,8 +590,8 @@ pattern of `scripts/test_achievements.py:1-8, 22-29`):
    recovery, mode `0600`, atomic temp+rename behavior (simulated directory
    checks), settings file contains no token/account data.
 3. Policy mapping: `ask`/`keep_local`/`keep_remote`, unknown -> `ask`; backup
-   of the six local phone-side slot files required before every pull/push
-   replace including explicit policies (remote copy not pre-downloaded).
+   of the six local phone-side slot files required before every explicit
+   Cloud-menu pull/push replace (remote copy not pre-downloaded).
 4. Token status matrix: missing -> `no_token`; invalid mode/owner/non-regular
    -> `token_invalid`; valid private file -> `present`; no content logged.
 5. Gates: `ISAAC_STEAM_SYNC=0`, sync OFF, in-run (`stInRun != 0`), busy, and
@@ -650,7 +666,8 @@ existing check list).
 Extend the existing deterministic harness (compiles `ControlsView.java` with
 generated driver and runs static Java checks; see
 `scripts/test_touch_state.mjs:1-26`, JS mirror helpers `:56+`, pad toggle
-assertions `:2841-2852`, offset guard `:3550-3582`, source checks `:3584+`):
+assertions `:2841-2852`, offset guard `:4603-4634`, Java-source lacks check
+`:4966-4969`, source checks `:3584+`):
 
 1. Geometry mirror tests: Cloud chip rect `152..222 x 8..36` (plus 4 px hit
    padding), panel rect/frame and row hit boxes; assert no overlap with pad
@@ -727,7 +744,7 @@ Repository-relative citations used in this document:
     1656, 2362-2368, 2707`
   - `android/java/org/tboi/recomp/IsaacActivity.java:29-30, 46-51, 55-78,
     125-145`
-  - `scripts/test_touch_state.mjs:1-26, 2841-2852, 3550-3582, 3584+`
+  - `scripts/test_touch_state.mjs:1-26, 2841-2852, 3584+, 4603-4634, 4966-4969`
   - `scripts/test_achievements.py:1-8, 22-29`
 - Build/manifest and current open-work references:
   - `android/AndroidManifest.xml:9`
