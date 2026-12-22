@@ -455,8 +455,8 @@ public class ControlsView extends View {
             return;
         }
         /* Menus: BACK sticker first (only for the first pointer), then menu
-         * pointers. The full per-screen routing is Task 2.4; the shared menu
-         * core (walk/swipe/BACK/settle/pause) is wired here. */
+         * pointers. Per-screen geometry lives in TouchState.menuTap; the
+         * shared menu core (walk/swipe/BACK/settle/pause) is wired here. */
         cancelMenuWalk();
         menuCursorAt = Long.MIN_VALUE;
         menuWalkPressed = false;
@@ -836,7 +836,7 @@ public class ControlsView extends View {
         }
         if (screen == 2) return TouchState.menuSaveCursor(stateBuf);
         if (screen == 10) return TouchState.menuOptionsCursor(stateBuf);
-        if (screen == 5) return TouchState.charCursor(stateBuf);
+        if (screen == 5) return TouchState.charDifficulty(stateBuf);
         return TouchState.menuGameCursor(stateBuf);
     }
 
@@ -858,6 +858,11 @@ public class ControlsView extends View {
     }
 
     private void startMenuWalk(int target, boolean vertical, boolean confirmOnArrive) {
+        startMenuWalk(target, vertical ? TouchState.WALK_VERTICAL : TouchState.WALK_HORIZONTAL,
+                confirmOnArrive);
+    }
+
+    private void startMenuWalk(int target, int mode, boolean confirmOnArrive) {
         cancelMenuWalk();
         menuCursorAt = Long.MIN_VALUE;
         menuWalkPressed = false;
@@ -867,7 +872,7 @@ public class ControlsView extends View {
             if (confirmOnArrive) requestMenuConfirm();
             return;
         }
-        menuWalk = new TouchState.MenuWalk(target, vertical);
+        menuWalk = new TouchState.MenuWalk(target, mode);
         menuWalkConfirm = confirmOnArrive;
         menuWalkFrame = 0;
         handler.postDelayed(menuWalkRun, TouchState.FRAME_MS);
@@ -940,7 +945,12 @@ public class ControlsView extends View {
                 requestMenuConfirm();
                 break;
             case TouchState.MENU_WALK:
-                if (act.length > 2) startMenuWalk(act[1], true, act[2] != 0);
+                if (act.length > 3) startMenuWalk(act[1], act[3], act[2] != 0);
+                else if (act.length > 2) startMenuWalk(act[1], true, act[2] != 0);
+                break;
+            case TouchState.MENU_KEYBOARD:
+                /* Seed-entry re-summon hook: Android has no page keyboard yet;
+                 * the tap is consumed while the gated CAP_MENU path is inert. */
                 break;
             default:
                 break;
@@ -969,76 +979,20 @@ public class ControlsView extends View {
              * (reference viewSettled, refreshed by pollState). */
             return;
         }
+        float scale = stageScaleCss();
         if (screen < 2) {
-            queueKey(KeyEvent.KEYCODE_ENTER);
+            /* Title: any tap confirms; no BACK sticker. */
+            executeMenuAction(TouchState.menuTap(stateBuf, screen, gx, gy, scale));
             return;
         }
         if (menuBackHit(gx, gy) || gx < 0f || gx >= 480f || gy < 0f || gy >= 270f) {
             queueKey(KeyEvent.KEYCODE_ESCAPE);
             return;
         }
-        if (screen == 2) {
-            /* file select: three files plus EDIT FILE strip along the bottom */
-            if (gy >= 25f && gy < 220f) {
-                int idx = gx < 160f ? 0 : (gx < 320f ? 1 : 2);
-                queueRepeat(KeyEvent.KEYCODE_DPAD_LEFT, 3);
-                queueRepeat(KeyEvent.KEYCODE_DPAD_RIGHT, idx);
-                queueKey(KeyEvent.KEYCODE_ENTER);
-            }
-            return;
-        }
-        if (screen == 3) {
-            /* main menu paper: OPTIONS etc rows, and the MODS paper on the right */
-            if (gx >= 330f && gx < 465f && gy >= 150f && gy < 210f) {
-                queueKey(KeyEvent.KEYCODE_TAB);
-                return;
-            }
-            float[] rows = {68f, 90f, 113f, 136f, 158f, 180f};
-            int best = -1;
-            float dist = 1e9f;
-            for (int i = 0; i < rows.length; i++) {
-                float d = Math.abs(gy - rows[i]);
-                if (d < dist) { dist = d; best = i; }
-            }
-            if (best >= 0 && dist <= 16f && gx >= 120f && gx < 350f) {
-                queueRepeat(KeyEvent.KEYCODE_DPAD_UP, 6);
-                queueRepeat(KeyEvent.KEYCODE_DPAD_DOWN, best);
-                queueKey(KeyEvent.KEYCODE_ENTER);
-            }
-            return;
-        }
-        if (screen == 5) {
-            /* character select: seed paper, difficulty, arrows and confirm */
-            if (gx >= 340f && gx < 475f && gy >= 30f && gy < 105f) {
-                queueKey(KeyEvent.KEYCODE_TAB);
-                return;
-            }
-            if (gx >= 350f && gx < 480f && gy >= 110f && gy < 202f) {
-                int target = Math.max(0, Math.min(3, Math.round((gy - 136f) / 21f)));
-                queueRepeat(KeyEvent.KEYCODE_DPAD_UP, 4);
-                queueRepeat(KeyEvent.KEYCODE_DPAD_DOWN, target);
-                return;
-            }
-            if (gx >= 205f && gx < 275f && gy >= 60f && gy < 175f) {
-                queueKey(KeyEvent.KEYCODE_ENTER);
-            } else if (gx >= 120f && gx < 205f && gy >= 40f && gy < 200f) {
-                queueKey(KeyEvent.KEYCODE_DPAD_LEFT);
-            } else if (gx >= 275f && gx < 350f && gy >= 40f && gy < 200f) {
-                queueKey(KeyEvent.KEYCODE_DPAD_RIGHT);
-            } else {
-                queueKey(KeyEvent.KEYCODE_ESCAPE);
-            }
-            return;
-        }
-        if (screen == 10) {
-            /* Options: swipe moves; a tap steps the selected row left/right. */
-            if (gy >= 70f && gy <= 240f) {
-                queueKey(gx < 262f ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
-            }
-            return;
-        }
-        /* other papers (challenges, stats, mods, online): tap confirms */
-        queueKey(KeyEvent.KEYCODE_ENTER);
+        /* Per-screen §3.5 geometry (SAVES/SELECT/EDIT, main rows + MODS paper,
+         * options rows + scroll, MODS Tab/list papers, character select,
+         * generic confirm for challenges/stats/online and other papers). */
+        executeMenuAction(TouchState.menuTap(stateBuf, screen, gx, gy, scale));
     }
 
     /* ---------------- physical gamepad + keyboard ---------------- */
@@ -1675,8 +1629,23 @@ final class TouchState {
     static final float[] PAUSE_ROWS = {188f, 208f, 226f, 245f};
     static final float PAUSE_REACH = 13f;
 
+    /* Per-screen menu layouts (docs/touch-hud-spec.md §3.5, game px). */
+    static final int SCREEN_TITLE = 1, SCREEN_SAVES = 2, SCREEN_GAME = 3,
+            SCREEN_CHARACTER = 5, SCREEN_CHALLENGES = 7, SCREEN_STATS = 9,
+            SCREEN_OPTIONS = 10, SCREEN_MODS = 16, SCREEN_ONLINE = 19;
+    static final float[] MAIN_ROWS = {68f, 90f, 113f, 136f, 158f, 180f};
+    static final float MAIN_PITCH = 22f, MAIN_REACH = 15f;
+    static final float OPTIONS_TOP = 72f, OPTIONS_PITCH = 20f;
+    static final float OPTIONS_THRESHOLD = 262f;
+    static final int OPTIONS_MAX_ROW = 22;
+    static final float CHAR_DIFF_TOP = 136f, CHAR_DIFF_PITCH = 21f;
+    static final int CHAR_DIFF_MAX = 3;
+
     /* Menu action encoding returned by pure geometry helpers. */
-    static final int MENU_NONE = 0, MENU_KEY = 1, MENU_CONFIRM = 2, MENU_WALK = 3;
+    static final int MENU_NONE = 0, MENU_KEY = 1, MENU_CONFIRM = 2, MENU_WALK = 3,
+            MENU_KEYBOARD = 4;
+    /* Row-walk modes: vertical (menu rows), horizontal, file-select cursor. */
+    static final int WALK_VERTICAL = 0, WALK_HORIZONTAL = 1, WALK_SAVES = 2;
 
     static final int MOVE_SECTORS = 8;
     static final int FIRE_SECTORS = 4;
@@ -2278,6 +2247,17 @@ final class TouchState {
         return target > cursor ? KEY_RIGHT : KEY_LEFT;
     }
 
+    /** Mode-aware walk key; WALK_SAVES follows the file-select cursor rules. */
+    static int walkKeyForMode(int mode, int cursor, int target) {
+        if (mode == WALK_SAVES) {
+            if (cursor < 0 || target < 0 || cursor == target) return 0;
+            if (target == 3) return KEY_DOWN;
+            if (cursor == 3) return KEY_UP;
+            return cursor < target ? KEY_RIGHT : KEY_LEFT;
+        }
+        return walkKeyFor(cursor, target, mode != WALK_HORIZONTAL);
+    }
+
     static boolean walkOpposite(int a, int b) {
         if (a == KEY_UP && b == KEY_DOWN) return true;
         if (a == KEY_DOWN && b == KEY_UP) return true;
@@ -2390,6 +2370,123 @@ final class TouchState {
         return new int[]{MENU_KEY, KEY_ESC};
     }
 
+    /** Options list scroll = (menu viewY, or -1080 when unreadable) + 1080. */
+    static int optionsScroll(int[] state) {
+        if (!menuCapsAvailable(state)) return 0;
+        return menuViewY(state) + 1080;
+    }
+
+    /** File-select tap target: 0..2 file columns, 3 EDIT FILE strip, -1 none. */
+    static int saveTarget(float gx, float gy) {
+        if (inside(gx, gy, 110f, 222f, 250f, 46f)) return 3;
+        if (gy < 25f || gy >= 215f) return -1;
+        if (gx >= 35f && gx < 160f) return 0;
+        if (gx >= 175f && gx < 305f) return 1;
+        if (gx >= 318f && gx < 445f) return 2;
+        return -1;
+    }
+
+    /** Difficulty row 0..3 from y (rows start 136 px, 21 px pitch). */
+    static int charDifficultyTarget(float gy) {
+        int row = rowFromScroll(gy, 0, CHAR_DIFF_TOP, CHAR_DIFF_PITCH);
+        if (row < 0) return 0;
+        return row > CHAR_DIFF_MAX ? CHAR_DIFF_MAX : row;
+    }
+
+    /**
+     * Per-screen menu routing (§3.5), returning an action encoded as
+     * {MENU_NONE}, {MENU_KEY, logicalKey}, {MENU_CONFIRM},
+     * {MENU_WALK, target, confirmOnArrive} (vertical),
+     * {MENU_WALK, target, confirmOnArrive, WALK_SAVES}, or {MENU_KEYBOARD}.
+     * Cursor/scroll reads stay behind CAP_MENU: when clear, cursor-dependent
+     * row/column taps fall back to generic confirm (swipes still move the
+     * cursor) except the EDIT FILE strip and difficulty column, which do
+     * nothing. A gated/invalid cursor fails closed to MENU_NONE.
+     */
+    static int[] menuTap(int[] state, int screen, float gx, float gy, float scaleCss) {
+        float scale = scaleCss > 0f ? scaleCss : 1f;
+        boolean caps = menuCapsAvailable(state);
+        switch (screen) {
+            case SCREEN_TITLE:
+                return new int[]{MENU_CONFIRM};
+            case SCREEN_SAVES: {
+                if (inside(gx, gy, 0f, 200f, 76f, 70f))
+                    return new int[]{MENU_KEY, KEY_ESC};
+                if (inside(gx, gy, 392f, 192f, 88f, 78f))
+                    return new int[]{MENU_CONFIRM};
+                int target = saveTarget(gx, gy);
+                if (target < 0) return new int[]{MENU_NONE};
+                if (!caps)
+                    return new int[]{target == 3 ? MENU_NONE : MENU_CONFIRM};
+                int cursor = menuSaveCursor(state);
+                if (cursor < 0) return new int[]{MENU_NONE};
+                if (cursor == target) return new int[]{MENU_CONFIRM};
+                return new int[]{MENU_WALK, target, 1, WALK_SAVES};
+            }
+            case SCREEN_GAME: {
+                /* MODS paper precedence: checked before row walking. */
+                if (inside(gx, gy, 330f, 150f, 135f, 60f))
+                    return new int[]{MENU_KEY, KEY_TAB};
+                if (!inside(gx, gy, 120f, 40f, 225f, 175f))
+                    return new int[]{MENU_NONE};
+                int row = nearestRow(MAIN_ROWS, gy, MAIN_REACH);
+                if (row < 0) return new int[]{MENU_NONE};
+                if (!caps) return new int[]{MENU_CONFIRM};
+                int cursor = menuGameCursor(state);
+                if (cursor < 0) return new int[]{MENU_NONE};
+                if (row == cursor) return new int[]{MENU_CONFIRM};
+                boolean confirm = rowTapConfirms(row, cursor, MAIN_PITCH * scale);
+                return new int[]{MENU_WALK, row, confirm ? 1 : 0};
+            }
+            case SCREEN_OPTIONS: {
+                if (gx < 120f || gx >= 365f) return new int[]{MENU_NONE};
+                int row = rowFromScroll(gy, optionsScroll(state),
+                        OPTIONS_TOP, OPTIONS_PITCH);
+                if (row < 0 || row > OPTIONS_MAX_ROW) return new int[]{MENU_NONE};
+                if (!caps) return new int[]{MENU_CONFIRM};
+                int cursor = menuOptionsCursor(state);
+                if (cursor < 0) return new int[]{MENU_NONE};
+                if (row != cursor) return new int[]{MENU_WALK, row, 0};
+                if (row == 0) return new int[]{MENU_CONFIRM};
+                return new int[]{MENU_KEY, gx < OPTIONS_THRESHOLD ? KEY_LEFT : KEY_RIGHT};
+            }
+            case SCREEN_MODS: {
+                /* Tab paper precedence: checked before the list paper. */
+                if (gx >= 270f && gx < 415f && gy < 80f)
+                    return new int[]{MENU_KEY, KEY_TAB};
+                if (inside(gx, gy, 70f, 20f, 250f, 220f))
+                    return new int[]{MENU_CONFIRM};
+                return new int[]{MENU_NONE};
+            }
+            case SCREEN_CHARACTER: {
+                if (caps && charSeedEntry(state) != 0) {
+                    if (gx >= 140f && gx < 320f && gy < 140f)
+                        return new int[]{MENU_KEYBOARD};
+                    return new int[]{MENU_KEY, KEY_ESC};
+                }
+                if (inside(gx, gy, 340f, 30f, 135f, 75f))
+                    return new int[]{MENU_KEY, KEY_TAB};
+                if (inside(gx, gy, 350f, 112f, 130f, 88f)) {
+                    if (!caps) return new int[]{MENU_NONE};
+                    int target = charDifficultyTarget(gy);
+                    int cursor = charDifficulty(state);
+                    if (cursor < 0 || cursor == target) return new int[]{MENU_NONE};
+                    return new int[]{MENU_WALK, target, 0};
+                }
+                if (gx < 120f && gy >= 205f) return new int[]{MENU_KEY, KEY_ESC};
+                if (inside(gx, gy, 205f, 60f, 70f, 115f))
+                    return new int[]{MENU_CONFIRM};
+                if (inside(gx, gy, 120f, 40f, 85f, 160f))
+                    return new int[]{MENU_KEY, KEY_LEFT};
+                if (inside(gx, gy, 275f, 40f, 75f, 160f))
+                    return new int[]{MENU_KEY, KEY_RIGHT};
+                return new int[]{MENU_KEY, KEY_ESC};
+            }
+            default:
+                return new int[]{MENU_CONFIRM};
+        }
+    }
+
     /**
      * Frame-stepped row walker (§3.2): sends the movement key toward target,
      * retries every WALK_RETRY_FRAMES while the game cursor stays unchanged,
@@ -2399,7 +2496,7 @@ final class TouchState {
      */
     static final class MenuWalk {
         final int target;
-        final boolean vertical;
+        final int mode;
         int lastKey;
         int presses;
         int lastCursor = -1;
@@ -2408,8 +2505,12 @@ final class TouchState {
         boolean aborted;
 
         MenuWalk(int target, boolean vertical) {
+            this(target, vertical ? WALK_VERTICAL : WALK_HORIZONTAL);
+        }
+
+        MenuWalk(int target, int mode) {
             this.target = target;
-            this.vertical = vertical;
+            this.mode = mode;
         }
 
         int step(int cursor, int frame) {
@@ -2427,7 +2528,7 @@ final class TouchState {
                 return 0;
             }
             if (lastKey != 0 && cursor == lastCursor && frame < waitFrame) return 0;
-            int next = walkKeyFor(cursor, target, vertical);
+            int next = walkKeyForMode(mode, cursor, target);
             if (next == 0 || (lastKey != 0 && walkOpposite(lastKey, next))) {
                 aborted = true;
                 return 0;

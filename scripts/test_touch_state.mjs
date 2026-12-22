@@ -242,11 +242,18 @@ const H = {
   ACTIVE_FLAG_TIMED: 1, ACTIVE_FLAG_SPECIAL: 2,
   KEY_SPACE: 1, KEY_Q: 2, KEY_CTRL: 3, KEY_E: 4, KEY_TAB: 5, KEY_ESC: 6,
   KEY_UP: 7, KEY_DOWN: 8, KEY_LEFT: 9, KEY_RIGHT: 10, KEY_ENTER: 11,
-  MENU_NONE: 0, MENU_KEY: 1, MENU_CONFIRM: 2, MENU_WALK: 3,
+  MENU_NONE: 0, MENU_KEY: 1, MENU_CONFIRM: 2, MENU_WALK: 3, MENU_KEYBOARD: 4,
+  WALK_VERTICAL: 0, WALK_HORIZONTAL: 1, WALK_SAVES: 2,
   WALK_LIMIT: 14, WALK_RETRY_FRAMES: 10, CONFIRM_SETTLE_FRAMES: 32,
   CURSOR_SETTLE_FRAMES: 12, TWO_FINGER_MS: 400, FRAME_MS: 33,
   PAUSE_PITCH: 19, PAUSE_OPTIONS_TOP: 72, PAUSE_OPTIONS_PITCH: 23,
   PAUSE_ROWS: [188, 208, 226, 245], PAUSE_REACH: 13,
+  SCREEN_TITLE: 1, SCREEN_SAVES: 2, SCREEN_GAME: 3, SCREEN_CHARACTER: 5,
+  SCREEN_CHALLENGES: 7, SCREEN_STATS: 9, SCREEN_OPTIONS: 10, SCREEN_MODS: 16,
+  SCREEN_ONLINE: 19,
+  MAIN_ROWS: [68, 90, 113, 136, 158, 180], MAIN_PITCH: 22, MAIN_REACH: 15,
+  OPTIONS_TOP: 72, OPTIONS_PITCH: 20, OPTIONS_THRESHOLD: 262, OPTIONS_MAX_ROW: 22,
+  CHAR_DIFF_TOP: 136, CHAR_DIFF_PITCH: 21, CHAR_DIFF_MAX: 3,
   SWIPE_NONE: 0, SWIPE_RIGHT: 1, SWIPE_DOWN: 2, SWIPE_LEFT: 3, SWIPE_UP: 4,
 };
 
@@ -692,10 +699,107 @@ function mPauseTap(state, gx, gy, scaleCss) {
   }
   return [H.MENU_KEY, H.KEY_ESC];
 }
+function mOptionsScroll(state) {
+  if (!mMenuCaps(state)) return 0;
+  return (mMenuViewY(state) + 1080) | 0;
+}
+function mSaveTarget(gx, gy) {
+  gx = f(gx); gy = f(gy);
+  if (mInside(gx, gy, 110, 222, 250, 46)) return 3;
+  if (gy < 25 || gy >= 215) return -1;
+  if (gx >= 35 && gx < 160) return 0;
+  if (gx >= 175 && gx < 305) return 1;
+  if (gx >= 318 && gx < 445) return 2;
+  return -1;
+}
+function mCharDifficultyTarget(gy) {
+  const row = mRowFromScroll(gy, 0, H.CHAR_DIFF_TOP, H.CHAR_DIFF_PITCH);
+  if (row < 0) return 0;
+  return row > H.CHAR_DIFF_MAX ? H.CHAR_DIFF_MAX : row;
+}
+function mWalkKeyForMode(mode, cursor, target) {
+  if (mode === H.WALK_SAVES) {
+    if (cursor < 0 || target < 0 || cursor === target) return 0;
+    if (target === 3) return H.KEY_DOWN;
+    if (cursor === 3) return H.KEY_UP;
+    return cursor < target ? H.KEY_RIGHT : H.KEY_LEFT;
+  }
+  return mWalkKeyFor(cursor, target, mode !== H.WALK_HORIZONTAL);
+}
+function mMenuTap(state, screen, gx, gy, scaleCss) {
+  gx = f(gx); gy = f(gy);
+  const scale = scaleCss > 0 ? f(scaleCss) : 1;
+  const caps = mMenuCaps(state);
+  switch (screen | 0) {
+    case H.SCREEN_TITLE:
+      return [H.MENU_CONFIRM];
+    case H.SCREEN_SAVES: {
+      if (mInside(gx, gy, 0, 200, 76, 70)) return [H.MENU_KEY, H.KEY_ESC];
+      if (mInside(gx, gy, 392, 192, 88, 78)) return [H.MENU_CONFIRM];
+      const target = mSaveTarget(gx, gy);
+      if (target < 0) return [H.MENU_NONE];
+      if (!caps) return [target === 3 ? H.MENU_NONE : H.MENU_CONFIRM];
+      const cursor = mMenuSaveCursor(state);
+      if (cursor < 0) return [H.MENU_NONE];
+      if (cursor === target) return [H.MENU_CONFIRM];
+      return [H.MENU_WALK, target, 1, H.WALK_SAVES];
+    }
+    case H.SCREEN_GAME: {
+      if (mInside(gx, gy, 330, 150, 135, 60)) return [H.MENU_KEY, H.KEY_TAB];
+      if (!mInside(gx, gy, 120, 40, 225, 175)) return [H.MENU_NONE];
+      const row = mNearestRow(H.MAIN_ROWS, gy, H.MAIN_REACH);
+      if (row < 0) return [H.MENU_NONE];
+      if (!caps) return [H.MENU_CONFIRM];
+      const cursor = mMenuGameCursor(state);
+      if (cursor < 0) return [H.MENU_NONE];
+      if (row === cursor) return [H.MENU_CONFIRM];
+      const confirm = mRowTapConfirms(row, cursor, f(H.MAIN_PITCH * scale));
+      return [H.MENU_WALK, row, confirm ? 1 : 0];
+    }
+    case H.SCREEN_OPTIONS: {
+      if (gx < 120 || gx >= 365) return [H.MENU_NONE];
+      const row = mRowFromScroll(gy, mOptionsScroll(state), H.OPTIONS_TOP, H.OPTIONS_PITCH);
+      if (row < 0 || row > H.OPTIONS_MAX_ROW) return [H.MENU_NONE];
+      if (!caps) return [H.MENU_CONFIRM];
+      const cursor = mMenuOptionsCursor(state);
+      if (cursor < 0) return [H.MENU_NONE];
+      if (row !== cursor) return [H.MENU_WALK, row, 0];
+      if (row === 0) return [H.MENU_CONFIRM];
+      return [H.MENU_KEY, gx < H.OPTIONS_THRESHOLD ? H.KEY_LEFT : H.KEY_RIGHT];
+    }
+    case H.SCREEN_MODS: {
+      if (gx >= 270 && gx < 415 && gy < 80) return [H.MENU_KEY, H.KEY_TAB];
+      if (mInside(gx, gy, 70, 20, 250, 220)) return [H.MENU_CONFIRM];
+      return [H.MENU_NONE];
+    }
+    case H.SCREEN_CHARACTER: {
+      if (caps && mCharSeedEntry(state) !== 0) {
+        if (gx >= 140 && gx < 320 && gy < 140) return [H.MENU_KEYBOARD];
+        return [H.MENU_KEY, H.KEY_ESC];
+      }
+      if (mInside(gx, gy, 340, 30, 135, 75)) return [H.MENU_KEY, H.KEY_TAB];
+      if (mInside(gx, gy, 350, 112, 130, 88)) {
+        if (!caps) return [H.MENU_NONE];
+        const target = mCharDifficultyTarget(gy);
+        const cursor = mCharDifficulty(state);
+        if (cursor < 0 || cursor === target) return [H.MENU_NONE];
+        return [H.MENU_WALK, target, 0];
+      }
+      if (gx < 120 && gy >= 205) return [H.MENU_KEY, H.KEY_ESC];
+      if (mInside(gx, gy, 205, 60, 70, 115)) return [H.MENU_CONFIRM];
+      if (mInside(gx, gy, 120, 40, 85, 160)) return [H.MENU_KEY, H.KEY_LEFT];
+      if (mInside(gx, gy, 275, 40, 75, 160)) return [H.MENU_KEY, H.KEY_RIGHT];
+      return [H.MENU_KEY, H.KEY_ESC];
+    }
+    default:
+      return [H.MENU_CONFIRM];
+  }
+}
 class MirrorWalk {
-  constructor(target, vertical) {
+  constructor(target, vertical, mode) {
     this.target = target;
-    this.vertical = !!vertical;
+    this.mode = mode !== undefined ? (mode | 0)
+      : (vertical ? H.WALK_VERTICAL : H.WALK_HORIZONTAL);
     this.lastKey = 0;
     this.presses = 0;
     this.lastCursor = -1;
@@ -709,7 +813,7 @@ class MirrorWalk {
     if (cursor === this.target) { this.done = true; return 0; }
     if (this.presses >= H.WALK_LIMIT) { this.aborted = true; return 0; }
     if (this.lastKey !== 0 && cursor === this.lastCursor && frame < this.waitFrame) return 0;
-    const next = mWalkKeyFor(cursor, this.target, this.vertical);
+    const next = mWalkKeyForMode(this.mode, cursor, this.target);
     if (next === 0 || (this.lastKey !== 0 && mWalkOpposite(this.lastKey, next))) {
       this.aborted = true;
       return 0;
@@ -929,6 +1033,28 @@ function menuSchemaMirror() {
     'ST_PAUSE_OPTIONS_SCROLL=' + H.ST_PAUSE_OPTIONS_SCROLL,
     'CAP_PAUSE=' + H.CAP_PAUSE,
     'CAP_MENU=' + H.CAP_MENU,
+    'MENU_KEYBOARD=' + H.MENU_KEYBOARD,
+    'WALK_VERTICAL=' + H.WALK_VERTICAL,
+    'WALK_HORIZONTAL=' + H.WALK_HORIZONTAL,
+    'WALK_SAVES=' + H.WALK_SAVES,
+    'SCREEN_TITLE=' + H.SCREEN_TITLE,
+    'SCREEN_SAVES=' + H.SCREEN_SAVES,
+    'SCREEN_GAME=' + H.SCREEN_GAME,
+    'SCREEN_CHARACTER=' + H.SCREEN_CHARACTER,
+    'SCREEN_CHALLENGES=' + H.SCREEN_CHALLENGES,
+    'SCREEN_STATS=' + H.SCREEN_STATS,
+    'SCREEN_OPTIONS=' + H.SCREEN_OPTIONS,
+    'SCREEN_MODS=' + H.SCREEN_MODS,
+    'SCREEN_ONLINE=' + H.SCREEN_ONLINE,
+    'MAIN_PITCH=' + fmt(H.MAIN_PITCH),
+    'MAIN_REACH=' + fmt(H.MAIN_REACH),
+    'OPTIONS_TOP=' + fmt(H.OPTIONS_TOP),
+    'OPTIONS_PITCH=' + fmt(H.OPTIONS_PITCH),
+    'OPTIONS_THRESHOLD=' + fmt(H.OPTIONS_THRESHOLD),
+    'OPTIONS_MAX_ROW=' + H.OPTIONS_MAX_ROW,
+    'CHAR_DIFF_TOP=' + fmt(H.CHAR_DIFF_TOP),
+    'CHAR_DIFF_PITCH=' + fmt(H.CHAR_DIFF_PITCH),
+    'CHAR_DIFF_MAX=' + H.CHAR_DIFF_MAX,
   ].join('|');
 }
 
@@ -1343,9 +1469,19 @@ class Recorder {
       state.join(',')].join('\t'), r.join(','));
     return r;
   }
+  menuTap(state, screen, gx, gy, scale) {
+    const r = mMenuTap(state, screen, gx, gy, scale);
+    this._add(['menutap', screen, this._num(gx), this._num(gy), this._num(scale),
+      state.join(',')].join('\t'), r.join(','));
+    return r;
+  }
   walkNew(key, target, vertical) {
     this.walks.set(key, new MirrorWalk(target, vertical));
     this._add(['walknew', key, target, vertical ? '1' : '0'].join('\t'), 'ok');
+  }
+  walkNewMode(key, target, mode) {
+    this.walks.set(key, new MirrorWalk(target, false, mode));
+    this._add(['walknewmode', key, target, mode].join('\t'), 'ok');
   }
   walkStep(key, cursor, frame) {
     const r = this.walks.get(key).step(cursor, frame);
@@ -2407,6 +2543,28 @@ function testMenuCoreSchemaAndReadLayer(R) {
     'ST_PAUSE_OPTIONS_SCROLL=18',
     'CAP_PAUSE=8',
     'CAP_MENU=16',
+    'MENU_KEYBOARD=4',
+    'WALK_VERTICAL=0',
+    'WALK_HORIZONTAL=1',
+    'WALK_SAVES=2',
+    'SCREEN_TITLE=1',
+    'SCREEN_SAVES=2',
+    'SCREEN_GAME=3',
+    'SCREEN_CHARACTER=5',
+    'SCREEN_CHALLENGES=7',
+    'SCREEN_STATS=9',
+    'SCREEN_OPTIONS=10',
+    'SCREEN_MODS=16',
+    'SCREEN_ONLINE=19',
+    'MAIN_PITCH=22.000000',
+    'MAIN_REACH=15.000000',
+    'OPTIONS_TOP=72.000000',
+    'OPTIONS_PITCH=20.000000',
+    'OPTIONS_THRESHOLD=262.000000',
+    'OPTIONS_MAX_ROW=22',
+    'CHAR_DIFF_TOP=136.000000',
+    'CHAR_DIFF_PITCH=21.000000',
+    'CHAR_DIFF_MAX=3',
   ].join('|');
   eq(R.menuSchema(), expectedSchema, 'menu core constants and gated schema slots');
 
@@ -2674,6 +2832,234 @@ function testPausePaperGeometry(R) {
   eq(act(s, 200, 188, 1), '1,' + H.KEY_ESC, 'other pause state 3 -> Escape');
   s[H.ST_PAUSE_STATE] = 0;
   eq(act(s, 200, 188, 1), '1,' + H.KEY_ESC, 'other pause state 0 -> Escape');
+}
+
+function testMenuPerScreenRouting(R) {
+  const act = (s, screen, gx, gy, sc = 2) => R.menuTap(s, screen, gx, gy, sc).join(',');
+
+  // Title: any tap confirms (Enter), no BACK.
+  let s = newState();
+  eq(act(s, H.SCREEN_TITLE, 240, 135, 2), '2', 'title any tap confirms');
+  eq(act(s, H.SCREEN_TITLE, 0, 0, 1), '2', 'title corner still confirms');
+  eq(act(s, H.SCREEN_TITLE, 479.9, 269.9, 3), '2', 'title far corner confirms');
+  eq(act(s, H.SCREEN_TITLE, -5, 300, 2), '2', 'title out-of-picture tap confirms');
+
+  // SAVES with CAP_MENU clear: BACK/SELECT direct, cursor targets fail closed.
+  s = newState();
+  eq(act(s, H.SCREEN_SAVES, 10, 210), '1,6', 'saves BACK paper sends Escape');
+  eq(act(s, H.SCREEN_SAVES, 50, 210), '1,6', 'saves BACK paper precedes column 0');
+  eq(act(s, H.SCREEN_SAVES, 400, 200), '2', 'saves SELECT paper confirms');
+  eq(act(s, H.SCREEN_SAVES, 410, 200), '2', 'saves SELECT paper precedes column 2');
+  eq(act(s, H.SCREEN_SAVES, 50, 100), '2', 'saves column 0 gated fallback confirm');
+  eq(act(s, H.SCREEN_SAVES, 200, 100), '2', 'saves column 1 gated fallback confirm');
+  eq(act(s, H.SCREEN_SAVES, 200, 240), '0', 'saves EDIT strip gated does nothing');
+  eq(act(s, H.SCREEN_SAVES, 20, 100), '0', 'saves left of columns none');
+  eq(act(s, H.SCREEN_SAVES, 310, 100), '0', 'saves gap between columns none');
+  eq(act(s, H.SCREEN_SAVES, 450, 100), '0', 'saves right of columns none');
+
+  // SAVES with CAP_MENU set: columns, EDIT strip and cursor-based walk.
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_MENU;
+  s[H.ST_MENU_SAVE_CURSOR] = 0;
+  eq(act(s, H.SCREEN_SAVES, 10, 210), '1,6', 'saves BACK still first with CAP_MENU');
+  eq(act(s, H.SCREEN_SAVES, 400, 200), '2', 'saves SELECT still before columns');
+  eq(act(s, H.SCREEN_SAVES, 40, 100), '2', 'saves selected column confirms');
+  eq(act(s, H.SCREEN_SAVES, 100, 214.9), '2', 'saves columns include y up to 215');
+  eq(act(s, H.SCREEN_SAVES, 100, 215), '0', 'saves columns end at y 215');
+  eq(act(s, H.SCREEN_SAVES, 34.9, 100), '0', 'saves column starts at x 35');
+  eq(act(s, H.SCREEN_SAVES, 35, 100), '2', 'saves x35 is column 0');
+  eq(act(s, H.SCREEN_SAVES, 159.9, 100), '2', 'saves column 0 ends at 160');
+  eq(act(s, H.SCREEN_SAVES, 160, 100), '0', 'saves gap 160..175 none');
+  eq(act(s, H.SCREEN_SAVES, 175, 100), '3,1,1,2', 'saves column 1 walks right');
+  eq(act(s, H.SCREEN_SAVES, 304.9, 100), '3,1,1,2', 'saves column 1 end x305');
+  eq(act(s, H.SCREEN_SAVES, 305, 100), '0', 'saves gap 305..318 none');
+  eq(act(s, H.SCREEN_SAVES, 318, 100), '3,2,1,2', 'saves column 2 walks right');
+  eq(act(s, H.SCREEN_SAVES, 444.9, 100), '3,2,1,2', 'saves column 2 end x445');
+  eq(act(s, H.SCREEN_SAVES, 445, 100), '0', 'saves right of column 2 none');
+  eq(act(s, H.SCREEN_SAVES, 200, 25), '3,1,1,2', 'saves columns start y25');
+  eq(act(s, H.SCREEN_SAVES, 200, 24.9), '0', 'saves above y25 none');
+  eq(act(s, H.SCREEN_SAVES, 200, 240), '3,3,1,2', 'saves EDIT strip walks to target 3');
+  eq(act(s, H.SCREEN_SAVES, 110, 222), '3,3,1,2', 'saves EDIT strip starts x110 y222');
+  eq(act(s, H.SCREEN_SAVES, 109.9, 240), '0', 'saves EDIT strip left none');
+  eq(act(s, H.SCREEN_SAVES, 360, 240), '0', 'saves EDIT strip right none');
+  eq(act(s, H.SCREEN_SAVES, 359.9, 267.9), '3,3,1,2', 'saves EDIT strip end');
+  s[H.ST_MENU_SAVE_CURSOR] = 3;
+  eq(act(s, H.SCREEN_SAVES, 200, 240), '2', 'saves EDIT strip selected confirms');
+  eq(act(s, H.SCREEN_SAVES, 200, 100), '3,1,1,2', 'saves file column from EDIT walks');
+  s[H.ST_MENU_SAVE_CURSOR] = 2;
+  eq(act(s, H.SCREEN_SAVES, 40, 100), '3,0,1,2', 'saves column 0 walks left');
+  s[H.ST_MENU_SAVE_CURSOR] = -1;
+  eq(act(s, H.SCREEN_SAVES, 40, 100), '0', 'saves invalid cursor fails closed');
+
+  // Main menu with CAP_MENU clear: MODS paper direct, rows fallback confirm.
+  s = newState();
+  eq(act(s, H.SCREEN_GAME, 340, 180), '1,5', 'main MODS paper Tab');
+  eq(act(s, H.SCREEN_GAME, 200, 90), '2', 'main row gated fallback confirm');
+  eq(act(s, H.SCREEN_GAME, 200, 50), '0', 'main between rows none');
+  eq(act(s, H.SCREEN_GAME, 10, 90), '0', 'main left of rows none');
+
+  // Main menu with CAP_MENU set: row walk, pitch threshold, MODS precedence.
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_MENU;
+  s[H.ST_MENU_GAME_CURSOR] = 0;
+  eq(act(s, H.SCREEN_GAME, 200, 68), '2', 'main selected row confirms');
+  eq(act(s, H.SCREEN_GAME, 200, 90, 2), '3,1,1', 'main 44 css pitch walks and confirms');
+  eq(act(s, H.SCREEN_GAME, 200, 90, 1.8), '3,1,0', 'main 39.6 css pitch selects only');
+  eq(act(s, H.SCREEN_GAME, 200, 90, 1.82), '3,1,1', 'main 40.04 css pitch confirms');
+  eq(act(s, H.SCREEN_GAME, 200, 90, 1.81), '3,1,0', 'main 39.82 css pitch selects only');
+  s[H.ST_MENU_GAME_CURSOR] = 1;
+  eq(act(s, H.SCREEN_GAME, 200, 90, 1.8), '2', 'main second tap confirms selected row');
+  eq(act(s, H.SCREEN_GAME, 200, 68, 2), '3,0,1', 'main row 0 walks upward');
+  eq(act(s, H.SCREEN_GAME, 200, 158, 2), '3,4,1', 'main row 4 walks');
+  // MODS paper precedence over rows (check duplicate in overlap).
+  s[H.ST_MENU_GAME_CURSOR] = 0;
+  eq(act(s, H.SCREEN_GAME, 335, 180, 2), '1,5', 'main MODS paper beats row overlap');
+  eq(act(s, H.SCREEN_GAME, 330, 150, 2), '1,5', 'main MODS paper starts 330,150');
+  eq(act(s, H.SCREEN_GAME, 329, 180, 2), '3,5,1', 'main row works left of MODS paper');
+  eq(act(s, H.SCREEN_GAME, 330, 149, 2), '3,4,1', 'main row works above MODS paper');
+  eq(act(s, H.SCREEN_GAME, 464.9, 180, 2), '1,5', 'main MODS paper ends 465');
+  eq(act(s, H.SCREEN_GAME, 465, 180, 2), '0', 'main right of MODS paper none');
+  // Row bounds and 15 px reach.
+  s[H.ST_MENU_GAME_CURSOR] = 1;
+  eq(act(s, H.SCREEN_GAME, 119, 68, 2), '0', 'main row starts x120');
+  eq(act(s, H.SCREEN_GAME, 120, 68, 2), '3,0,1', 'main x120 row walk');
+  eq(act(s, H.SCREEN_GAME, 344.9, 68, 2), '3,0,1', 'main row up to x345');
+  eq(act(s, H.SCREEN_GAME, 345, 68, 2), '0', 'main row ends x345');
+  eq(act(s, H.SCREEN_GAME, 200, 53, 2), '3,0,1', 'main row reach 15 px');
+  eq(act(s, H.SCREEN_GAME, 200, 52.9, 2), '0', 'main beyond 15 px none');
+  eq(act(s, H.SCREEN_GAME, 200, 40, 2), '0', 'main y40 no row in reach');
+  eq(act(s, H.SCREEN_GAME, 200, 214.9, 2), '0', 'main y below last row none');
+  eq(act(s, H.SCREEN_GAME, 200, 215, 2), '0', 'main y ends 215');
+  eq(act(s, H.SCREEN_GAME, 260, 180, 2), '3,5,1', 'main row 5 within reach');
+  s[H.ST_MENU_GAME_CURSOR] = -1;
+  eq(act(s, H.SCREEN_GAME, 200, 90, 2), '0', 'main invalid cursor fails closed');
+
+  // Options with CAP_MENU clear: viewY fallback (-1080+1080=0) and gating.
+  s = newState();
+  s[H.ST_MENU_VIEW_Y] = -5000;
+  eq(act(s, H.SCREEN_OPTIONS, 200, 72), '2', 'options gated uses fallback scroll 0');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 61), '0', 'options gated negative row none');
+  eq(act(s, H.SCREEN_OPTIONS, 119, 72), '0', 'options left of x120 none');
+  eq(act(s, H.SCREEN_OPTIONS, 365, 72), '0', 'options x365 none');
+
+  // Options with CAP_MENU set: rows, scroll, selected left/right, row bound.
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_MENU;
+  s[H.ST_MENU_VIEW_Y] = -1080; // scroll 0
+  s[H.ST_MENU_OPTIONS_CURSOR] = 0;
+  eq(act(s, H.SCREEN_OPTIONS, 120, 72), '2', 'options row 0 selected confirms');
+  eq(act(s, H.SCREEN_OPTIONS, 364.9, 72), '2', 'options x up to 365');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 82), '3,1,0', 'options row 1 walks');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 81.9), '2', 'options 9.9 px still row 0');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 61), '0', 'options negative row none');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 512), '3,22,0', 'options row 22 walks');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 532), '0', 'options row 23 invalid none');
+  s[H.ST_MENU_OPTIONS_CURSOR] = 3;
+  eq(act(s, H.SCREEN_OPTIONS, 200, 132), '1,9', 'options selected row left half sends left');
+  eq(act(s, H.SCREEN_OPTIONS, 261.9, 132), '1,9', 'options left threshold below 262');
+  eq(act(s, H.SCREEN_OPTIONS, 262, 132), '1,10', 'options right threshold at 262');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 72), '3,0,0', 'options row 0 walks from row 3');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 92), '3,1,0', 'options row 1 walks from row 3');
+  s[H.ST_MENU_VIEW_Y] = -1126; // scroll -46
+  eq(act(s, H.SCREEN_OPTIONS, 200, 72), '3,2,0', 'options scroll -46 maps y72 to row 2');
+  s[H.ST_MENU_OPTIONS_CURSOR] = 22;
+  s[H.ST_MENU_VIEW_Y] = -1500; // scroll -420
+  eq(act(s, H.SCREEN_OPTIONS, 200, 92), '1,9', 'options scrolled row 22 selected left');
+  eq(act(s, H.SCREEN_OPTIONS, 200, 112), '0', 'options scrolled row 23 invalid');
+  s[H.ST_MENU_OPTIONS_CURSOR] = -1;
+  eq(act(s, H.SCREEN_OPTIONS, 200, 72), '0', 'options invalid cursor fails closed');
+
+  // MODS: Tab paper precedence over the list paper, fixed regions.
+  s = newState();
+  eq(act(s, H.SCREEN_MODS, 270, 0), '1,5', 'mods Tab paper starts x270 y<80');
+  eq(act(s, H.SCREEN_MODS, 414.9, 79.9), '1,5', 'mods Tab paper upper edge');
+  eq(act(s, H.SCREEN_MODS, 269.9, 50), '2', 'mods left of Tab falls to list paper');
+  eq(act(s, H.SCREEN_MODS, 269.9, 10), '0', 'mods above list none');
+  eq(act(s, H.SCREEN_MODS, 321, 50), '1,5', 'mods Tab paper extends to x415');
+  eq(act(s, H.SCREEN_MODS, 415, 50), '0', 'mods Tab paper ends x415');
+  eq(act(s, H.SCREEN_MODS, 280, 50), '1,5', 'mods Tab wins overlap with list');
+  eq(act(s, H.SCREEN_MODS, 100, 80), '2', 'mods list paper confirms');
+  eq(act(s, H.SCREEN_MODS, 70, 20), '2', 'mods list paper starts 70,20');
+  eq(act(s, H.SCREEN_MODS, 319.9, 239.9), '2', 'mods list paper ends 320,240');
+  eq(act(s, H.SCREEN_MODS, 69.9, 100), '0', 'mods left of list none');
+  eq(act(s, H.SCREEN_MODS, 320, 100), '0', 'mods right of list none');
+  eq(act(s, H.SCREEN_MODS, 100, 240), '0', 'mods below list none');
+  eq(act(s, H.SCREEN_MODS, 350, 100), '0', 'mods outside papers none');
+
+  // Character select with CAP_MENU clear: geometry direct, seed entry ignored.
+  s = newState();
+  s[H.ST_CHAR_SEED_ENTRY] = 1;
+  s[H.ST_CHAR_DIFFICULTY] = 2;
+  eq(act(s, H.SCREEN_CHARACTER, 400, 50), '1,5', 'char seed paper Tab (gated seed entry)');
+  eq(act(s, H.SCREEN_CHARACTER, 340, 30), '1,5', 'char seed paper starts 340,30');
+  eq(act(s, H.SCREEN_CHARACTER, 474.9, 104.9), '1,5', 'char seed paper ends 475,105');
+  eq(act(s, H.SCREEN_CHARACTER, 345, 80), '1,5', 'char seed paper precedes right arrow');
+  eq(act(s, H.SCREEN_CHARACTER, 350, 150), '0', 'char difficulty gated does nothing');
+  eq(act(s, H.SCREEN_CHARACTER, 349.9, 150), '1,10', 'char right arrow before difficulty edge');
+  eq(act(s, H.SCREEN_CHARACTER, 205, 60), '2', 'char centre confirm');
+  eq(act(s, H.SCREEN_CHARACTER, 274.9, 174.9), '2', 'char centre confirm ends 275,175');
+  eq(act(s, H.SCREEN_CHARACTER, 120, 40), '1,9', 'char left arrow starts 120,40');
+  eq(act(s, H.SCREEN_CHARACTER, 204.9, 199.9), '1,9', 'char left arrow ends 205,200');
+  eq(act(s, H.SCREEN_CHARACTER, 275, 40), '1,10', 'char right arrow starts 275,40');
+  eq(act(s, H.SCREEN_CHARACTER, 349.9, 199.9), '1,10', 'char right arrow ends 350,200');
+  eq(act(s, H.SCREEN_CHARACTER, 50, 250), '1,6', 'char lower-left Escape');
+  eq(act(s, H.SCREEN_CHARACTER, 10, 100), '1,6', 'char out-of-region Escape');
+  eq(act(s, H.SCREEN_CHARACTER, 300, 220), '1,6', 'char below regions Escape');
+
+  // Character select with CAP_MENU set: seed entry open, difficulty walk.
+  s = newState();
+  s[H.ST_CAPS] |= H.CAP_MENU;
+  s[H.ST_CHAR_DIFFICULTY] = 2;
+  eq(act(s, H.SCREEN_CHARACTER, 350, 150), '3,1,0', 'char difficulty row 1 walks');
+  eq(act(s, H.SCREEN_CHARACTER, 350, 136), '3,0,0', 'char difficulty row 0 walks');
+  eq(act(s, H.SCREEN_CHARACTER, 350, 199.9), '3,3,0', 'char difficulty clamps to row 3');
+  eq(act(s, H.SCREEN_CHARACTER, 350, 112), '3,0,0', 'char difficulty clamps to row 0');
+  eq(act(s, H.SCREEN_CHARACTER, 350, 188), '0', 'char difficulty selected row no confirm');
+  eq(act(s, H.SCREEN_CHARACTER, 479.9, 150), '3,1,0', 'char difficulty right edge');
+  eq(act(s, H.SCREEN_CHARACTER, 350, 111.9), '1,6', 'char just above difficulty Escape');
+  s[H.ST_CHAR_DIFFICULTY] = 1;
+  eq(act(s, H.SCREEN_CHARACTER, 350, 146.5), '0', 'char difficulty 146.5 rounds to row 1');
+  s[H.ST_CHAR_DIFFICULTY] = 0;
+  eq(act(s, H.SCREEN_CHARACTER, 350, 112), '0', 'char difficulty row 0 selected');
+  s[H.ST_CHAR_DIFFICULTY] = 2;
+  s[H.ST_CHAR_SEED_ENTRY] = 1;
+  eq(act(s, H.SCREEN_CHARACTER, 140, 0), '4', 'char seed entry open re-summons keyboard');
+  eq(act(s, H.SCREEN_CHARACTER, 319.9, 139.9), '4', 'char seed entry region ends 320,140');
+  eq(act(s, H.SCREEN_CHARACTER, 139.9, 50), '1,6', 'char seed entry outside left Escape');
+  eq(act(s, H.SCREEN_CHARACTER, 200, 140), '1,6', 'char seed entry below 140 Escape');
+  eq(act(s, H.SCREEN_CHARACTER, 400, 50), '1,6', 'char seed entry open beats seed paper');
+  eq(act(s, H.SCREEN_CHARACTER, 50, 250), '1,6', 'char seed entry open lower-left Escape');
+  s[H.ST_CHAR_SEED_ENTRY] = 0;
+  s[H.ST_CHAR_DIFFICULTY] = -1;
+  eq(act(s, H.SCREEN_CHARACTER, 350, 150), '0', 'char invalid difficulty cursor fails closed');
+
+  // Challenges, stats, online: generic confirm; no invented row geometry.
+  for (const screen of [H.SCREEN_CHALLENGES, H.SCREEN_STATS, H.SCREEN_ONLINE]) {
+    s = newState();
+    eq(act(s, screen, 240, 135, 2), '2', `screen ${screen} tap generic confirm`);
+    eq(act(s, screen, 0, 0, 1), '2', `screen ${screen} corner generic confirm`);
+    s[H.ST_CAPS] |= H.CAP_MENU;
+    eq(act(s, screen, 479, 269, 3), '2', `screen ${screen} caps tap generic confirm`);
+  }
+  s = newState();
+  eq(act(s, 0, 100, 100, 2), '2', 'screen 0 generic confirm');
+  eq(act(s, 4, 100, 100, 2), '2', 'unknown screen 4 generic confirm');
+  eq(act(s, 8, 100, 100, 2), '2', 'unknown screen 8 generic confirm');
+
+  // SAVES walker mode: target 3 -> down, cursor 3 -> up, columns left/right.
+  R.walkNewMode('save3', 3, H.WALK_SAVES);
+  eq(R.walkStep('save3', 0, 0), H.KEY_DOWN, 'saves walk sends down toward EDIT FILE');
+  eq(R.walkStep('save3', 0, 1), 0, 'saves walk waits on unchanged cursor');
+  eq(R.walkStep('save3', 3, 12), 0, 'saves walk stops at EDIT target');
+  eq(R.walkDump('save3'), '1|0|1|8|0|10', 'saves walk dump at EDIT target');
+  R.walkNewMode('saveFromEdit', 1, H.WALK_SAVES);
+  eq(R.walkStep('saveFromEdit', 3, 0), H.KEY_UP, 'saves walk from EDIT sends up');
+  R.walkNewMode('saveRight', 2, H.WALK_SAVES);
+  eq(R.walkStep('saveRight', 0, 0), H.KEY_RIGHT, 'saves walk to higher column right');
+  eq(R.walkStep('saveRight', 1, 1), H.KEY_RIGHT, 'saves walk continues right');
+  eq(R.walkStep('saveRight', 2, 2), 0, 'saves walk stops at column');
+  R.walkNewMode('saveLeft', 0, H.WALK_SAVES);
+  eq(R.walkStep('saveLeft', 2, 0), H.KEY_LEFT, 'saves walk to lower column left');
 }
 
 // Static check: no 1.9.7.17 reference-only offsets in any Android source.
@@ -3087,6 +3473,126 @@ function testStaticJavaSource() {
     'row walk driver wired in ControlsView');
   has(/TouchState\.confirmReady\(/, 'confirm uses paper/cursor settle guard at runtime');
 
+  // Task 2.4 per-screen menu routing (§3.5)
+  const precedes = (body, a, b) => {
+    const ia = body.indexOf(a), ib = body.indexOf(b);
+    return ia >= 0 && ib >= 0 && ia < ib;
+  };
+  has(/static final int SCREEN_TITLE = 1, SCREEN_SAVES = 2, SCREEN_GAME = 3,\s*SCREEN_CHARACTER = 5, SCREEN_CHALLENGES = 7, SCREEN_STATS = 9,\s*SCREEN_OPTIONS = 10, SCREEN_MODS = 16, SCREEN_ONLINE = 19;/,
+    'screen id constants 1/2/3/5/7/9/10/16/19 present');
+  has(/static final float\[\] MAIN_ROWS = \{68f, 90f, 113f, 136f, 158f, 180f\};/,
+    'main menu rows 68/90/113/136/158/180 present');
+  has(/static final float MAIN_PITCH = 22f, MAIN_REACH = 15f;/,
+    'main menu 22 px pitch and 15 px reach');
+  has(/static final float OPTIONS_TOP = 72f, OPTIONS_PITCH = 20f;/,
+    'options 72 top and 20 px pitch');
+  has(/static final float OPTIONS_THRESHOLD = 262f;/, 'options left/right threshold 262');
+  has(/static final int OPTIONS_MAX_ROW = 22;/, 'options valid rows 0..22');
+  has(/static final float CHAR_DIFF_TOP = 136f, CHAR_DIFF_PITCH = 21f;/,
+    'character difficulty 136 top and 21 px pitch');
+  has(/static final int CHAR_DIFF_MAX = 3;/, 'character difficulty clamps 0..3');
+  has(/static final int MENU_NONE = 0, MENU_KEY = 1, MENU_CONFIRM = 2, MENU_WALK = 3,\s*MENU_KEYBOARD = 4;/,
+    'MENU_KEYBOARD action encoded');
+  has(/static final int WALK_VERTICAL = 0, WALK_HORIZONTAL = 1, WALK_SAVES = 2;/,
+    'walk modes vertical/horizontal/saves present');
+  has(/static int\[\] menuTap\(int\[\] state, int screen, float gx, float gy, float scaleCss\)/,
+    'TouchState.menuTap per-screen router defined');
+  const routeBody = methodBody(src, 'static int[] menuTap(int[] state, int screen, float gx, float gy, float scaleCss)');
+  ok(/case SCREEN_TITLE:\s*return new int\[\]\{MENU_CONFIRM\};/.test(routeBody),
+    'title any tap confirms');
+  ok(precedes(routeBody, 'inside(gx, gy, 0f, 200f, 76f, 70f)',
+    'inside(gx, gy, 392f, 192f, 88f, 78f)')
+    && precedes(routeBody, 'inside(gx, gy, 392f, 192f, 88f, 78f)', 'saveTarget(gx, gy)'),
+    'SAVES BACK precedes SELECT precedes file columns/EDIT strip');
+  ok(/new int\[\]\{MENU_WALK, target, 1, WALK_SAVES\}/.test(routeBody),
+    'SAVES cursor walk uses WALK_SAVES with confirm on arrival');
+  ok(precedes(routeBody, 'inside(gx, gy, 330f, 150f, 135f, 60f)', 'nearestRow(MAIN_ROWS'),
+    'main MODS paper precedence checked before row walking');
+  ok(/rowTapConfirms\(row, cursor, MAIN_PITCH \* scale\)/.test(routeBody),
+    'main row confirm threshold uses 22 px pitch * stage scale');
+  ok(precedes(routeBody, 'gx >= 270f && gx < 415f && gy < 80f',
+    'inside(gx, gy, 70f, 20f, 250f, 220f)'),
+    'MODS Tab paper precedence checked before list paper');
+  ok(/rowFromScroll\(gy, optionsScroll\(state\),[\s\S]{0,40}OPTIONS_TOP, OPTIONS_PITCH\)/.test(routeBody)
+    && /if \(row < 0 \|\| row > OPTIONS_MAX_ROW\)/.test(routeBody)
+    && /if \(row != cursor\) return new int\[\]\{MENU_WALK, row, 0\};/.test(routeBody)
+    && /if \(row == 0\) return new int\[\]\{MENU_CONFIRM\};/.test(routeBody)
+    && /gx < OPTIONS_THRESHOLD \? KEY_LEFT : KEY_RIGHT/.test(routeBody),
+    'options rows/walk/confirm/left-right follow §3.5');
+  ok(/if \(caps && charSeedEntry\(state\) != 0\)/.test(routeBody)
+    && /return new int\[\]\{MENU_KEYBOARD\};/.test(routeBody),
+    'character seed-entry open gated on CAP_MENU and returns keyboard action');
+  ok(/inside\(gx, gy, 350f, 112f, 130f, 88f\)/.test(routeBody)
+    && /new int\[\]\{MENU_WALK, target, 0\}/.test(routeBody),
+    'character difficulty column walks without confirm');
+  ok(/gx < 120f && gy >= 205f/.test(routeBody)
+    && /inside\(gx, gy, 205f, 60f, 70f, 115f\)/.test(routeBody)
+    && /inside\(gx, gy, 120f, 40f, 85f, 160f\)/.test(routeBody)
+    && /inside\(gx, gy, 275f, 40f, 75f, 160f\)/.test(routeBody),
+    'character lower-left/centre/left/right regions present');
+  ok(!/SCREEN_CHALLENGES|SCREEN_STATS|SCREEN_ONLINE|case 7|case 9|case 19/.test(routeBody),
+    'no specialised row geometry invented for challenges/stats/online');
+  ok(/default:\s*return new int\[\]\{MENU_CONFIRM\};/.test(routeBody),
+    'other/unlisted pages fall through to generic confirm');
+  ok(/if \(!caps\) return new int\[\]\{MENU_CONFIRM\};/.test(routeBody),
+    'gated cursor row taps fall back to generic confirm');
+  ok(/if \(!caps\) return new int\[\]\{MENU_NONE\};/.test(routeBody),
+    'gated difficulty/EDIT targets fail closed to no-op');
+  ok(/if \(cursor < 0\) return new int\[\]\{MENU_NONE\};/.test(routeBody),
+    'invalid gated cursor slot fails closed');
+  const walkModeBody = methodBody(src, 'static int walkKeyForMode(int mode, int cursor, int target)');
+  ok(/if \(target == 3\) return KEY_DOWN;/.test(walkModeBody)
+    && /if \(cursor == 3\) return KEY_UP;/.test(walkModeBody)
+    && /return cursor < target \? KEY_RIGHT : KEY_LEFT;/.test(walkModeBody),
+    'SAVES walk keys: target 3 down, cursor 3 up, columns right/left');
+  const optionsScrollBody = methodBody(src, 'static int optionsScroll(int[] state)');
+  ok(/if \(!menuCapsAvailable\(state\)\) return 0;/.test(optionsScrollBody)
+    && /menuViewY\(state\) \+ 1080/.test(optionsScrollBody),
+    'options scroll uses gated viewY with -1080+1080 fallback');
+  const saveTargetBody = methodBody(src, 'static int saveTarget(float gx, float gy)');
+  ok(/inside\(gx, gy, 110f, 222f, 250f, 46f\)\) return 3;/.test(saveTargetBody)
+    && /gx >= 35f && gx < 160f/.test(saveTargetBody)
+    && /gx >= 175f && gx < 305f/.test(saveTargetBody)
+    && /gx >= 318f && gx < 445f/.test(saveTargetBody),
+    'SAVES columns [35..160)/[175..305)/[318..445) and EDIT strip present');
+  const diffTargetBody = methodBody(src, 'static int charDifficultyTarget(float gy)');
+  ok(/rowFromScroll\(gy, 0, CHAR_DIFF_TOP, CHAR_DIFF_PITCH\)/.test(diffTargetBody)
+    && /row > CHAR_DIFF_MAX \? CHAR_DIFF_MAX : row/.test(diffTargetBody),
+    'difficulty target uses 136/21 with 0..3 clamp');
+  ok(/final int mode;[\s\S]{0,400}?MenuWalk\(int target, int mode\)/.test(src)
+    && /walkKeyForMode\(mode, cursor, target\)/.test(src),
+    'MenuWalk supports mode-aware saves walk keys');
+  const cursorForBody = methodBody(src, 'private int menuCursorForScreen(int screen)');
+  ok(/if \(screen == 5\) return TouchState\.charDifficulty\(stateBuf\);/.test(cursorForBody),
+    'character select walk reads charDifficulty cursor');
+  const execBody = methodBody(src, 'private void executeMenuAction(int[] act)');
+  ok(/startMenuWalk\(act\[1\], act\[3\], act\[2\] != 0\)/.test(execBody),
+    'executeMenuAction forwards walk mode');
+  ok(/private void startMenuWalk\(int target, int mode, boolean confirmOnArrive\)/.test(src)
+    && /menuWalk = new TouchState\.MenuWalk\(target, mode\);/.test(src),
+    'startMenuWalk accepts a walk mode');
+  const controlsMenuTap = methodBody(src, 'private void menuTap(float x, float y)');
+  ok(/TouchState\.menuTap\(stateBuf, screen, gx, gy, scale\)/.test(controlsMenuTap),
+    'ControlsView.menuTap delegates per-screen routing to TouchState.menuTap');
+  ok(!/queueRepeat\(/.test(controlsMenuTap),
+    'ControlsView.menuTap no longer queues fixed repeat taps');
+  ok(/if \(screen < 2\)[\s\S]{0,180}?TouchState\.menuTap\(/.test(controlsMenuTap),
+    'title routes to generic confirm before bounds/back checks');
+
+  // Pause paper state 1 / pause options state 2 geometry coverage (§3.5).
+  const pauseTapBody = methodBody(src, 'static int[] pauseTap(int[] state, float gx, float gy, float scaleCss)');
+  ok(/gx < 140f \|\| gx >= 365f \|\| gy < 150f/.test(pauseTapBody)
+    && /gx < 165f \|\| gx >= 340f/.test(pauseTapBody)
+    && /PAUSE_PITCH \* scale/.test(pauseTapBody),
+    'pause paper outside Escape, margins no-op and 19 px pitch confirm rule');
+  ok(/gx < 105f \|\| gx >= 380f/.test(pauseTapBody)
+    && /gx < 135f \|\| gx >= 350f/.test(pauseTapBody)
+    && /rowFromScroll\(gy, scroll, PAUSE_OPTIONS_TOP, PAUSE_OPTIONS_PITCH\)/.test(pauseTapBody)
+    && /gx < 262f \? KEY_LEFT : KEY_RIGHT/.test(pauseTapBody),
+    'pause options outside/margins/scroll row/left-right threshold match §3.5');
+  ok(/return new int\[\]\{MENU_KEY, KEY_ESC\};/.test(pauseTapBody),
+    'unknown pause states send Escape');
+
   // touch and physical pad stay independent
   const pushTouch = methodBody(src, 'private void pushTouch()');
   const pushPad = methodBody(src, 'private void pushPad()');
@@ -3332,7 +3838,29 @@ public final class TouchStateDriver {
                 + "|ST_PAUSE_OPTIONS_CURSOR=" + TouchState.ST_PAUSE_OPTIONS_CURSOR
                 + "|ST_PAUSE_OPTIONS_SCROLL=" + TouchState.ST_PAUSE_OPTIONS_SCROLL
                 + "|CAP_PAUSE=" + TouchState.CAP_PAUSE
-                + "|CAP_MENU=" + TouchState.CAP_MENU;
+                + "|CAP_MENU=" + TouchState.CAP_MENU
+                + "|MENU_KEYBOARD=" + TouchState.MENU_KEYBOARD
+                + "|WALK_VERTICAL=" + TouchState.WALK_VERTICAL
+                + "|WALK_HORIZONTAL=" + TouchState.WALK_HORIZONTAL
+                + "|WALK_SAVES=" + TouchState.WALK_SAVES
+                + "|SCREEN_TITLE=" + TouchState.SCREEN_TITLE
+                + "|SCREEN_SAVES=" + TouchState.SCREEN_SAVES
+                + "|SCREEN_GAME=" + TouchState.SCREEN_GAME
+                + "|SCREEN_CHARACTER=" + TouchState.SCREEN_CHARACTER
+                + "|SCREEN_CHALLENGES=" + TouchState.SCREEN_CHALLENGES
+                + "|SCREEN_STATS=" + TouchState.SCREEN_STATS
+                + "|SCREEN_OPTIONS=" + TouchState.SCREEN_OPTIONS
+                + "|SCREEN_MODS=" + TouchState.SCREEN_MODS
+                + "|SCREEN_ONLINE=" + TouchState.SCREEN_ONLINE
+                + "|MAIN_PITCH=" + fmt(TouchState.MAIN_PITCH)
+                + "|MAIN_REACH=" + fmt(TouchState.MAIN_REACH)
+                + "|OPTIONS_TOP=" + fmt(TouchState.OPTIONS_TOP)
+                + "|OPTIONS_PITCH=" + fmt(TouchState.OPTIONS_PITCH)
+                + "|OPTIONS_THRESHOLD=" + fmt(TouchState.OPTIONS_THRESHOLD)
+                + "|OPTIONS_MAX_ROW=" + TouchState.OPTIONS_MAX_ROW
+                + "|CHAR_DIFF_TOP=" + fmt(TouchState.CHAR_DIFF_TOP)
+                + "|CHAR_DIFF_PITCH=" + fmt(TouchState.CHAR_DIFF_PITCH)
+                + "|CHAR_DIFF_MAX=" + TouchState.CHAR_DIFF_MAX;
     }
 
     private static int readField(String name, int[] st) {
@@ -3442,8 +3970,18 @@ public final class TouchStateDriver {
             return joinInts(TouchState.pauseTap(parseState(a[4]), Float.parseFloat(a[1]),
                     Float.parseFloat(a[2]), Float.parseFloat(a[3])));
         }
+        if ("menutap".equals(op)) {
+            return joinInts(TouchState.menuTap(parseState(a[5]), Integer.parseInt(a[1]),
+                    Float.parseFloat(a[2]), Float.parseFloat(a[3]),
+                    Float.parseFloat(a[4])));
+        }
         if ("walknew".equals(op)) {
             walks.put(a[1], new TouchState.MenuWalk(Integer.parseInt(a[2]), flag(a[3])));
+            return "ok";
+        }
+        if ("walknewmode".equals(op)) {
+            walks.put(a[1], new TouchState.MenuWalk(Integer.parseInt(a[2]),
+                    Integer.parseInt(a[3])));
             return "ok";
         }
         if ("walkstep".equals(op)) {
@@ -3722,6 +4260,7 @@ testMenuRowWalk(recorder);
 testMenuSwipeHoldBack(recorder);
 testMenuPageKeyAndSettle(recorder);
 testPausePaperGeometry(recorder);
+testMenuPerScreenRouting(recorder);
 testStaticJavaSource();
 testStaticNoReferenceOffsets();
 
