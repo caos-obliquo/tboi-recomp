@@ -1,5 +1,7 @@
 package org.tboi.recomp;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Surface;
 
 /** JNI boundary to libisaac.so (the recompiled game) and libopenal.so. */
@@ -146,6 +148,133 @@ public final class NativeBridge {
     public static int get(int[] state, int index) {
         if (state == null || index < 0 || index >= STATE_LEN || index >= state.length) return 0;
         return state[index];
+    }
+
+    /* ---- Steam Cloud control menu bridge (Tasks 3.6/3.7) ----
+     * Presence-only state flags and fixed categories; no secret value,
+     * identity, file or network code lives on this Java boundary. */
+
+    /** Fixed 16-int steamCloudStatus snapshot (schema v1). */
+    public static final int CLOUD_STATUS_LEN = 16;
+    public static final int CLOUD_STATUS_SCHEMA = 1;
+    public static final int CL_SCHEMA = 0;
+    public static final int CL_FLAGS = 1;
+    public static final int CL_POLICY = 2;
+    public static final int CL_LIVE = 3;
+    public static final int CL_LAST_STATUS = 4;
+    public static final int CL_LAST_ERROR = 5;
+    public static final int CL_LAST_EPOCH = 6;
+    public static final int CL_LAST_SUCCESS_EPOCH = 7;
+    public static final int CL_LAST_PULLED = 8;
+    public static final int CL_LAST_PUSHED = 9;
+    public static final int CL_LAST_CONFLICTS = 10;
+    public static final int CL_LAST_BACKUPS = 11;
+    public static final int CL_PROMPT_ID = 12;
+    public static final int CL_PROMPT_LOCAL_MTIME = 13;
+    public static final int CL_PROMPT_REMOTE_MTIME = 14;
+
+    /* CL_FLAGS bits. AUTH_* is presence/validity only, never a value. */
+    public static final int CLOUD_FLAG_SYNC_ENABLED = 1 << 0;
+    public static final int CLOUD_FLAG_ENV_DISABLED = 1 << 1;
+    public static final int CLOUD_FLAG_AUTH_PRESENT = 1 << 2;
+    public static final int CLOUD_FLAG_AUTH_VALID = 1 << 3;
+    public static final int CLOUD_FLAG_IN_RUN = 1 << 4;
+    public static final int CLOUD_FLAG_OPERATION_ACTIVE = 1 << 5;
+    public static final int CLOUD_FLAG_CONFLICT_PENDING = 1 << 6;
+    public static final int CLOUD_FLAG_SETTINGS_CORRUPT = 1 << 7;
+
+    /* Conflict policy, live state, persisted result and fixed categories. */
+    public static final int CLOUD_POLICY_ASK = 0;
+    public static final int CLOUD_POLICY_KEEP_LOCAL = 1;
+    public static final int CLOUD_POLICY_KEEP_REMOTE = 2;
+    public static final int CLOUD_LIVE_NEVER = 0;
+    public static final int CLOUD_LIVE_IDLE = 1;
+    public static final int CLOUD_LIVE_RUNNING = 2;
+    public static final int CLOUD_LIVE_CONFLICT = 3;
+
+    public static final int CLOUD_STATUS_NEVER = 0;
+    public static final int CLOUD_STATUS_SYNCED = 1;
+    public static final int CLOUD_STATUS_PARTIAL = 2;
+    public static final int CLOUD_STATUS_CONFLICT = 3;
+    public static final int CLOUD_STATUS_DEFERRED = 4;
+    public static final int CLOUD_STATUS_DISABLED = 5;
+    public static final int CLOUD_STATUS_FAILED = 6;
+
+    public static final int CLOUD_CAT_NONE = 0;
+    public static final int CLOUD_CAT_OFFLINE = 1;
+    public static final int CLOUD_CAT_TIMEOUT = 2;
+    public static final int CLOUD_CAT_AUTH_MISSING = 3;
+    public static final int CLOUD_CAT_AUTH_INVALID = 4;
+    public static final int CLOUD_CAT_SYNC_DISABLED = 5;
+    public static final int CLOUD_CAT_ENV_DISABLED = 6;
+    public static final int CLOUD_CAT_IN_RUN = 7;
+    public static final int CLOUD_CAT_CONFLICT = 8;
+    public static final int CLOUD_CAT_PARTIAL_FAILURE = 9;
+    public static final int CLOUD_CAT_STATE_CORRUPT = 10;
+    public static final int CLOUD_CAT_SAVE_INVALID = 11;
+    public static final int CLOUD_CAT_VERSION_MISMATCH = 12;
+
+    /** Java-facing conflict choices (0=cancel, 1=keep_local, 2=keep_remote). */
+    public static final int CLOUD_CHOICE_CANCEL = 0;
+    public static final int CLOUD_CHOICE_KEEP_LOCAL = 1;
+    public static final int CLOUD_CHOICE_KEEP_REMOTE = 2;
+
+    /** Return codes returned as 0 or negative(unsigned magnitude from native). */
+    public static final int CLOUD_OK = 0;
+    public static final int CLOUD_ERR_NOT_READY = 1;
+    public static final int CLOUD_ERR_IN_RUN = 2;
+    public static final int CLOUD_ERR_BUSY = 3;
+    public static final int CLOUD_ERR_DISABLED = 4;
+    public static final int CLOUD_ERR_ENV_DISABLED = 5;
+    public static final int CLOUD_ERR_NO_AUTH = 6;
+    public static final int CLOUD_ERR_AUTH_INVALID = 7;
+    public static final int CLOUD_ERR_BAD_ARG = 8;
+    public static final int CLOUD_ERR_STALE_PROMPT = 9;
+    public static final int CLOUD_ERR_IO = 10;
+
+    /** Native status snapshot; never carries secret or identity data. */
+    public static native int steamCloudStatus(int[] out);
+
+    /** Persist the opt-in sync flag; no network call. */
+    public static native int steamCloudSetEnabled(boolean enabled);
+
+    /** Persist the conflict policy (unknown values map to ask). */
+    public static native int steamCloudSetPolicy(int policy);
+
+    /** Queue a manual pull/push on the native worker (never on this thread). */
+    public static native int steamCloudPullNow();
+    public static native int steamCloudPushNow();
+
+    /** Answer a pending conflict prompt; 0=cancel, 1=keep_local, 2=keep_remote. */
+    public static native int steamCloudResolveConflict(int promptId, int choice);
+
+    /** UI-thread target for native conflict notifications. */
+    public interface CloudConflictListener {
+        void onCloudConflict(int promptId, long localMtime, long remoteMtime);
+    }
+
+    private static volatile CloudConflictListener cloudConflictListener;
+
+    /** Installs (or clears, with null) the Java conflict-notification target. */
+    public static void setCloudConflictListener(CloudConflictListener listener) {
+        cloudConflictListener = listener;
+    }
+
+    /**
+     * Static callback invoked by the native sync worker (JNI signature (IJJ)V
+     * on org.tboi.recomp.NativeBridge). Only marshals onto the main looper;
+     * no UI, save or file work runs on the worker thread.
+     */
+    public static void steamCloudOnConflict(int promptId, long localMtime,
+                                            long remoteMtime) {
+        Handler main = new Handler(Looper.getMainLooper());
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                CloudConflictListener l = cloudConflictListener;
+                if (l != null) l.onCloudConflict(promptId, localMtime, remoteMtime);
+            }
+        });
     }
 
     /**

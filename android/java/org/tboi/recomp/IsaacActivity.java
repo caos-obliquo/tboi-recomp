@@ -46,6 +46,12 @@ public class IsaacActivity extends Activity {
         controls = new ControlsView(this);
         controls.setPadVisible(getSharedPreferences(PREFS_TOUCH, MODE_PRIVATE)
                 .getBoolean(PREF_PAD_VISIBLE, false));
+        NativeBridge.setCloudConflictListener(new NativeBridge.CloudConflictListener() {
+            @Override
+            public void onCloudConflict(int promptId, long localMtime, long remoteMtime) {
+                controls.onCloudConflictPrompt(promptId, localMtime, remoteMtime);
+            }
+        });
         root.addView(controls, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -118,12 +124,19 @@ public class IsaacActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        NativeBridge.setCloudConflictListener(new NativeBridge.CloudConflictListener() {
+            @Override
+            public void onCloudConflict(int promptId, long localMtime, long remoteMtime) {
+                controls.onCloudConflictPrompt(promptId, localMtime, remoteMtime);
+            }
+        });
         NativeBridge.setPaused(0);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        NativeBridge.setCloudConflictListener(null);
         NativeBridge.setPaused(1);
         getSharedPreferences(PREFS_TOUCH, MODE_PRIVATE).edit()
                 .putBoolean(PREF_PAD_VISIBLE, controls.isPadVisible()).apply();

@@ -8,10 +8,14 @@
  * (ANDROID_HOME / ANDROID_SDK_ROOT / platforms/android-37.0/android.jar),
  * ControlsView.java + a generated temp driver are compiled and every probe
  * recorded by this script is executed against the real Java TouchState logic.
+ * When javac exists but android.jar is absent, the same JAVA branch compiles
+ * against minimal compile-only Android API stubs generated into a temp dir
+ * (TouchState/TouchStateDriver never invoke Android at runtime).
  *
- * Fallback mode (FALLBACK_JS_MIRROR): when javac or android.jar is missing,
- * the assertions below run against a clearly-labelled JS mirror of TouchState,
- * and the Java source literals/tables/draw paths are static-checked.
+ * Fallback mode (FALLBACK_JS_MIRROR): when javac is missing or the stub
+ * compile fails, the assertions below run against a clearly-labelled JS mirror
+ * of TouchState, and the Java source literals/tables/draw paths are
+ * static-checked.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -259,6 +263,44 @@ const H = {
   OPTIONS_TOP: 72, OPTIONS_PITCH: 20, OPTIONS_THRESHOLD: 262, OPTIONS_MAX_ROW: 22,
   CHAR_DIFF_TOP: 136, CHAR_DIFF_PITCH: 21, CHAR_DIFF_MAX: 3,
   SWIPE_NONE: 0, SWIPE_RIGHT: 1, SWIPE_DOWN: 2, SWIPE_LEFT: 3, SWIPE_UP: 4,
+  CLOUD_STATUS_LEN: 16,
+  CL_SCHEMA: 0, CL_FLAGS: 1, CL_POLICY: 2, CL_LIVE: 3, CL_LAST_STATUS: 4,
+  CL_LAST_ERROR: 5, CL_LAST_EPOCH: 6, CL_LAST_SUCCESS_EPOCH: 7,
+  CL_LAST_PULLED: 8, CL_LAST_PUSHED: 9, CL_LAST_CONFLICTS: 10,
+  CL_LAST_BACKUPS: 11, CL_PROMPT_ID: 12, CL_PROMPT_LOCAL_MTIME: 13,
+  CL_PROMPT_REMOTE_MTIME: 14,
+  CL_FLAG_SYNC: 1 << 0, CL_FLAG_ENV_OFF: 1 << 1, CL_FLAG_AUTH_PRESENT: 1 << 2,
+  CL_FLAG_AUTH_VALID: 1 << 3, CL_FLAG_IN_RUN: 1 << 4, CL_FLAG_BUSY: 1 << 5,
+  CL_FLAG_CONFLICT: 1 << 6, CL_FLAG_CORRUPT: 1 << 7,
+  CLOUD_POLICY_ASK: 0, CLOUD_POLICY_KEEP_LOCAL: 1, CLOUD_POLICY_KEEP_REMOTE: 2,
+  CLOUD_LIVE_NEVER: 0, CLOUD_LIVE_IDLE: 1, CLOUD_LIVE_RUNNING: 2,
+  CLOUD_LIVE_CONFLICT: 3,
+  CLOUD_ST_NEVER: 0, CLOUD_ST_SYNCED: 1, CLOUD_ST_PARTIAL: 2,
+  CLOUD_ST_CONFLICT: 3, CLOUD_ST_DEFERRED: 4, CLOUD_ST_DISABLED: 5,
+  CLOUD_ST_FAILED: 6,
+  CLOUD_ERRCAT_NONE: 0, CLOUD_ERRCAT_OFFLINE: 1, CLOUD_ERRCAT_TIMEOUT: 2,
+  CLOUD_ERRCAT_NO_TOKEN: 3, CLOUD_ERRCAT_TOKEN_INVALID: 4,
+  CLOUD_ERRCAT_SYNC_DISABLED: 5, CLOUD_ERRCAT_ENV_DISABLED: 6,
+  CLOUD_ERRCAT_IN_RUN: 7, CLOUD_ERRCAT_CONFLICT: 8,
+  CLOUD_ERRCAT_PARTIAL_FAILURE: 9, CLOUD_ERRCAT_STATE_CORRUPT: 10,
+  CLOUD_ERRCAT_SAVE_INVALID: 11, CLOUD_ERRCAT_VERSION_MISMATCH: 12,
+  CLOUD_CHOICE_CANCEL: 0, CLOUD_CHOICE_KEEP_LOCAL: 1, CLOUD_CHOICE_KEEP_REMOTE: 2,
+  CLOUD_PROMPT_KEEP_PHONE: 0, CLOUD_PROMPT_KEEP_STEAM: 1,
+  CLOUD_PROMPT_CANCEL: 2, CLOUD_PROMPT_CHOICES: 3,
+  CLOUD_ROW_SYNC: 0, CLOUD_ROW_PULL: 1, CLOUD_ROW_PUSH: 2, CLOUD_ROW_POLICY: 3,
+  CLOUD_ROW_TOKEN: 4, CLOUD_ROW_LAST: 5, CLOUD_ROW_CLOSE: 6, CLOUD_ROWS: 7,
+  CLOUD_ACT_NONE: 0, CLOUD_ACT_SET_ENABLED: 1, CLOUD_ACT_PULL: 2,
+  CLOUD_ACT_PUSH: 3, CLOUD_ACT_SET_POLICY: 4, CLOUD_ACT_CLOSE: 5,
+  CLOUD_ACT_RESOLVE: 6,
+  CLOUD_CHIP_X: 152, CLOUD_CHIP_Y: 8, CLOUD_CHIP_W: 70, CLOUD_CHIP_H: 28,
+  CLOUD_HIT_PAD: 4, CLOUD_PANEL_X: 90, CLOUD_PANEL_Y: 42,
+  CLOUD_PANEL_W: 300, CLOUD_PANEL_H: 186,
+  CLOUD_ROW_X: 98, CLOUD_ROW_W: 284, CLOUD_ROW_H: 26, CLOUD_ROW_TOP: 46,
+  CLOUD_PROMPT_X: 130, CLOUD_PROMPT_Y: 87, CLOUD_PROMPT_W: 220,
+  CLOUD_PROMPT_H: 96, CLOUD_PROMPT_OPT_X: 138, CLOUD_PROMPT_OPT_W: 204,
+  CLOUD_PROMPT_OPT_TOP: 111, CLOUD_PROMPT_OPT_H: 22,
+  CLOUD_SELECT_HOLD_MS: 600, CLOUD_STICK_REPEAT_MS: 150,
+  CLOUD_STICK_THRESHOLD: 0.6,
 };
 
 function schemaConstsMirror() {
@@ -1294,6 +1336,344 @@ function mirrorDump(stick, now) {
   ].join('|');
 }
 
+// ============================================================================
+// FALLBACK JS MIRROR of the Steam Cloud menu model in TouchState.
+// ============================================================================
+function mCloudStatusGet(status, idx) {
+  if (!status || idx < 0 || idx >= H.CLOUD_STATUS_LEN || idx >= status.length) return 0;
+  return status[idx] | 0;
+}
+function mCloudChipRect() { return [152, 8, 70, 28]; }
+function mCloudChipVisible(inRun) { return inRun === 0; }
+function mCloudChipHit(gx, gy, inRun) {
+  if (!mCloudChipVisible(inRun)) return false;
+  return mInside(f(gx), f(gy), 148, 4, 78, 36);
+}
+function mCloudPanelRect() { return [90, 42, 300, 186]; }
+function mCloudRowRect(row) {
+  if (row < 0 || row >= H.CLOUD_ROWS) return [0, 0, 0, 0];
+  return [98, 46 + row * 26, 284, 26];
+}
+function mCloudRowHit(row) {
+  if (row < 0 || row >= H.CLOUD_ROWS) return [0, 0, 0, 0];
+  return [94, 46 + row * 26, 292, 26];
+}
+function mCloudRowAt(gx, gy) {
+  gx = f(gx); gy = f(gy);
+  if (!mInside(gx, gy, 90, 42, 300, 186)) return -1;
+  for (let row = 0; row < H.CLOUD_ROWS; row++) {
+    const r = mCloudRowHit(row);
+    if (mInside(gx, gy, r[0], r[1], r[2], r[3])) return row;
+  }
+  return -1;
+}
+function mCloudPromptRect() { return [130, 87, 220, 96]; }
+function mCloudPromptOptionRect(choice) {
+  if (choice < 0 || choice >= H.CLOUD_PROMPT_CHOICES) return [0, 0, 0, 0];
+  return [138, 111 + choice * 22, 204, 22];
+}
+function mCloudPromptOptionAt(gx, gy) {
+  gx = f(gx); gy = f(gy);
+  if (!mInside(gx, gy, 130, 87, 220, 96)) return -1;
+  for (let i = 0; i < H.CLOUD_PROMPT_CHOICES; i++) {
+    const r = mCloudPromptOptionRect(i);
+    if (mInside(gx, gy, r[0] - 4, r[1], r[2] + 8, r[3])) return i;
+  }
+  return -1;
+}
+function mCloudPromptResolveChoice(uiChoice) {
+  if (uiChoice === H.CLOUD_PROMPT_KEEP_PHONE) return H.CLOUD_CHOICE_KEEP_LOCAL;
+  if (uiChoice === H.CLOUD_PROMPT_KEEP_STEAM) return H.CLOUD_CHOICE_KEEP_REMOTE;
+  return H.CLOUD_CHOICE_CANCEL;
+}
+function mCloudSelectOpens(holdMs, inRun) {
+  return inRun === 0 && holdMs >= H.CLOUD_SELECT_HOLD_MS;
+}
+function mCloudStickFocusDir(y) {
+  y = f(y);
+  if (y <= -f(H.CLOUD_STICK_THRESHOLD)) return -1;
+  if (y >= f(H.CLOUD_STICK_THRESHOLD)) return 1;
+  return 0;
+}
+function mCloudStickAdjustDir(x) {
+  x = f(x);
+  if (x <= -f(H.CLOUD_STICK_THRESHOLD)) return -1;
+  if (x >= f(H.CLOUD_STICK_THRESHOLD)) return 1;
+  return 0;
+}
+function mCloudSyncEnabled(status) {
+  return (mCloudStatusGet(status, H.CL_FLAGS) & H.CL_FLAG_SYNC) !== 0;
+}
+function mCloudPullPushEnabled(status) {
+  const fl = mCloudStatusGet(status, H.CL_FLAGS);
+  if ((fl & H.CL_FLAG_SYNC) === 0) return false;
+  if ((fl & H.CL_FLAG_ENV_OFF) !== 0) return false;
+  if ((fl & H.CL_FLAG_AUTH_PRESENT) === 0) return false;
+  if ((fl & H.CL_FLAG_AUTH_VALID) === 0) return false;
+  if ((fl & H.CL_FLAG_IN_RUN) !== 0) return false;
+  if ((fl & H.CL_FLAG_BUSY) !== 0) return false;
+  return true;
+}
+function mCloudRowEnabled(row, status) {
+  switch (row) {
+    case H.CLOUD_ROW_SYNC:
+    case H.CLOUD_ROW_POLICY:
+    case H.CLOUD_ROW_CLOSE:
+      return true;
+    case H.CLOUD_ROW_PULL:
+    case H.CLOUD_ROW_PUSH:
+      return mCloudPullPushEnabled(status);
+    default:
+      return false;
+  }
+}
+function mCloudNextPolicy(policy, dir) {
+  const p = (policy === H.CLOUD_POLICY_KEEP_LOCAL || policy === H.CLOUD_POLICY_KEEP_REMOTE)
+    ? policy : H.CLOUD_POLICY_ASK;
+  const step = dir < 0 ? -1 : 1;
+  let next = p + step;
+  if (next < 0) next += 3;
+  if (next > 2) next -= 3;
+  return next;
+}
+function mCloudGateReason(status) {
+  const fl = mCloudStatusGet(status, H.CL_FLAGS);
+  if ((fl & H.CL_FLAG_ENV_OFF) !== 0) return 'env disabled';
+  if ((fl & H.CL_FLAG_IN_RUN) !== 0) return 'in run';
+  if ((fl & H.CL_FLAG_BUSY) !== 0) return 'busy';
+  if ((fl & H.CL_FLAG_SYNC) === 0) return 'sync off';
+  if ((fl & H.CL_FLAG_AUTH_PRESENT) === 0) return 'no token';
+  if ((fl & H.CL_FLAG_AUTH_VALID) === 0) return 'token invalid';
+  return '';
+}
+function mCloudSyncText(status) {
+  return mCloudSyncEnabled(status) ? 'Sync: ON' : 'Sync: OFF';
+}
+function mCloudPolicyText(policy) {
+  switch (policy) {
+    case H.CLOUD_POLICY_KEEP_LOCAL: return 'On conflict: Keep phone';
+    case H.CLOUD_POLICY_KEEP_REMOTE: return 'On conflict: Keep Steam';
+    default: return 'On conflict: Ask';
+  }
+}
+function mCloudTokenText(flags) {
+  if ((flags & (H.CL_FLAG_AUTH_PRESENT | H.CL_FLAG_AUTH_VALID))
+      === (H.CL_FLAG_AUTH_PRESENT | H.CL_FLAG_AUTH_VALID)) return 'Token: present';
+  if ((flags & H.CL_FLAG_AUTH_PRESENT) !== 0) return 'Token: invalid';
+  return 'Token: not installed';
+}
+function mCloudErrorCategory(error) {
+  switch (error) {
+    case H.CLOUD_ERRCAT_NONE: return 'none';
+    case H.CLOUD_ERRCAT_OFFLINE: return 'offline';
+    case H.CLOUD_ERRCAT_TIMEOUT: return 'timeout';
+    case H.CLOUD_ERRCAT_NO_TOKEN: return 'no_token';
+    case H.CLOUD_ERRCAT_TOKEN_INVALID: return 'token_invalid';
+    case H.CLOUD_ERRCAT_SYNC_DISABLED: return 'sync_disabled';
+    case H.CLOUD_ERRCAT_ENV_DISABLED: return 'env_disabled';
+    case H.CLOUD_ERRCAT_IN_RUN: return 'in_run';
+    case H.CLOUD_ERRCAT_CONFLICT: return 'conflict';
+    case H.CLOUD_ERRCAT_PARTIAL_FAILURE: return 'partial_failure';
+    case H.CLOUD_ERRCAT_STATE_CORRUPT: return 'state_corrupt';
+    case H.CLOUD_ERRCAT_SAVE_INVALID: return 'save_invalid';
+    case H.CLOUD_ERRCAT_VERSION_MISMATCH: return 'version_mismatch';
+    default: return 'unknown';
+  }
+}
+function mCloudResultCategory(live, lastStatus, lastError) {
+  if (live === H.CLOUD_LIVE_RUNNING) return 'running';
+  if (live === H.CLOUD_LIVE_CONFLICT) return 'conflict';
+  let s;
+  switch (lastStatus) {
+    case H.CLOUD_ST_NEVER: return 'never';
+    case H.CLOUD_ST_SYNCED: s = 'synced'; break;
+    case H.CLOUD_ST_PARTIAL: s = 'partial'; break;
+    case H.CLOUD_ST_CONFLICT: s = 'conflict'; break;
+    case H.CLOUD_ST_DEFERRED: s = 'deferred'; break;
+    case H.CLOUD_ST_DISABLED: s = 'disabled'; break;
+    case H.CLOUD_ST_FAILED: s = 'failed'; break;
+    default: return 'failed';
+  }
+  if (lastError === H.CLOUD_ERRCAT_NONE || lastStatus === H.CLOUD_ST_SYNCED) return s;
+  return s + '/' + mCloudErrorCategory(lastError);
+}
+function mCloudClampCount(v) {
+  if (v < 0) return 0;
+  return v > 9999 ? 9999 : v;
+}
+function mCloudStatusSummary(status, timeText) {
+  const live = mCloudStatusGet(status, H.CL_LIVE);
+  const last = mCloudStatusGet(status, H.CL_LAST_STATUS);
+  const err = mCloudStatusGet(status, H.CL_LAST_ERROR);
+  const epoch = mCloudStatusGet(status, H.CL_LAST_EPOCH);
+  const pulled = mCloudClampCount(mCloudStatusGet(status, H.CL_LAST_PULLED));
+  const pushed = mCloudClampCount(mCloudStatusGet(status, H.CL_LAST_PUSHED));
+  const backups = mCloudClampCount(mCloudStatusGet(status, H.CL_LAST_BACKUPS));
+  let out = 'Last: ' + mCloudResultCategory(live, last, err);
+  if (epoch > 0 && timeText && timeText.length > 0) out += ', ' + timeText;
+  out += ', pulled ' + pulled + ', pushed ' + pushed + ', backups ' + backups;
+  return out;
+}
+function mCloudRowText(row, status, timeText) {
+  switch (row) {
+    case H.CLOUD_ROW_SYNC: return mCloudSyncText(status);
+    case H.CLOUD_ROW_PULL: return 'Pull now';
+    case H.CLOUD_ROW_PUSH: return 'Push now';
+    case H.CLOUD_ROW_POLICY: return mCloudPolicyText(mCloudStatusGet(status, H.CL_POLICY));
+    case H.CLOUD_ROW_TOKEN: return mCloudTokenText(mCloudStatusGet(status, H.CL_FLAGS));
+    case H.CLOUD_ROW_LAST: return mCloudStatusSummary(status, timeText);
+    case H.CLOUD_ROW_CLOSE: return 'Close';
+    default: return '';
+  }
+}
+function mCloudFormatEpoch(epoch) {
+  if (epoch <= 0) return '';
+  const d = new Date(epoch * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+    + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function mCloudRowAction(row, status) {
+  switch (row) {
+    case H.CLOUD_ROW_SYNC:
+      return [H.CLOUD_ACT_SET_ENABLED, mCloudSyncEnabled(status) ? 0 : 1];
+    case H.CLOUD_ROW_PULL:
+      return mCloudPullPushEnabled(status) ? [H.CLOUD_ACT_PULL] : [H.CLOUD_ACT_NONE];
+    case H.CLOUD_ROW_PUSH:
+      return mCloudPullPushEnabled(status) ? [H.CLOUD_ACT_PUSH] : [H.CLOUD_ACT_NONE];
+    case H.CLOUD_ROW_POLICY:
+      return [H.CLOUD_ACT_SET_POLICY,
+        mCloudNextPolicy(mCloudStatusGet(status, H.CL_POLICY), 1)];
+    case H.CLOUD_ROW_CLOSE:
+      return [H.CLOUD_ACT_CLOSE];
+    default:
+      return [H.CLOUD_ACT_NONE];
+  }
+}
+
+class MirrorCloudMenu {
+  constructor() {
+    this.open = false;
+    this.focus = H.CLOUD_ROW_SYNC;
+    this.promptId = 0;
+    this.promptChoice = H.CLOUD_PROMPT_CANCEL;
+    this.promptLocal = 0;
+    this.promptRemote = 0;
+    this.lastResolvedPromptId = 0;
+  }
+  modal() { return this.open && this.promptId > 0; }
+  openMenu() {
+    this.open = true;
+    this.focus = H.CLOUD_ROW_SYNC;
+  }
+  syncPrompt(status) {
+    if (!this.open) { this.promptId = 0; return; }
+    const id = mCloudStatusGet(status, H.CL_PROMPT_ID);
+    if (id <= 0) {
+      this.promptId = 0;
+      this.lastResolvedPromptId = 0;
+      return;
+    }
+    if (id === this.lastResolvedPromptId) return;
+    if (id !== this.promptId) {
+      this.promptId = id;
+      this.promptChoice = H.CLOUD_PROMPT_CANCEL;
+      this.promptLocal = mCloudStatusGet(status, H.CL_PROMPT_LOCAL_MTIME);
+      this.promptRemote = mCloudStatusGet(status, H.CL_PROMPT_REMOTE_MTIME);
+    }
+  }
+  ensureFocus(status) {
+    if (mCloudRowEnabled(this.focus, status)) return;
+    for (let step = 0; step < H.CLOUD_ROWS; step++) {
+      const row = (this.focus + step) % H.CLOUD_ROWS;
+      if (mCloudRowEnabled(row, status)) { this.focus = row; return; }
+    }
+    this.focus = H.CLOUD_ROW_SYNC;
+  }
+  moveFocus(dir, status) {
+    if (!this.open || this.modal()) return this.focus;
+    const step = dir < 0 ? -1 : 1;
+    for (let n = 1; n <= H.CLOUD_ROWS; n++) {
+      let row = this.focus + step * n;
+      while (row < 0) row += H.CLOUD_ROWS;
+      while (row >= H.CLOUD_ROWS) row -= H.CLOUD_ROWS;
+      if (mCloudRowEnabled(row, status)) { this.focus = row; return this.focus; }
+    }
+    return this.focus;
+  }
+  activateRow(row, status) {
+    if (!this.open || this.modal()) return [H.CLOUD_ACT_NONE];
+    if (row < 0 || row >= H.CLOUD_ROWS) return [H.CLOUD_ACT_NONE];
+    if (!mCloudRowEnabled(row, status)) return [H.CLOUD_ACT_NONE];
+    this.focus = row;
+    if (row === H.CLOUD_ROW_CLOSE) {
+      this.open = false;
+      this.focus = H.CLOUD_ROW_SYNC;
+      return [H.CLOUD_ACT_CLOSE];
+    }
+    return mCloudRowAction(row, status);
+  }
+  adjustFocused(dir, status) {
+    if (!this.open || this.modal()) return [H.CLOUD_ACT_NONE];
+    this.ensureFocus(status);
+    if (!mCloudRowEnabled(this.focus, status)) return [H.CLOUD_ACT_NONE];
+    if (this.focus === H.CLOUD_ROW_SYNC) return mCloudRowAction(this.focus, status);
+    if (this.focus === H.CLOUD_ROW_POLICY) {
+      return [H.CLOUD_ACT_SET_POLICY,
+        mCloudNextPolicy(mCloudStatusGet(status, H.CL_POLICY), dir)];
+    }
+    return [H.CLOUD_ACT_NONE];
+  }
+  tap(gx, gy, status) {
+    if (!this.open) return [H.CLOUD_ACT_NONE];
+    if (this.modal()) {
+      const opt = mCloudPromptOptionAt(gx, gy);
+      if (opt < 0) return [H.CLOUD_ACT_NONE];
+      this.promptChoice = opt;
+      if (opt === H.CLOUD_PROMPT_CANCEL) return this.promptCancel();
+      return this.promptConfirm();
+    }
+    const row = mCloudRowAt(gx, gy);
+    if (row < 0) return [H.CLOUD_ACT_NONE];
+    return this.activateRow(row, status);
+  }
+  promptMove(dir) {
+    if (!this.modal()) return this.promptChoice;
+    const step = dir < 0 ? -1 : 1;
+    this.promptChoice = (this.promptChoice + step + H.CLOUD_PROMPT_CHOICES)
+      % H.CLOUD_PROMPT_CHOICES;
+    return this.promptChoice;
+  }
+  promptConfirm() {
+    if (!this.modal()) return [H.CLOUD_ACT_NONE];
+    const id = this.promptId;
+    const choice = mCloudPromptResolveChoice(this.promptChoice);
+    this.lastResolvedPromptId = id;
+    this.promptId = 0;
+    return [H.CLOUD_ACT_RESOLVE, id, choice];
+  }
+  promptCancel() {
+    if (!this.modal()) return [H.CLOUD_ACT_NONE];
+    const id = this.promptId;
+    this.lastResolvedPromptId = id;
+    this.promptId = 0;
+    return [H.CLOUD_ACT_RESOLVE, id, H.CLOUD_CHOICE_CANCEL];
+  }
+  forceClose() {
+    const act = this.modal() ? this.promptCancel() : [H.CLOUD_ACT_NONE];
+    this.open = false;
+    this.focus = H.CLOUD_ROW_SYNC;
+    this.promptId = 0;
+    this.promptChoice = H.CLOUD_PROMPT_CANCEL;
+    return act;
+  }
+  dump() {
+    return (this.open ? '1' : '0') + '|' + this.focus + '|' + this.promptId + '|'
+      + this.promptChoice + '|' + this.lastResolvedPromptId + '|'
+      + this.promptLocal + '|' + this.promptRemote;
+  }
+}
+
 // Records every probe so the JAVA branch can execute the exact same operations
 // against the compiled Java TouchState and compare results probe-by-probe.
 class Recorder {
@@ -1302,6 +1682,7 @@ class Recorder {
     this.expectedResults = [];
     this.sticks = new Map();
     this.walks = new Map();
+    this.menus = new Map();
   }
 
   _add(cmd, rendered) {
@@ -1700,6 +2081,217 @@ class Recorder {
   walkDump(key) {
     const r = mWalkDump(this.walks.get(key));
     this._add(['walkdump', key].join('\t'), r);
+    return r;
+  }
+
+  // ---- Steam Cloud menu mirror probes ----
+  cloudChipRect() {
+    return this._add('cloudchiprect', mCloudChipRect().map(fmt).join(','));
+  }
+  cloudChipVisible(inRun) {
+    const r = mCloudChipVisible(inRun) ? 1 : 0;
+    this._add(['cloudchipvisible', inRun].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  cloudChipHit(gx, gy, inRun) {
+    const r = mCloudChipHit(gx, gy, inRun) ? 1 : 0;
+    this._add(['cloudchiphit', this._num(gx), this._num(gy), inRun].join('\t'),
+      r ? '1' : '0');
+    return r;
+  }
+  cloudPanelRect() {
+    return this._add('cloudpanelrect', mCloudPanelRect().map(fmt).join(','));
+  }
+  cloudRowRect(row) {
+    return this._add(['cloudrowrect', row].join('\t'),
+      mCloudRowRect(row).map(fmt).join(','));
+  }
+  cloudRowHit(row) {
+    return this._add(['cloudrowhit', row].join('\t'),
+      mCloudRowHit(row).map(fmt).join(','));
+  }
+  cloudRowAt(gx, gy) {
+    const r = mCloudRowAt(gx, gy);
+    this._add(['cloudrowat', this._num(gx), this._num(gy)].join('\t'), String(r));
+    return r;
+  }
+  cloudPromptRect() {
+    return this._add('cloudpromptrect', mCloudPromptRect().map(fmt).join(','));
+  }
+  cloudPromptOptionRect(choice) {
+    return this._add(['cloudpromptoptrect', choice].join('\t'),
+      mCloudPromptOptionRect(choice).map(fmt).join(','));
+  }
+  cloudPromptOptionAt(gx, gy) {
+    const r = mCloudPromptOptionAt(gx, gy);
+    this._add(['cloudpromptoptat', this._num(gx), this._num(gy)].join('\t'), String(r));
+    return r;
+  }
+  cloudPromptResolve(uiChoice) {
+    const r = mCloudPromptResolveChoice(uiChoice);
+    this._add(['cloudpromptresolve', uiChoice].join('\t'), String(r));
+    return r;
+  }
+  cloudSelectOpens(holdMs, inRun) {
+    const r = mCloudSelectOpens(holdMs, inRun) ? 1 : 0;
+    this._add(['cloudselectopens', holdMs, inRun].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  cloudStickFocus(y) {
+    const r = mCloudStickFocusDir(y);
+    this._add(['cloudstickfocus', this._num(y)].join('\t'), String(r));
+    return r;
+  }
+  cloudStickAdjust(x) {
+    const r = mCloudStickAdjustDir(x);
+    this._add(['cloudstickadjust', this._num(x)].join('\t'), String(r));
+    return r;
+  }
+  cloudRowEnabled(row, status) {
+    const r = mCloudRowEnabled(row, status) ? 1 : 0;
+    this._add(['cloudrowenabled', row, status.join(',')].join('\t'), r ? '1' : '0');
+    return r;
+  }
+  cloudNextPolicy(policy, dir) {
+    const r = mCloudNextPolicy(policy, dir);
+    this._add(['cloudnextpolicy', policy, dir].join('\t'), String(r));
+    return r;
+  }
+  cloudGate(status) {
+    const r = mCloudGateReason(status);
+    this._add(['cloudgate', status.join(',')].join('\t'), r);
+    return r;
+  }
+  cloudSyncText(status) {
+    const r = mCloudSyncText(status);
+    this._add(['cloudsynctext', status.join(',')].join('\t'), r);
+    return r;
+  }
+  cloudPolicyText(policy) {
+    const r = mCloudPolicyText(policy);
+    this._add(['cloudpolicytext', policy].join('\t'), r);
+    return r;
+  }
+  cloudTokenText(flags) {
+    const r = mCloudTokenText(flags);
+    this._add(['cloudtokentext', flags].join('\t'), r);
+    return r;
+  }
+  cloudErrorCat(error) {
+    const r = mCloudErrorCategory(error);
+    this._add(['clouderrorcat', error].join('\t'), r);
+    return r;
+  }
+  cloudResultCat(live, last, err) {
+    const r = mCloudResultCategory(live, last, err);
+    this._add(['cloudresultcat', live, last, err].join('\t'), r);
+    return r;
+  }
+  cloudStatusSummary(status, timeText) {
+    const r = mCloudStatusSummary(status, timeText);
+    this._add(['cloudstatussummary', status.join(','), timeText].join('\t'), r);
+    return r;
+  }
+  cloudRowText(row, status, timeText) {
+    const r = mCloudRowText(row, status, timeText);
+    this._add(['cloudrowtext', row, status.join(','), timeText].join('\t'), r);
+    return r;
+  }
+  cloudFormatEpoch(epoch) {
+    const r = mCloudFormatEpoch(epoch);
+    this._add(['cloudformat', epoch].join('\t'), r);
+    return r;
+  }
+  cloudNew(key) {
+    this.menus.set(key, new MirrorCloudMenu());
+    this._add(['cloudnew', key].join('\t'), 'ok');
+  }
+  _cloudMenu(key) {
+    const m = this.menus.get(key);
+    if (!m) throw new Error(`no cloud menu ${key}`);
+    return m;
+  }
+  cloudOpen(key, status) {
+    const m = this._cloudMenu(key);
+    m.openMenu();
+    m.syncPrompt(status);
+    const r = m.dump();
+    this._add(['cloudopen', key, status.join(',')].join('\t'), r);
+    return r;
+  }
+  cloudSyncPrompt(key, status) {
+    const m = this._cloudMenu(key);
+    m.syncPrompt(status);
+    const r = m.dump();
+    this._add(['cloudsync', key, status.join(',')].join('\t'), r);
+    return r;
+  }
+  cloudFocus(key, dir, status) {
+    const m = this._cloudMenu(key);
+    const r = m.moveFocus(dir, status);
+    this._add(['cloudfocus', key, dir, status.join(',')].join('\t'), String(r));
+    return r;
+  }
+  cloudEnsureFocus(key, status) {
+    const m = this._cloudMenu(key);
+    m.ensureFocus(status);
+    const r = m.focus;
+    this._add(['cloudensure', key, status.join(',')].join('\t'), String(r));
+    return r;
+  }
+  cloudActivate(key, row, status) {
+    const m = this._cloudMenu(key);
+    const r = m.activateRow(row, status);
+    this._add(['cloudactivate', key, row, status.join(',')].join('\t'), r.join(','));
+    return r;
+  }
+  cloudAdjust(key, dir, status) {
+    const m = this._cloudMenu(key);
+    const r = m.adjustFocused(dir, status);
+    this._add(['cloudadjust', key, dir, status.join(',')].join('\t'), r.join(','));
+    return r;
+  }
+  cloudTap(key, gx, gy, status) {
+    const m = this._cloudMenu(key);
+    const r = m.tap(gx, gy, status);
+    this._add(['cloudtap', key, this._num(gx), this._num(gy), status.join(',')].join('\t'),
+      r.join(','));
+    return r;
+  }
+  cloudPromptMove(key, dir) {
+    const m = this._cloudMenu(key);
+    const r = m.promptMove(dir);
+    this._add(['cloudpromptmove', key, dir].join('\t'), String(r));
+    return r;
+  }
+  cloudPromptConfirm(key) {
+    const m = this._cloudMenu(key);
+    const r = m.promptConfirm();
+    this._add(['cloudpromptconfirm', key].join('\t'), r.join(','));
+    return r;
+  }
+  cloudPromptCancel(key) {
+    const m = this._cloudMenu(key);
+    const r = m.promptCancel();
+    this._add(['cloudpromptcancel', key].join('\t'), r.join(','));
+    return r;
+  }
+  cloudForceClose(key) {
+    const m = this._cloudMenu(key);
+    const r = m.forceClose();
+    this._add(['cloudforceclose', key].join('\t'), r.join(','));
+    return r;
+  }
+  cloudModal(key) {
+    const m = this._cloudMenu(key);
+    const r = m.modal();
+    this._add(['cloudmodal', key].join('\t'), r ? '1' : '0');
+    return r ? 1 : 0;
+  }
+  cloudDump(key) {
+    const m = this._cloudMenu(key);
+    const r = m.dump();
+    this._add(['clouddump', key].join('\t'), r);
     return r;
   }
 }
@@ -3547,6 +4139,467 @@ function testMenuPerScreenRouting(R) {
   eq(R.walkStep('saveLeft', 2, 0), H.KEY_LEFT, 'saves walk to lower column left');
 }
 
+// ---- Steam Cloud menu (Task 3.7) -----------------------------------------
+function makeCloudStatus(opts) {
+  opts = opts || {};
+  const s = new Array(H.CLOUD_STATUS_LEN).fill(0);
+  s[H.CL_SCHEMA] = 1;
+  if (opts.flags !== undefined) s[H.CL_FLAGS] = opts.flags;
+  if (opts.policy !== undefined) s[H.CL_POLICY] = opts.policy;
+  if (opts.live !== undefined) s[H.CL_LIVE] = opts.live;
+  if (opts.last !== undefined) s[H.CL_LAST_STATUS] = opts.last;
+  if (opts.err !== undefined) s[H.CL_LAST_ERROR] = opts.err;
+  if (opts.epoch !== undefined) s[H.CL_LAST_EPOCH] = opts.epoch;
+  if (opts.pulled !== undefined) s[H.CL_LAST_PULLED] = opts.pulled;
+  if (opts.pushed !== undefined) s[H.CL_LAST_PUSHED] = opts.pushed;
+  if (opts.backups !== undefined) s[H.CL_LAST_BACKUPS] = opts.backups;
+  if (opts.promptId !== undefined) s[H.CL_PROMPT_ID] = opts.promptId;
+  if (opts.promptLocal !== undefined) s[H.CL_PROMPT_LOCAL_MTIME] = opts.promptLocal;
+  if (opts.promptRemote !== undefined) s[H.CL_PROMPT_REMOTE_MTIME] = opts.promptRemote;
+  return s;
+}
+
+function rectsOverlap(a, b) {
+  return !(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0]
+    || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]);
+}
+
+function testCloudMenuGeometry(R) {
+  const chip = numsCsv(R.cloudChipRect());
+  close(chip[0], 152, 1e-6, 'cloud chip x');
+  close(chip[1], 8, 1e-6, 'cloud chip y');
+  close(chip[2], 70, 1e-6, 'cloud chip w');
+  close(chip[3], 28, 1e-6, 'cloud chip h');
+  eq(R.cloudChipVisible(0), 1, 'cloud chip visible outside a run');
+  eq(R.cloudChipVisible(1), 0, 'cloud chip hidden inside a run');
+  eq(R.cloudChipVisible(0), 1, 'cloud chip restored back on menu');
+  eq(R.cloudChipHit(148, 4, 0), 1, 'cloud chip padded hit top-left inclusive');
+  eq(R.cloudChipHit(225.9, 39.9, 0), 1, 'cloud chip padded hit bottom-right inside');
+  eq(R.cloudChipHit(147.9, 20, 0), 0, 'cloud chip hit left outside padding');
+  eq(R.cloudChipHit(170, 3.9, 0), 0, 'cloud chip hit above padding');
+  eq(R.cloudChipHit(226, 20, 0), 0, 'cloud chip hit right outside padding');
+  eq(R.cloudChipHit(170, 40, 0), 0, 'cloud chip hit below padding');
+  eq(R.cloudChipHit(170, 20, 1), 0, 'cloud chip hit rejected in run');
+
+  const padToggle = numsCsv(R.padToggleRect());
+  const chipHit = [148, 4, 78, 36];
+  ok(!rectsOverlap(chip, padToggle), 'cloud chip clear of pad toggle rect');
+  ok(!rectsOverlap(chipHit, padToggle), 'cloud chip padded hit clear of pad toggle');
+  const hudRects = [
+    ['active', [6, 8, 56, 36]],
+    ['pause', [366, 8, 32, 32]],
+    ['MAP', [404, 8, 68, 36]],
+    ['BACK', [6, 6, 60, 60]],
+  ];
+  for (const [name, rr] of hudRects) {
+    ok(!rectsOverlap(chip, rr), `cloud chip clear of ${name}`);
+    ok(!rectsOverlap(chipHit, rr), `cloud chip hit clear of ${name}`);
+  }
+
+  const panel = numsCsv(R.cloudPanelRect());
+  close(panel[0], 90, 1e-6, 'cloud panel x');
+  close(panel[1], 42, 1e-6, 'cloud panel y');
+  close(panel[2], 300, 1e-6, 'cloud panel w');
+  close(panel[3], 186, 1e-6, 'cloud panel h');
+  ok(panel[1] >= chipHit[1] + chipHit[3], 'cloud panel starts below chip hit padding');
+
+  let prevHitBottom = -1;
+  let prevRectBottom = -1;
+  for (let row = 0; row < H.CLOUD_ROWS; row++) {
+    const rr = numsCsv(R.cloudRowRect(row));
+    const hit = numsCsv(R.cloudRowHit(row));
+    close(rr[0], 98, 1e-6, `cloud row ${row} x`);
+    close(rr[1], 46 + row * 26, 1e-6, `cloud row ${row} y`);
+    close(rr[2], 284, 1e-6, `cloud row ${row} w`);
+    close(rr[3], 26, 1e-6, `cloud row ${row} h`);
+    close(hit[0], 94, 1e-6, `cloud row ${row} hit x`);
+    close(hit[1], 46 + row * 26, 1e-6, `cloud row ${row} hit y`);
+    close(hit[2], 292, 1e-6, `cloud row ${row} hit w`);
+    close(hit[3], 26, 1e-6, `cloud row ${row} hit h`);
+    ok(rr[0] >= hit[0] && rr[0] + rr[2] <= hit[0] + hit[2]
+      && rr[1] >= hit[1] && rr[1] + rr[3] <= hit[1] + hit[3],
+      `cloud row ${row} hit contains row rect`);
+    ok(rr[1] >= panel[1] && rr[1] + rr[3] <= panel[1] + panel[3],
+      `cloud row ${row} inside panel vertically`);
+    ok(hit[0] >= panel[0] && hit[0] + hit[2] <= panel[0] + panel[2],
+      `cloud row ${row} hit inside panel horizontally`);
+    if (row > 0) {
+      ok(prevHitBottom <= hit[1], `cloud row ${row} hit does not overlap previous`);
+      ok(prevRectBottom <= rr[1], `cloud row ${row} rect does not overlap previous`);
+    }
+    prevHitBottom = hit[1] + hit[3];
+    prevRectBottom = rr[1] + rr[3];
+  }
+  close(prevHitBottom, 228, 1e-6, 'cloud Close row ends at panel bottom 228');
+  close(prevRectBottom, 228, 1e-6, 'cloud Close row rect ends at 228');
+
+  eq(R.cloudRowAt(200, 59), 0, 'cloud rowAt row 0 centre');
+  eq(R.cloudRowAt(200, 137), 3, 'cloud rowAt row 3 centre');
+  eq(R.cloudRowAt(200, 214), 6, 'cloud rowAt Close row centre');
+  eq(R.cloudRowAt(200, 72), 1, 'cloud rowAt boundary belongs to row 1');
+  eq(R.cloudRowAt(200, 201.9), 5, 'cloud rowAt just before Close');
+  eq(R.cloudRowAt(200, 202), 6, 'cloud rowAt Close starts 202');
+  eq(R.cloudRowAt(200, 227.9), 6, 'cloud rowAt Close padded bottom inside');
+  eq(R.cloudRowAt(200, 228), -1, 'cloud rowAt panel bottom outside');
+  eq(R.cloudRowAt(200, 42.5), -1, 'cloud rowAt panel top margin no row');
+  eq(R.cloudRowAt(200, 45.9), -1, 'cloud rowAt above row 0 no row');
+  eq(R.cloudRowAt(94, 59), 0, 'cloud rowAt left padded edge inclusive');
+  eq(R.cloudRowAt(93.9, 59), -1, 'cloud rowAt left outside no row');
+  eq(R.cloudRowAt(385.9, 59), 0, 'cloud rowAt right padded edge inside');
+  eq(R.cloudRowAt(386, 59), -1, 'cloud rowAt right outside no row');
+  eq(R.cloudRowAt(50, 100), -1, 'cloud rowAt outside panel no row');
+
+  const pr = numsCsv(R.cloudPromptRect());
+  close(pr[0], 130, 1e-6, 'cloud prompt x');
+  close(pr[1], 87, 1e-6, 'cloud prompt y');
+  close(pr[2], 220, 1e-6, 'cloud prompt w');
+  close(pr[3], 96, 1e-6, 'cloud prompt h');
+  ok(pr[0] >= panel[0] && pr[0] + pr[2] <= panel[0] + panel[2]
+    && pr[1] >= panel[1] && pr[1] + pr[3] <= panel[1] + panel[3],
+    'cloud prompt inside panel');
+  let prevOptBottom = -1;
+  for (let i = 0; i < H.CLOUD_PROMPT_CHOICES; i++) {
+    const or = numsCsv(R.cloudPromptOptionRect(i));
+    close(or[0], 138, 1e-6, `cloud prompt option ${i} x`);
+    close(or[1], 111 + i * 22, 1e-6, `cloud prompt option ${i} y`);
+    close(or[2], 204, 1e-6, `cloud prompt option ${i} w`);
+    close(or[3], 22, 1e-6, `cloud prompt option ${i} h`);
+    ok(or[1] >= pr[1] && or[1] + or[3] <= pr[1] + pr[3],
+      `cloud prompt option ${i} inside prompt`);
+    if (i > 0) ok(prevOptBottom <= or[1], `cloud prompt option ${i} no overlap`);
+    prevOptBottom = or[1] + or[3];
+  }
+  eq(R.cloudPromptOptionAt(240, 122), 0, 'cloud prompt option 0 tap');
+  eq(R.cloudPromptOptionAt(240, 144), 1, 'cloud prompt option 1 tap');
+  eq(R.cloudPromptOptionAt(240, 166), 2, 'cloud prompt option 2 tap');
+  eq(R.cloudPromptOptionAt(240, 133), 1, 'cloud prompt option boundary 133 -> 1');
+  eq(R.cloudPromptOptionAt(135, 122), 0, 'cloud prompt option padded left edge');
+  eq(R.cloudPromptOptionAt(133, 122), -1, 'cloud prompt option left outside padding');
+  eq(R.cloudPromptOptionAt(240, 80), -1, 'cloud prompt tap outside prompt none');
+}
+
+function testCloudMenuModel(R) {
+  const sync = H.CL_FLAG_SYNC, envOff = H.CL_FLAG_ENV_OFF;
+  const present = H.CL_FLAG_AUTH_PRESENT, valid = H.CL_FLAG_AUTH_VALID;
+  const inRun = H.CL_FLAG_IN_RUN, busy = H.CL_FLAG_BUSY;
+  const goodFlags = sync | present | valid;
+  const off = makeCloudStatus();
+  const good = makeCloudStatus({ flags: goodFlags });
+
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_SYNC, off), 1, 'sync row enabled always');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PULL, off), 0, 'pull disabled with sync off');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PUSH, off), 0, 'push disabled with sync off');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_POLICY, off), 1, 'policy row enabled');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_TOKEN, off), 0, 'token row read-only');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_LAST, off), 0, 'last row read-only');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_CLOSE, off), 1, 'close row enabled');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PULL, good), 1, 'pull enabled with all gates');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PUSH, good), 1, 'push enabled with all gates');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PULL, makeCloudStatus({ flags: goodFlags | envOff })), 0,
+    'pull disabled when env off');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PULL, makeCloudStatus({ flags: sync | valid })), 0,
+    'pull disabled when presence flag missing');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PULL, makeCloudStatus({ flags: sync | present })), 0,
+    'pull disabled when validity flag clear');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PULL, makeCloudStatus({ flags: goodFlags | inRun })), 0,
+    'pull disabled in run');
+  eq(R.cloudRowEnabled(H.CLOUD_ROW_PULL, makeCloudStatus({ flags: goodFlags | busy })), 0,
+    'pull disabled busy');
+
+  eq(R.cloudGate(off), 'sync off', 'gate reason sync off');
+  eq(R.cloudGate(makeCloudStatus({ flags: goodFlags | envOff })), 'env disabled',
+    'gate reason env disabled');
+  eq(R.cloudGate(makeCloudStatus({ flags: goodFlags | inRun })), 'in run',
+    'gate reason in run');
+  eq(R.cloudGate(makeCloudStatus({ flags: goodFlags | busy })), 'busy',
+    'gate reason busy');
+  eq(R.cloudGate(makeCloudStatus({ flags: sync })), 'no token', 'gate reason no token');
+  eq(R.cloudGate(makeCloudStatus({ flags: sync | present })), 'token invalid',
+    'gate reason token invalid');
+  eq(R.cloudGate(good), '', 'gate reason empty when enabled');
+
+  eq(R.cloudSyncText(off), 'Sync: OFF', 'sync text off');
+  eq(R.cloudSyncText(good), 'Sync: ON', 'sync text on');
+  eq(R.cloudPolicyText(0), 'On conflict: Ask', 'policy text ask');
+  eq(R.cloudPolicyText(1), 'On conflict: Keep phone', 'policy text keep phone');
+  eq(R.cloudPolicyText(2), 'On conflict: Keep Steam', 'policy text keep Steam');
+  eq(R.cloudPolicyText(9), 'On conflict: Ask', 'unknown policy text ask');
+  eq(R.cloudTokenText(0), 'Token: not installed', 'token text missing');
+  eq(R.cloudTokenText(present), 'Token: invalid', 'token text present invalid');
+  eq(R.cloudTokenText(valid), 'Token: not installed', 'validity alone fails closed');
+  eq(R.cloudTokenText(present | valid), 'Token: present', 'token text present');
+
+  const errCats = ['none', 'offline', 'timeout', 'no_token', 'token_invalid',
+    'sync_disabled', 'env_disabled', 'in_run', 'conflict', 'partial_failure',
+    'state_corrupt', 'save_invalid', 'version_mismatch'];
+  for (let i = 0; i < errCats.length; i++) {
+    eq(R.cloudErrorCat(i), errCats[i], `error category ${i}`);
+  }
+  eq(R.cloudErrorCat(99), 'unknown', 'unknown error category fixed fallback');
+
+  const resultCases = [
+    [0, 0, 0, 'never'],
+    [2, 1, 0, 'running'],
+    [3, 1, 0, 'conflict'],
+    [1, 1, 0, 'synced'],
+    [1, 1, 1, 'synced'],
+    [1, 2, 9, 'partial/partial_failure'],
+    [1, 3, 8, 'conflict/conflict'],
+    [1, 4, 7, 'deferred/in_run'],
+    [1, 5, 3, 'disabled/no_token'],
+    [1, 5, 4, 'disabled/token_invalid'],
+    [1, 6, 1, 'failed/offline'],
+    [1, 6, 2, 'failed/timeout'],
+    [1, 6, 10, 'failed/state_corrupt'],
+    [1, 6, 11, 'failed/save_invalid'],
+    [1, 6, 12, 'failed/version_mismatch'],
+    [1, 77, 0, 'failed'],
+    [1, 2, 99, 'partial/unknown'],
+  ];
+  for (const [live, last, err, expect] of resultCases) {
+    eq(R.cloudResultCat(live, last, err), expect,
+      `result category live=${live} last=${last} err=${err}`);
+  }
+
+  const summarySt = makeCloudStatus({
+    live: H.CLOUD_LIVE_IDLE, last: H.CLOUD_ST_SYNCED, err: 0,
+    epoch: 1790000000, pulled: 2, pushed: 1, backups: 0,
+  });
+  eq(R.cloudStatusSummary(summarySt, '2026-12-22 14:03'),
+    'Last: synced, 2026-12-22 14:03, pulled 2, pushed 1, backups 0',
+    'status summary fixed format with timestamp and counts');
+  eq(R.cloudStatusSummary(makeCloudStatus(), '2026-12-22 14:03'),
+    'Last: never, pulled 0, pushed 0, backups 0', 'status summary never omits timestamp');
+  eq(R.cloudStatusSummary(makeCloudStatus({
+    live: H.CLOUD_LIVE_IDLE, last: H.CLOUD_ST_FAILED, err: 1, epoch: 1790000000,
+    pulled: -5, pushed: 12000, backups: 3,
+  }), '2026-12-22 14:03'),
+  'Last: failed/offline, 2026-12-22 14:03, pulled 0, pushed 9999, backups 3',
+  'status summary clamps counts and keeps fixed category');
+
+  eq(R.cloudRowText(H.CLOUD_ROW_SYNC, good, ''), 'Sync: ON', 'row text sync');
+  eq(R.cloudRowText(H.CLOUD_ROW_PULL, good, ''), 'Pull now', 'row text pull');
+  eq(R.cloudRowText(H.CLOUD_ROW_PUSH, good, ''), 'Push now', 'row text push');
+  eq(R.cloudRowText(H.CLOUD_ROW_POLICY, makeCloudStatus({ policy: 1 }), ''),
+    'On conflict: Keep phone', 'row text policy');
+  eq(R.cloudRowText(H.CLOUD_ROW_TOKEN, good, ''), 'Token: present', 'row text token');
+  eq(R.cloudRowText(H.CLOUD_ROW_LAST, summarySt, '2026-12-22 14:03'),
+    'Last: synced, 2026-12-22 14:03, pulled 2, pushed 1, backups 0', 'row text last');
+  eq(R.cloudRowText(H.CLOUD_ROW_CLOSE, good, ''), 'Close', 'row text close');
+  eq(R.cloudRowText(99, good, ''), '', 'row text invalid row empty');
+
+  eq(R.cloudFormatEpoch(0), '', 'epoch 0 formats empty');
+  eq(R.cloudSelectOpens(599, 0), 0, 'select long press below 600 ms');
+  eq(R.cloudSelectOpens(600, 0), 1, 'select long press at 600 ms');
+  eq(R.cloudSelectOpens(2000, 1), 0, 'select long press ignored in run');
+  eq(R.cloudSelectOpens(0, 0), 0, 'select tap is not long press');
+
+  eq(R.cloudStickFocus(0), 0, 'stick focus neutral');
+  eq(R.cloudStickFocus(-0.59), 0, 'stick focus up inside deadzone');
+  eq(R.cloudStickFocus(-0.6), -1, 'stick focus up at threshold');
+  eq(R.cloudStickFocus(0.6), 1, 'stick focus down at threshold');
+  eq(R.cloudStickFocus(1), 1, 'stick focus down full');
+  eq(R.cloudStickAdjust(0), 0, 'stick adjust neutral');
+  eq(R.cloudStickAdjust(-0.6), -1, 'stick adjust left at threshold');
+  eq(R.cloudStickAdjust(0.6), 1, 'stick adjust right at threshold');
+
+  eq(R.cloudPromptResolve(0), 1, 'prompt Keep phone maps keep_local');
+  eq(R.cloudPromptResolve(1), 2, 'prompt Keep Steam maps keep_remote');
+  eq(R.cloudPromptResolve(2), 0, 'prompt Cancel maps cancel');
+  eq(R.cloudPromptResolve(99), 0, 'prompt unknown choice maps cancel');
+}
+
+function testCloudMenuNavigation(R) {
+  const sync = H.CL_FLAG_SYNC, present = H.CL_FLAG_AUTH_PRESENT;
+  const valid = H.CL_FLAG_AUTH_VALID;
+  const good = makeCloudStatus({ flags: sync | present | valid });
+  const off = makeCloudStatus();
+
+  R.cloudNew('nav');
+  eq(R.cloudOpen('nav', off), '1|0|0|2|0|0|0', 'open focuses Sync row');
+  eq(R.cloudModal('nav'), 0, 'no prompt modal on plain open');
+  eq(R.cloudFocus('nav', 1, off), 3, 'focus skips disabled Pull/Push to policy');
+  eq(R.cloudFocus('nav', 1, off), 6, 'focus reaches Close skipping read-only');
+  eq(R.cloudFocus('nav', 1, off), 0, 'focus wraps to Sync');
+  eq(R.cloudFocus('nav', -1, off), 6, 'focus up wraps to Close');
+  eq(R.cloudFocus('nav', -1, off), 3, 'focus up reaches policy');
+  eq(R.cloudFocus('nav', -1, off), 0, 'focus up reaches Sync');
+
+  R.cloudNew('navGood');
+  R.cloudOpen('navGood', good);
+  eq(R.cloudFocus('navGood', 1, good), 1, 'enabled focus visits Pull row');
+  eq(R.cloudFocus('navGood', 1, good), 2, 'enabled focus visits Push row');
+  eq(R.cloudFocus('navGood', 1, good), 3, 'enabled focus visits policy row');
+  eq(R.cloudFocus('navGood', 1, good), 6, 'enabled focus skips read-only rows');
+  eq(R.cloudFocus('navGood', 1, good), 0, 'enabled focus wraps to Sync');
+  eq(R.cloudFocus('navGood', -1, good), 6, 'enabled focus up wraps');
+  eq(R.cloudFocus('navGood', -1, good), 3, 'enabled focus up policy');
+  eq(R.cloudFocus('navGood', -1, good), 2, 'enabled focus up Push');
+  eq(R.cloudFocus('navGood', -1, good), 1, 'enabled focus up Pull');
+  eq(R.cloudFocus('navGood', -1, good), 0, 'enabled focus up Sync');
+
+  R.cloudFocus('navGood', 1, good); // focus Pull
+  eq(R.cloudEnsureFocus('navGood', off), 3,
+    'ensureFocus moves off a now-disabled control');
+  eq(R.cloudEnsureFocus('navGood', good), 3, 'ensureFocus keeps Focusable row');
+
+  // Touch taps on rows: enabled rows act, disabled/read-only rows are inert.
+  R.cloudNew('tapNav');
+  R.cloudOpen('tapNav', off);
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_SYNC, off).join(','), '1,1',
+    'activate Sync off -> enable');
+  eq(R.cloudTap('tapNav', 200, 59, off).join(','), '1,1', 'tap Sync row toggles');
+  eq(R.cloudTap('tapNav', 200, 85, off).join(','), '0', 'tap disabled Pull inert');
+  eq(R.cloudTap('tapNav', 200, 111, off).join(','), '0', 'tap disabled Push inert');
+  eq(R.cloudTap('tapNav', 200, 85, good).join(','), '2', 'tap enabled Pull queues pull');
+  eq(R.cloudTap('tapNav', 200, 111, good).join(','), '3', 'tap enabled Push queues push');
+  eq(R.cloudTap('tapNav', 200, 163, good).join(','), '0', 'tap read-only Token inert');
+  eq(R.cloudTap('tapNav', 200, 189, good).join(','), '0', 'tap read-only Last inert');
+  eq(R.cloudTap('tapNav', 50, 50, good).join(','), '0', 'tap outside panel consumes none');
+  eq(R.cloudTap('tapNav', 200, 44, good).join(','), '0', 'tap panel top margin none');
+  eq(R.cloudTap('tapNav', 200, 215, good).join(','), '5', 'tap Close row closes');
+  eq(R.cloudDump('tapNav'), '0|0|0|2|0|0|0', 'tap Close resets open/focus');
+
+  R.cloudOpen('tapNav', good);
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_POLICY, makeCloudStatus({ policy: 0 })).join(','),
+    '4,1', 'activate policy cycles ask->keep_local');
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_POLICY, makeCloudStatus({ policy: 1 })).join(','),
+    '4,2', 'activate policy cycles keep_local->keep_remote');
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_POLICY, makeCloudStatus({ policy: 2 })).join(','),
+    '4,0', 'activate policy cycles keep_remote->ask');
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_POLICY, makeCloudStatus({ policy: 9 })).join(','),
+    '4,1', 'activate unknown policy maps ask then cycles');
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_TOKEN, good).join(','), '0',
+    'activate read-only Token inert');
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_LAST, good).join(','), '0',
+    'activate read-only Last inert');
+  eq(R.cloudActivate('tapNav', -1, good).join(','), '0', 'activate invalid row inert');
+  eq(R.cloudActivate('tapNav', 7, good).join(','), '0', 'activate out-of-range row inert');
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_CLOSE, good).join(','), '5',
+    'activate Close closes');
+  eq(R.cloudDump('tapNav'), '0|0|0|2|0|0|0', 'activate Close resets state');
+  eq(R.cloudActivate('tapNav', H.CLOUD_ROW_SYNC, good).join(','), '0',
+    'activate after close inert');
+
+  // Left/Right toggles/cycles only at Sync/Policy and respects disabled rows.
+  R.cloudNew('adj');
+  R.cloudOpen('adj', good);
+  eq(R.cloudAdjust('adj', 1, good).join(','), '1,0', 'Right on Sync toggles off');
+  eq(R.cloudAdjust('adj', -1, off).join(','), '1,1', 'Left on Sync toggles on');
+  R.cloudFocus('adj', 1, good);
+  R.cloudFocus('adj', 1, good);
+  R.cloudFocus('adj', 1, good); // policy row
+  eq(R.cloudAdjust('adj', 1, makeCloudStatus({ policy: 0 })).join(','), '4,1',
+    'Right on policy cycles forward');
+  eq(R.cloudAdjust('adj', -1, makeCloudStatus({ policy: 0 })).join(','), '4,2',
+    'Left on policy cycles backward');
+  eq(R.cloudAdjust('adj', 1, makeCloudStatus({ policy: 2 })).join(','), '4,0',
+    'Right on policy wraps to ask');
+  R.cloudFocus('adj', -1, good);
+  R.cloudFocus('adj', -1, good); // Pull row 1
+  eq(R.cloudAdjust('adj', 1, good).join(','), '0', 'Left/Right on Pull row inert');
+  R.cloudFocus('adj', 1, good);
+  R.cloudFocus('adj', 1, good);
+  R.cloudFocus('adj', 1, good); // Close row 6
+  eq(R.cloudAdjust('adj', 1, good).join(','), '0', 'Left/Right on Close row inert');
+
+  // Next-policy wrap table directly as well.
+  eq(R.cloudNextPolicy(0, 1), 1, 'policy ask + right');
+  eq(R.cloudNextPolicy(1, 1), 2, 'policy keep_local + right');
+  eq(R.cloudNextPolicy(2, 1), 0, 'policy keep_remote + right wrap');
+  eq(R.cloudNextPolicy(0, -1), 2, 'policy ask + left wrap');
+  eq(R.cloudNextPolicy(2, -1), 1, 'policy keep_remote + left');
+  eq(R.cloudNextPolicy(9, 1), 1, 'policy unknown + right maps ask');
+}
+
+function testCloudMenuPromptFlow(R) {
+  const sync = H.CL_FLAG_SYNC, present = H.CL_FLAG_AUTH_PRESENT;
+  const valid = H.CL_FLAG_AUTH_VALID;
+  const good = makeCloudStatus({ flags: sync | present | valid });
+  const prompt = (id, local, remote) => makeCloudStatus({
+    flags: sync | present | valid,
+    promptId: id, promptLocal: local, promptRemote: remote,
+  });
+
+  R.cloudNew('pr');
+  R.cloudOpen('pr', good);
+  eq(R.cloudSyncPrompt('pr', makeCloudStatus({ promptLocal: 123, promptRemote: 456 })),
+    '1|0|0|2|0|0|0', 'prompt only appears with pending prompt id');
+
+  const p7 = prompt(7, 1700000000, 1700001000);
+  eq(R.cloudSyncPrompt('pr', p7), '1|0|7|2|0|1700000000|1700001000',
+    'pending prompt id adopts timestamps and safe default choice');
+  eq(R.cloudModal('pr'), 1, 'pending prompt makes panel modal');
+  eq(R.cloudActivate('pr', H.CLOUD_ROW_SYNC, p7).join(','), '0',
+    'modal blocks row activation');
+  eq(R.cloudActivate('pr', H.CLOUD_ROW_CLOSE, p7).join(','), '0',
+    'modal blocks Close row activation');
+  eq(R.cloudAdjust('pr', 1, p7).join(','), '0', 'modal blocks Left/Right adjust');
+  eq(R.cloudFocus('pr', 1, p7), 0, 'modal blocks focus traversal');
+  eq(R.cloudTap('pr', 200, 215, p7).join(','), '0',
+    'modal blocks tapping underlying Close row');
+  eq(R.cloudTap('pr', 50, 50, p7).join(','), '0', 'modal blocks outside panel tap');
+
+  eq(R.cloudPromptMove('pr', 1), 0, 'prompt choice cycles cancel->Keep phone');
+  eq(R.cloudPromptMove('pr', 1), 1, 'prompt choice cycles Keep phone->Keep Steam');
+  eq(R.cloudPromptMove('pr', 1), 2, 'prompt choice cycles Keep Steam->cancel');
+  eq(R.cloudPromptMove('pr', -1), 1, 'prompt choice cycles backward');
+  eq(R.cloudPromptMove('pr', 1), 2, 'prompt choice wraps to cancel');
+  eq(R.cloudPromptMove('pr', 1), 0, 'prompt choice back to Keep phone');
+  eq(R.cloudPromptConfirm('pr').join(','), '6,7,1',
+    'Keep phone answers resolvePromptId with keep_local');
+  eq(R.cloudDump('pr'), '1|0|0|0|7|1700000000|1700001000',
+    'confirm clears prompt UI and records resolved id');
+  eq(R.cloudModal('pr'), 0, 'modal clears after answer');
+  eq(R.cloudSyncPrompt('pr', p7), '1|0|0|0|7|1700000000|1700001000',
+    'stale same prompt id ignored after answer');
+  eq(R.cloudSyncPrompt('pr', prompt(0, 0, 0)), '1|0|0|0|0|1700000000|1700001000',
+    'cleared status resets stale guard');
+
+  const p8 = prompt(8, 1800000000, 1800001000);
+  eq(R.cloudSyncPrompt('pr', p8), '1|0|8|2|0|1800000000|1800001000',
+    'new prompt id appears and resets choice');
+  eq(R.cloudPromptMove('pr', 1), 0, 'new prompt right -> Keep phone');
+  eq(R.cloudPromptMove('pr', 1), 1, 'new prompt right -> Keep Steam');
+  eq(R.cloudPromptConfirm('pr').join(','), '6,8,2',
+    'Keep Steam answers resolvePromptId with keep_remote');
+  eq(R.cloudSyncPrompt('pr', p8), '1|0|0|1|8|1800000000|1800001000',
+    'stale new id also ignored');
+
+  const p9 = prompt(9, 1900000000, 1900001000);
+  R.cloudSyncPrompt('pr', p9);
+  eq(R.cloudPromptCancel('pr').join(','), '6,9,0', 'prompt cancel answers cancel choice');
+  eq(R.cloudSyncPrompt('pr', p9), '1|0|0|2|9|1900000000|1900001000',
+    'stale id ignored after cancel');
+
+  // Tap choices inside the modal prompt resolve immediately.
+  R.cloudNew('tp');
+  R.cloudOpen('tp', good);
+  R.cloudSyncPrompt('tp', prompt(11, 2000000000, 2000001000));
+  eq(R.cloudTap('tp', 240, 122, prompt(11, 2000000000, 2000001000)).join(','),
+    '6,11,1', 'tap Keep phone resolves keep_local');
+  R.cloudSyncPrompt('tp', prompt(12, 2000000100, 2000001100));
+  eq(R.cloudTap('tp', 240, 144, prompt(12, 2000000100, 2000001100)).join(','),
+    '6,12,2', 'tap Keep Steam resolves keep_remote');
+  R.cloudSyncPrompt('tp', prompt(13, 2000000200, 2000001200));
+  eq(R.cloudTap('tp', 240, 166, prompt(13, 2000000200, 2000001200)).join(','),
+    '6,13,0', 'tap Cancel sync resolves cancel');
+  R.cloudSyncPrompt('tp', prompt(14, 2000000300, 2000001300));
+  eq(R.cloudTap('tp', 240, 100, prompt(14, 2000000300, 2000001300)).join(','),
+    '0', 'tap outside prompt options does nothing');
+  eq(R.cloudModal('tp'), 1, 'prompt stays modal after outside tap');
+  eq(R.cloudTap('tp', 135, 122, prompt(14, 2000000300, 2000001300)).join(','),
+    '6,14,1', 'padded option tap resolves keep_local');
+
+  R.cloudSyncPrompt('tp', prompt(15, 2000000400, 2000001400));
+  eq(R.cloudForceClose('tp').join(','), '6,15,0',
+    'closing panel cancels active prompt');
+  eq(R.cloudModal('tp'), 0, 'prompt cleared on panel close');
+  eq(R.cloudDump('tp'), '0|0|0|2|15|2000000400|2000001400',
+    'forceClose resets open/focus/choice');
+  eq(R.cloudForceClose('tp').join(','), '0', 'forceClose without prompt returns none');
+}
+
 // Static check: no 1.9.7.17 reference-only offsets in any Android source.
 function testStaticNoReferenceOffsets() {
   const forbidden = /\b0x(?:2a388|2a38e|2a3d4|2a404|23a74|23a7c|2402c|2403c|264f8|26508|173|13bc|13c0|16c8|c7169c|c71678|c72a20|2f8|b94|ced4|1530)\b/i;
@@ -4300,6 +5353,275 @@ function testStaticActivitySource() {
     'dispatchGenericMotionEvent forwards physical motion regardless of pad visibility');
 }
 
+function testStaticCloudMenuSource() {
+  let src = '', nativeSrc = '', activitySrc = '';
+  try {
+    src = fs.readFileSync(CONTROLS_PATH, 'utf8');
+    nativeSrc = fs.readFileSync(NATIVE_PATH, 'utf8');
+    activitySrc = fs.readFileSync(ACTIVITY_PATH, 'utf8');
+  } catch (err) {
+    ok(false, `cannot read cloud menu sources: ${err.message}`);
+    return;
+  }
+  const has = (re, msg) => ok(re.test(src), `static cloud java: ${msg}`);
+  const prefix = (body, a, b) => {
+    const ia = body.indexOf(a), ib = body.indexOf(b);
+    return ia >= 0 && ib >= 0 && ia < ib;
+  };
+
+  // NativeBridge declarations + conflict callback marshalling.
+  ok(/public static native int steamCloudStatus\(int\[\] out\);/.test(nativeSrc),
+    'NativeBridge steamCloudStatus(int[]) declared');
+  ok(/public static native int steamCloudSetEnabled\(boolean enabled\);/.test(nativeSrc),
+    'NativeBridge steamCloudSetEnabled(boolean) declared');
+  ok(/public static native int steamCloudSetPolicy\(int policy\);/.test(nativeSrc),
+    'NativeBridge steamCloudSetPolicy(int) declared');
+  ok(/public static native int steamCloudPullNow\(\);/.test(nativeSrc)
+    && /public static native int steamCloudPushNow\(\);/.test(nativeSrc),
+    'NativeBridge steamCloudPullNow/PushNow declared');
+  ok(/public static native int steamCloudResolveConflict\(int promptId, int choice\);/
+    .test(nativeSrc), 'NativeBridge steamCloudResolveConflict(int,int) declared');
+  ok(/CLOUD_STATUS_LEN = 16;/.test(nativeSrc), 'NativeBridge CLOUD_STATUS_LEN = 16');
+  ok(/CLOUD_FLAG_AUTH_PRESENT = 1 << 2;/.test(nativeSrc)
+    && /CLOUD_FLAG_AUTH_VALID = 1 << 3;/.test(nativeSrc),
+    'NativeBridge presence/validity flag constants match native bits');
+  ok(/CLOUD_POLICY_ASK = 0;/.test(nativeSrc)
+    && /CLOUD_CHOICE_CANCEL = 0;/.test(nativeSrc), 'NativeBridge policy/choice constants');
+  ok(/public static final int STATE_LEN = 142;/.test(nativeSrc),
+    'NativeBridge STATE_LEN stays 142');
+  ok(!/token|account/i.test(nativeSrc),
+    'NativeBridge Cloud bridge free of token/account names');
+  ok(!/java\.io|java\.net|SharedPreferences|new File|Socket/.test(nativeSrc),
+    'NativeBridge has no file/network/prefs code');
+  const cbBody = methodBody(nativeSrc, 'public static void steamCloudOnConflict');
+  ok(/Handler\(Looper\.getMainLooper\(\)\)/.test(cbBody)
+    && /\.post\(/.test(cbBody)
+    && /cloudConflictListener/.test(cbBody),
+    'steamCloudOnConflict marshals via Handler(Looper.getMainLooper()).post');
+  ok(/setCloudConflictListener\(CloudConflictListener listener\)/.test(nativeSrc),
+    'NativeBridge has install/clear conflict listener hook');
+
+  // IsaacActivity installs/clears the target and keeps pad prefs isolated.
+  const onCreateBody = methodBody(activitySrc, 'protected void onCreate(Bundle savedInstanceState)');
+  const onPauseBody = methodBody(activitySrc, 'protected void onPause()');
+  ok(/NativeBridge\.setCloudConflictListener\(new NativeBridge\.CloudConflictListener\(\)/
+    .test(onCreateBody), 'onCreate installs conflict listener');
+  ok(/controls\.onCloudConflictPrompt\(promptId, localMtime, remoteMtime\)/.test(onCreateBody),
+    'onCreate listener forwards prompts to ControlsView');
+  ok(/NativeBridge\.setCloudConflictListener\(null\);/.test(onPauseBody),
+    'onPause clears conflict listener');
+  ok(/controls\.releaseAll\(\);/.test(onPauseBody), 'onPause releases all controls');
+  ok(!/steam-cloud-settings|steamCloudSetEnabled|steamCloudSetPolicy/.test(activitySrc),
+    'IsaacActivity keeps Cloud settings persistence out of SharedPreferences');
+
+  // Geometry constants and pure helpers.
+  has(/CLOUD_CHIP_X\s*=\s*152f/, 'chip x=152');
+  has(/CLOUD_CHIP_W\s*=\s*70f/, 'chip w=70');
+  has(/CLOUD_HIT_PAD\s*=\s*4f/, 'hit padding=4');
+  has(/CLOUD_PANEL_X\s*=\s*90f/, 'panel x=90');
+  has(/CLOUD_PANEL_Y\s*=\s*42f/, 'panel y=42');
+  has(/CLOUD_PANEL_W\s*=\s*300f/, 'panel w=300');
+  has(/CLOUD_PANEL_H\s*=\s*186f/, 'panel h=186');
+  has(/CLOUD_ROW_X\s*=\s*98f/, 'row x=98 inset 8');
+  has(/CLOUD_ROW_W\s*=\s*284f/, 'row w=284');
+  has(/CLOUD_ROW_TOP\s*=\s*46f/, 'row top=46');
+  has(/CLOUD_ROW_H\s*=\s*26f/, 'row h=26');
+  has(/CLOUD_ROWS\s*=\s*7/, '7 rows');
+  has(/CLOUD_SELECT_HOLD_MS\s*=\s*600L/, 'long Select 600 ms');
+  has(/static float\[\] cloudChipRect\(\)/, 'cloudChipRect helper');
+  has(/static boolean cloudChipHit\(float gx, float gy, int inRun\)/, 'cloudChipHit helper');
+  has(/static float\[\] cloudPanelRect\(\)/, 'cloudPanelRect helper');
+  has(/static float\[\] cloudRowRect\(int row\)/, 'cloudRowRect helper');
+  has(/static float\[\] cloudRowHit\(int row\)/, 'cloudRowHit helper');
+  has(/static int cloudRowAt\(float gx, float gy\)/, 'cloudRowAt helper');
+  has(/static float\[\] cloudPromptRect\(\)/, 'cloudPromptRect helper');
+  has(/static float\[\] cloudPromptOptionRect\(int choice\)/, 'cloudPromptOptionRect helper');
+  has(/static int cloudPromptOptionAt\(float gx, float gy\)/, 'cloudPromptOptionAt helper');
+  has(/static int cloudPromptResolveChoice\(int uiChoice\)/, 'prompt choice mapping helper');
+  has(/static int cloudNextPolicy\(int policy, int dir\)/, 'policy cycle helper');
+  has(/static boolean cloudRowEnabled\(int row, int\[\] status\)/, 'row enable gating helper');
+  has(/static String cloudTokenText\(int flags\)/, 'presence-only token text helper');
+  has(/static String cloudStatusSummary\(int\[\] status, String timeText\)/,
+    'last-result summary helper');
+  has(/static String cloudErrorCategory\(int error\)/, 'fixed error category helper');
+  has(/static final String CLOUD_CHIP_TEXT = "CLOUD";/, 'chip label CLOUD');
+  has(/static final String CLOUD_PANEL_TITLE = "STEAM CLOUD";/, 'panel header STEAM CLOUD');
+
+  // Input precedence: panel consumes all touches; chip after pad toggle before menu.
+  const pointerDown = methodBody(src, 'private void pointerDown(int id, float x, float y)');
+  ok(prefix(pointerDown, 'if (cloudMenu.open)', 'TouchState.padToggleHit(gx, gy)'),
+    'pointerDown checks open Cloud panel before pad toggle/pad/HUD/menu');
+  ok(prefix(pointerDown, 'TouchState.padToggleHit(gx, gy)',
+    'TouchState.cloudChipHit(gx, gy, stInRun)'),
+    'cloud chip checked after pad toggle');
+  ok(prefix(pointerDown, 'TouchState.cloudChipHit(gx, gy, stInRun)', 'TouchState.padHit(')
+    && prefix(pointerDown, 'TouchState.cloudChipHit(gx, gy, stInRun)', 'TouchState.barHit(')
+    && prefix(pointerDown, 'TouchState.cloudChipHit(gx, gy, stInRun)', 'TouchState.hudHit(')
+    && prefix(pointerDown, 'TouchState.cloudChipHit(gx, gy, stInRun)', 'TouchState.backShown(')
+    && prefix(pointerDown, 'TouchState.cloudChipHit(gx, gy, stInRun)', 'pRole[i] = ROLE_MENU'),
+    'cloud chip before pad, item bar, HUD, BACK and menu routing');
+  ok(/pRole\[i\] = ROLE_CLOUD/.test(pointerDown),
+    'open Cloud panel marks pointer ROLE_CLOUD');
+  ok(/if \(cloudMenu\.open\)[\s\S]{0,80}?if \(stInRun != 0\)[\s\S]{0,80}?closeCloudPanel\(\);/
+    .test(pointerDown), 'pointerDown closes a stale panel on run transition');
+  ok(/static boolean cloudChipVisible\(int inRun\) \{[\s\S]{0,40}?return inRun == 0;/
+    .test(src), 'cloud chip visibility is non-run only');
+  ok(/static boolean cloudSelectOpens\(long holdMs, int inRun\) \{[\s\S]{0,80}?inRun == 0/
+    .test(src), 'long Select shortcut is non-run only');
+  const pointerMove = methodBody(src, 'private void pointerMove(int id, float x, float y)');
+  ok(/if \(role == ROLE_CLOUD\) \{[\s\S]{0,400}?return;/.test(pointerMove),
+    'ROLE_CLOUD pointer never converts to stick/menu swipe');
+  const pointerUp = methodBody(src, 'private void pointerUp(int id)');
+  ok(/else if \(role == ROLE_CLOUD\) \{[\s\S]{0,260}?cloudTap\(pStartX\[i\], pStartY\[i\]\)/
+    .test(pointerUp), 'ROLE_CLOUD tap routes to Cloud panel');
+  const onDrawBody = methodBody(src, 'protected void onDraw(Canvas c)');
+  ok(/if \(TouchState\.cloudChipVisible\(stInRun\)\) drawCloudChip\(c\);/.test(onDrawBody),
+    'onDraw shows cloud chip only outside a run');
+  ok(/if \(cloudMenu\.open\) drawCloudPanel\(c\);/.test(onDrawBody),
+    'onDraw draws open Cloud panel on top');
+  has(/private void drawCloudChip\(Canvas c\)/, 'drawCloudChip present');
+  has(/private void drawCloudPanel\(Canvas c\)/, 'drawCloudPanel present');
+  has(/private void drawCloudPrompt\(Canvas c\)/, 'drawCloudPrompt present');
+  const panelDraw = methodBody(src, 'private void drawCloudPanel(Canvas c)');
+  ok(/TouchState\.cloudPanelRect\(\)/.test(panelDraw)
+    && /TouchState\.cloudRowRect\(row\)/.test(panelDraw)
+    && /TouchState\.cloudRowEnabled\(row, cloudStatus\)/.test(panelDraw)
+    && /0xFF6B655C/.test(panelDraw), 'panel draws frame/rows with dimmed disabled state');
+  ok(/TouchState\.cloudGateReason\(cloudStatus\)/.test(panelDraw),
+    'disabled controls show fixed gate reason');
+
+  // Polling / UI thread / no IO or worker waits.
+  const statePollBody = methodBody(src, 'private void pollState()');
+  ok(/if \(stInRun != 0 && cloudMenu\.open\) closeCloudPanel\(\);/.test(statePollBody),
+    'run transition closes Cloud panel');
+  ok(/pollCloudStatus\(\);/.test(statePollBody), 'pollState polls Cloud status');
+  const pollCloudBody = methodBody(src, 'private void pollCloudStatus()');
+  ok(/NativeBridge\.steamCloudStatus\(cloudStatus\)/.test(pollCloudBody)
+    && /cloudMenu\.syncPrompt\(cloudStatus\)/.test(pollCloudBody)
+    && /cloudMenu\.ensureFocus\(cloudStatus\)/.test(pollCloudBody),
+    'pollCloudStatus reads snapshot and refreshes prompt/focus on UI thread');
+  const closeCloudBody = methodBody(src, 'private void closeCloudPanel()');
+  ok(/cloudMenu\.forceClose\(\)/.test(closeCloudBody)
+    && /releasePhysicalHeld\(\);/.test(closeCloudBody)
+    && /clearTouch\(\);/.test(closeCloudBody),
+    'closeCloudPanel cancels prompt, releases keys and clears touch');
+  const releaseHeldBody = methodBody(src, 'private void releasePhysicalHeld()');
+  ok(/held\.clear\(\);/.test(releaseHeldBody)
+    && /NativeBridge\.setPad\(0, 0, 0, 0, 0, 0, 0\);/.test(releaseHeldBody),
+    'releasePhysicalHeld zeroes held keys/pad on close');
+  const runCloudBody = methodBody(src, 'private void runCloudAction(int[] act)');
+  for (const m of ['steamCloudSetEnabled', 'steamCloudSetPolicy', 'steamCloudPullNow',
+    'steamCloudPushNow', 'steamCloudResolveConflict']) {
+    ok(runCloudBody.includes(`NativeBridge.${m}(`), `runCloudAction calls ${m}`);
+  }
+  ok(/TouchState\.CLOUD_ACT_CLOSE:[\s\S]{0,80}?closeCloudPanel\(\);/.test(runCloudBody),
+    'Close action closes panel');
+  const conflictBody = methodBody(src, 'public void onCloudConflictPrompt');
+  ok(/NativeBridge\.steamCloudResolveConflict\(/.test(conflictBody)
+    && /cloudMenu\.syncPrompt\(cloudStatus\)/.test(conflictBody),
+    'onCloudConflictPrompt resolves/updates only from UI callback');
+  ok(/if \(stInRun != 0 \|\| !cloudMenu\.open\)/.test(conflictBody),
+    'unavailable panel cancels pending prompt');
+  const cloudMethodNames = [
+    'private void pollCloudStatus()', 'private void openCloudPanel()',
+    'private void closeCloudPanel()', 'private void releasePhysicalHeld()',
+    'public void onCloudConflictPrompt', 'private void cloudTap(float x, float y)',
+    'private void cloudKey(int code)', 'private void runCloudAction(int[] act)',
+    'private void drawCloudChip(Canvas c)', 'private void drawCloudPanel(Canvas c)',
+    'private void drawCloudPrompt(Canvas c)',
+  ];
+  for (const sig of cloudMethodNames) {
+    const b = methodBody(src, sig);
+    ok(b.length > 0 && !/new File|FileInputStream|FileOutputStream|Socket|URL|openConnection|SharedPreferences|new Thread|\.wait\(|\.join\(|Thread\.sleep|getMessage\(|printStackTrace/.test(b),
+      `${sig} does no file/network/worker-wait work`);
+  }
+  const releaseAllBody = methodBody(src, 'public void releaseAll()');
+  ok(/closeCloudPanel\(\);/.test(releaseAllBody),
+    'releaseAll closes Cloud panel and clears prompt UI');
+  ok(!/padVisible\s*=/.test(releaseAllBody), 'releaseAll never resets padVisible');
+
+  // Controller: focus navigation, activation, close, long Select, clean quit.
+  const handleKeyBody = methodBody(src, 'public boolean handleKey(KeyEvent e)');
+  ok(/if \(cloudMenu\.open\)/.test(handleKeyBody)
+    && /cloudKey\(code\);/.test(handleKeyBody),
+    'open panel consumes physical keys through cloudKey');
+  ok(/CLOUD_SELECT_HOLD_MS/.test(handleKeyBody)
+    && /postDelayed\(cloudSelectLongRun/.test(handleKeyBody)
+    && /e\.getRepeatCount\(\) > 0/.test(handleKeyBody),
+    'non-run Select long-press timer at 600 ms with repeats ignored');
+  ok(/cloudSelectDown/.test(handleKeyBody) && /held\.put\(code, b\)/.test(handleKeyBody),
+    'short Select tap replayed; initial ACTION_DOWN withheld');
+  ok(/if \(code == KeyEvent\.KEYCODE_BUTTON_SELECT && stInRun == 0\)/.test(handleKeyBody),
+    'long Select shortcut gated out of a run');
+  ok(/boolean nav = code == KeyEvent\.KEYCODE_DPAD_UP[\s\S]{0,80}?KEYCODE_DPAD_DOWN;/
+    .test(handleKeyBody), 'D-pad repeat moves focus only (up/down)');
+  ok(prefix(handleKeyBody, 'if (cloudMenu.open)', 'NativeBridge.keyEvent(code, down ? 1 : 0);'),
+    'open Cloud panel consumes keys before game keyEvent');
+  const checkQuitBody = methodBody(src, 'private void checkQuit(int mask)');
+  ok(/BTN_START \| BTN_SELECT/.test(checkQuitBody)
+    && /cloudSelectDown/.test(checkQuitBody),
+    'Start+Select clean quit combo preserved incl. pending Select');
+  const cloudKeyBody = methodBody(src, 'private void cloudKey(int code)');
+  ok(prefix(cloudKeyBody, 'if (cloudMenu.modal())', 'cloudMenu.moveFocus(-1, cloudStatus)'),
+    'modal prompt branch blocks underlying focus/row handling');
+  for (const code of ['KEYCODE_DPAD_UP', 'KEYCODE_DPAD_DOWN', 'KEYCODE_DPAD_LEFT',
+    'KEYCODE_DPAD_RIGHT', 'KEYCODE_BUTTON_A', 'KEYCODE_BUTTON_B', 'KEYCODE_ENTER',
+    'KEYCODE_SPACE', 'KEYCODE_ESCAPE', 'KEYCODE_BACK']) {
+    ok(cloudKeyBody.includes(`KeyEvent.${code}`), `cloudKey maps ${code}`);
+  }
+  ok(/moveFocus\(-1, cloudStatus\)/.test(cloudKeyBody)
+    && /moveFocus\(1, cloudStatus\)/.test(cloudKeyBody)
+    && /adjustFocused\(-1, cloudStatus\)/.test(cloudKeyBody)
+    && /adjustFocused\(1, cloudStatus\)/.test(cloudKeyBody)
+    && /activateRow\(cloudMenu\.focus, cloudStatus\)/.test(cloudKeyBody)
+    && /promptMove\(-1\)/.test(cloudKeyBody) && /promptMove\(1\)/.test(cloudKeyBody)
+    && /promptConfirm\(\)/.test(cloudKeyBody) && /promptCancel\(\)/.test(cloudKeyBody),
+    'cloudKey drives focus, adjust, activate, prompt choice/confirm/cancel');
+  ok(/closeCloudPanel\(\);/.test(cloudKeyBody) && /runCloudAction\(cloudMenu\.promptCancel\(\)\)/.test(cloudKeyBody),
+    'B/Esc/Back closes panel or cancels prompt');
+  const handleMotionBody = methodBody(src, 'public boolean handleMotion(MotionEvent e)');
+  ok(/if \(cloudMenu\.open\)/.test(handleMotionBody)
+    && /TouchState\.cloudStickFocusDir\(/.test(handleMotionBody)
+    && /TouchState\.cloudStickAdjustDir\(/.test(handleMotionBody)
+    && /postDelayed\(cloudStickRepeatRun, TouchState\.CLOUD_STICK_REPEAT_MS\)/
+      .test(handleMotionBody),
+    'left stick focus repeat and horizontal adjust wired in handleMotion');
+  ok(/cloudStickRepeatRun/.test(src) && /cloudMenu\.moveFocus\(cloudStickFocusDir, cloudStatus\)/.test(src),
+    'stick repeat runnable moves focus while held');
+  ok(/if \(cloudMenu\.open\) NativeBridge\.setPad\(0, 0, 0, 0, 0, 0, 0\);/.test(src),
+    'game pad state zeroed while panel owns controller');
+  const detachBody = methodBody(src, 'protected void onDetachedFromWindow()');
+  ok(/cloudSelectLongRun/.test(detachBody) && /cloudStickRepeatRun/.test(detachBody),
+    'detach removes Cloud controller timers');
+
+  // Prompt modal + stale prompt + fixed strings (no raw error/token/account/path).
+  const cloudMenuBody = methodBody(src, 'static final class CloudMenu');
+  ok(/boolean modal\(\) \{ return open && promptId > 0; \}/.test(cloudMenuBody),
+    'prompt modal only with pending prompt id');
+  ok(/if \(id == lastResolvedPromptId\) return;/.test(cloudMenuBody),
+    'stale/resolved prompt ids ignored safely');
+  ok(/if \(!open \|\| modal\(\)\) return new int\[\]\{CLOUD_ACT_NONE\};/.test(cloudMenuBody),
+    'modal blocks underlying activation');
+  ok(/CLOUD_ACT_RESOLVE, id, choice/.test(cloudMenuBody)
+    && /CLOUD_ACT_RESOLVE, id, CLOUD_CHOICE_CANCEL/.test(cloudMenuBody),
+    'prompt confirm/cancel map to resolve action');
+  ok(/static String cloudStatusSummary/.test(src)
+    && /"Last: "/.test(src) && /"failed"/.test(src) && /"synced"/.test(src)
+    && /"disabled"/.test(src) && /"no_token"/.test(src)
+    && /"token_invalid"/.test(src) && /"Token: present"/.test(src)
+    && /"Token: invalid"/.test(src) && /"Token: not installed"/.test(src),
+    'status text uses fixed categories and presence-only token wording');
+  has(/"Keep phone", "Keep Steam", "Cancel sync"/, 'prompt choice labels fixed');
+  const allJava = src + '\n' + nativeSrc + '\n' + activitySrc;
+  ok(!/\/home\//.test(allJava), 'no /home paths in Cloud Java sources');
+  ok(!/\b(steamid|accountId|account_id|account)\b/i.test(allJava),
+    'no raw account identifiers in Cloud Java sources');
+  ok(!/steam-cloud-settings|steam-token\.txt|steam-cloud-backup/.test(allJava),
+    'no credential/settings/backup paths in Java UI');
+  ok(!/String\.valueOf\(e\)|getMessage\(\)|printStackTrace/.test(src),
+    'no raw exception strings in Java UI');
+}
+
 // ============================================================================
 // Java branch: compile ControlsView.java + generated temp driver, replay probes
 // ============================================================================
@@ -4567,7 +5889,8 @@ public final class TouchStateDriver {
     }
 
     private static String parse(String[] a, Map<String, TouchState.Stick> sticks,
-                                Map<String, TouchState.MenuWalk> walks) {
+                                Map<String, TouchState.MenuWalk> walks,
+                                Map<String, TouchState.CloudMenu> menus) {
         String op = a[0];
         if ("consts".equals(op)) return consts();
         if ("schema".equals(op)) return schemaConsts();
@@ -4809,6 +6132,156 @@ public final class TouchStateDriver {
         if ("dump".equals(op)) {
             return dump(stick(sticks, a[1]), Long.parseLong(a[2]));
         }
+        if ("cloudchiprect".equals(op)) return fmtArr(TouchState.cloudChipRect());
+        if ("cloudchipvisible".equals(op)) {
+            return b(TouchState.cloudChipVisible(Integer.parseInt(a[1])));
+        }
+        if ("cloudchiphit".equals(op)) {
+            return b(TouchState.cloudChipHit(Float.parseFloat(a[1]),
+                    Float.parseFloat(a[2]), Integer.parseInt(a[3])));
+        }
+        if ("cloudpanelrect".equals(op)) return fmtArr(TouchState.cloudPanelRect());
+        if ("cloudrowrect".equals(op)) {
+            return fmtArr(TouchState.cloudRowRect(Integer.parseInt(a[1])));
+        }
+        if ("cloudrowhit".equals(op)) {
+            return fmtArr(TouchState.cloudRowHit(Integer.parseInt(a[1])));
+        }
+        if ("cloudrowat".equals(op)) {
+            return Integer.toString(TouchState.cloudRowAt(Float.parseFloat(a[1]),
+                    Float.parseFloat(a[2])));
+        }
+        if ("cloudpromptrect".equals(op)) return fmtArr(TouchState.cloudPromptRect());
+        if ("cloudpromptoptrect".equals(op)) {
+            return fmtArr(TouchState.cloudPromptOptionRect(Integer.parseInt(a[1])));
+        }
+        if ("cloudpromptoptat".equals(op)) {
+            return Integer.toString(TouchState.cloudPromptOptionAt(
+                    Float.parseFloat(a[1]), Float.parseFloat(a[2])));
+        }
+        if ("cloudpromptresolve".equals(op)) {
+            return Integer.toString(TouchState.cloudPromptResolveChoice(
+                    Integer.parseInt(a[1])));
+        }
+        if ("cloudselectopens".equals(op)) {
+            return b(TouchState.cloudSelectOpens(Long.parseLong(a[1]),
+                    Integer.parseInt(a[2])));
+        }
+        if ("cloudstickfocus".equals(op)) {
+            return Integer.toString(TouchState.cloudStickFocusDir(Float.parseFloat(a[1])));
+        }
+        if ("cloudstickadjust".equals(op)) {
+            return Integer.toString(TouchState.cloudStickAdjustDir(Float.parseFloat(a[1])));
+        }
+        if ("cloudrowenabled".equals(op)) {
+            return b(TouchState.cloudRowEnabled(Integer.parseInt(a[1]),
+                    parseState(a[2])));
+        }
+        if ("cloudnextpolicy".equals(op)) {
+            return Integer.toString(TouchState.cloudNextPolicy(Integer.parseInt(a[1]),
+                    Integer.parseInt(a[2])));
+        }
+        if ("cloudgate".equals(op)) return TouchState.cloudGateReason(parseState(a[1]));
+        if ("cloudsynctext".equals(op)) return TouchState.cloudSyncText(parseState(a[1]));
+        if ("cloudpolicytext".equals(op)) {
+            return TouchState.cloudPolicyText(Integer.parseInt(a[1]));
+        }
+        if ("cloudtokentext".equals(op)) {
+            return TouchState.cloudTokenText(Integer.parseInt(a[1]));
+        }
+        if ("clouderrorcat".equals(op)) {
+            return TouchState.cloudErrorCategory(Integer.parseInt(a[1]));
+        }
+        if ("cloudresultcat".equals(op)) {
+            return TouchState.cloudResultCategory(Integer.parseInt(a[1]),
+                    Integer.parseInt(a[2]), Integer.parseInt(a[3]));
+        }
+        if ("cloudstatussummary".equals(op)) {
+            return TouchState.cloudStatusSummary(parseState(a[1]),
+                    a.length > 2 ? a[2] : "");
+        }
+        if ("cloudrowtext".equals(op)) {
+            return TouchState.cloudRowText(Integer.parseInt(a[1]), parseState(a[2]),
+                    a.length > 3 ? a[3] : "");
+        }
+        if ("cloudformat".equals(op)) {
+            return TouchState.cloudFormatEpoch(Long.parseLong(a[1]));
+        }
+        if ("cloudnew".equals(op)) {
+            menus.put(a[1], new TouchState.CloudMenu());
+            return "ok";
+        }
+        if ("cloudopen".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            m.open();
+            if (a.length > 2 && !a[2].isEmpty()) m.syncPrompt(parseState(a[2]));
+            return m.dump();
+        }
+        if ("cloudsync".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            m.syncPrompt(parseState(a[2]));
+            return m.dump();
+        }
+        if ("cloudfocus".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return Integer.toString(m.moveFocus(Integer.parseInt(a[2]),
+                    parseState(a[3])));
+        }
+        if ("cloudensure".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            m.ensureFocus(parseState(a[2]));
+            return Integer.toString(m.focus);
+        }
+        if ("cloudactivate".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return joinInts(m.activateRow(Integer.parseInt(a[2]), parseState(a[3])));
+        }
+        if ("cloudadjust".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return joinInts(m.adjustFocused(Integer.parseInt(a[2]), parseState(a[3])));
+        }
+        if ("cloudtap".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return joinInts(m.tap(Float.parseFloat(a[2]), Float.parseFloat(a[3]),
+                    parseState(a[4])));
+        }
+        if ("cloudpromptmove".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return Integer.toString(m.promptMove(Integer.parseInt(a[2])));
+        }
+        if ("cloudpromptconfirm".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return joinInts(m.promptConfirm());
+        }
+        if ("cloudpromptcancel".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return joinInts(m.promptCancel());
+        }
+        if ("cloudforceclose".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return joinInts(m.forceClose());
+        }
+        if ("cloudmodal".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return b(m.modal());
+        }
+        if ("clouddump".equals(op)) {
+            TouchState.CloudMenu m = menus.get(a[1]);
+            if (m == null) return "ERR nomenu";
+            return m.dump();
+        }
         return "ERR " + op;
     }
 
@@ -4816,13 +6289,14 @@ public final class TouchStateDriver {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         Map<String, TouchState.Stick> sticks = new HashMap<String, TouchState.Stick>();
         Map<String, TouchState.MenuWalk> walks = new HashMap<String, TouchState.MenuWalk>();
+        Map<String, TouchState.CloudMenu> menus = new HashMap<String, TouchState.CloudMenu>();
         StringBuilder out = new StringBuilder();
         String line;
         int n = 0;
         while ((line = in.readLine()) != null) {
             if (line.isEmpty()) continue;
             String[] a = line.split("\\t", -1);
-            out.append(n).append('\\t').append(parse(a, sticks, walks)).append('\\n');
+            out.append(n).append('\\t').append(parse(a, sticks, walks, menus)).append('\\n');
             n++;
         }
         System.out.print(out.toString());
@@ -4868,6 +6342,244 @@ function findAndroidJar() {
 function hasJavac() {
   const r = spawnSync('javac', ['-version'], { encoding: 'utf8' });
   return r.status === 0;
+}
+
+/*
+ * Compile-only Android API stubs used only when no android.jar is installed.
+ * TouchState/TouchStateDriver never invoke Android at runtime; these stubs
+ * let the JAVA branch compile and execute the real ControlsView.java logic
+ * instead of falling back to the JS mirror.
+ */
+function buildAndroidStubs() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'touch-state-android-'));
+  const srcRoot = path.join(tmp, 'src');
+  const classes = path.join(tmp, 'classes');
+  fs.mkdirSync(classes, { recursive: true });
+  const files = {
+    'android/content/Context.java': `package android.content;
+import android.content.res.AssetManager;
+import android.content.res.Resources;
+public class Context {
+    public Resources getResources() { return new Resources(); }
+    public java.io.File getFilesDir() { return new java.io.File("."); }
+    public AssetManager getAssets() { return new AssetManager(); }
+}`,
+    'android/content/res/Resources.java': `package android.content.res;
+public class Resources {
+    public android.util.DisplayMetrics getDisplayMetrics() { return new android.util.DisplayMetrics(); }
+}`,
+    'android/content/res/AssetManager.java': `package android.content.res;
+public class AssetManager {
+    public java.io.InputStream open(String name) throws java.io.IOException {
+        return new java.io.ByteArrayInputStream(new byte[0]);
+    }
+}`,
+    'android/util/DisplayMetrics.java': `package android.util;
+public class DisplayMetrics { public float density = 1f; }`,
+    'android/util/Log.java': `package android.util;
+public class Log {
+    public static int i(String tag, String msg) { return 0; }
+}`,
+    'android/graphics/Bitmap.java': `package android.graphics;
+public class Bitmap {
+    public int getWidth() { return 0; }
+    public int getHeight() { return 0; }
+}`,
+    'android/graphics/BitmapFactory.java': `package android.graphics;
+public class BitmapFactory {
+    public static Bitmap decodeFile(String path) { return null; }
+    public static Bitmap decodeStream(java.io.InputStream in) { return null; }
+}`,
+    'android/graphics/Canvas.java': `package android.graphics;
+public class Canvas {
+    public void drawCircle(float cx, float cy, float r, Paint paint) {}
+    public void drawRoundRect(RectF rect, float rx, float ry, Paint paint) {}
+    public void drawRect(RectF rect, Paint paint) {}
+    public void drawLine(float sx, float sy, float ex, float ey, Paint paint) {}
+    public void drawOval(RectF rect, Paint paint) {}
+    public void drawText(String text, float x, float y, Paint paint) {}
+    public void drawBitmap(Bitmap bitmap, Rect src, RectF dst, Paint paint) {}
+    public void drawPath(Path path, Paint paint) {}
+}`,
+    'android/graphics/Color.java': `package android.graphics;
+public class Color {
+    public static final int BLACK = 0xFF000000;
+    public static final int WHITE = 0xFFFFFFFF;
+}`,
+    'android/graphics/Paint.java': `package android.graphics;
+public class Paint {
+    public static final int ANTI_ALIAS_FLAG = 1;
+    public enum Style { FILL, STROKE }
+    public enum Align { LEFT, CENTER, RIGHT }
+    public enum Cap { BUTT, ROUND, SQUARE }
+    public enum Join { MITER, ROUND, BEVEL }
+    public Paint() {}
+    public Paint(int flags) {}
+    public void setColor(int color) {}
+    public void setStyle(Style style) {}
+    public void setTextAlign(Align align) {}
+    public void setTextSize(float size) {}
+    public void setStrokeWidth(float width) {}
+    public void setStrokeJoin(Join join) {}
+    public void setStrokeCap(Cap cap) {}
+    public void setAntiAlias(boolean aa) {}
+    public void setFilterBitmap(boolean filter) {}
+    public void setDither(boolean dither) {}
+    public void setTypeface(Typeface tf) {}
+    public void setAlpha(int alpha) {}
+    public int getAlpha() { return 255; }
+    public void setColorFilter(Object filter) {}
+}`,
+    'android/graphics/Path.java': `package android.graphics;
+public class Path {
+    public void reset() {}
+    public void moveTo(float x, float y) {}
+    public void lineTo(float x, float y) {}
+    public void close() {}
+}`,
+    'android/graphics/PorterDuff.java': `package android.graphics;
+public class PorterDuff {
+    public enum Mode { SRC_IN }
+}`,
+    'android/graphics/PorterDuffColorFilter.java': `package android.graphics;
+public class PorterDuffColorFilter {
+    public PorterDuffColorFilter(int color, PorterDuff.Mode mode) {}
+}`,
+    'android/graphics/Rect.java': `package android.graphics;
+public class Rect {
+    public Rect() {}
+    public void set(int left, int top, int right, int bottom) {}
+}`,
+    'android/graphics/RectF.java': `package android.graphics;
+public class RectF {
+    public RectF() {}
+    public void set(float left, float top, float right, float bottom) {}
+}`,
+    'android/graphics/Typeface.java': `package android.graphics;
+public class Typeface {
+    public static final Typeface MONOSPACE = new Typeface();
+    public static final Typeface DEFAULT_BOLD = new Typeface();
+    public static final int BOLD = 1;
+    public static Typeface create(Typeface family, int style) { return new Typeface(); }
+}`,
+    'android/os/Handler.java': `package android.os;
+public class Handler {
+    public Handler(Looper looper) {}
+    public boolean post(Runnable r) { return true; }
+    public boolean postDelayed(Runnable r, long delayMillis) { return true; }
+    public void removeCallbacks(Runnable r) {}
+}`,
+    'android/os/Looper.java': `package android.os;
+public class Looper {
+    public static Looper getMainLooper() { return new Looper(); }
+}`,
+    'android/os/SystemClock.java': `package android.os;
+public class SystemClock {
+    public static long uptimeMillis() { return 0L; }
+}`,
+    'android/view/InputDevice.java': `package android.view;
+public class InputDevice {
+    public static final int SOURCE_JOYSTICK = 0x01000010;
+    public static final int SOURCE_GAMEPAD = 0x00000401;
+}`,
+    'android/view/KeyEvent.java': `package android.view;
+public class KeyEvent {
+    public static final int ACTION_DOWN = 0;
+    public static final int ACTION_UP = 1;
+    public static final int KEYCODE_DPAD_UP = 19;
+    public static final int KEYCODE_DPAD_DOWN = 20;
+    public static final int KEYCODE_DPAD_LEFT = 21;
+    public static final int KEYCODE_DPAD_RIGHT = 22;
+    public static final int KEYCODE_DPAD_CENTER = 23;
+    public static final int KEYCODE_VOLUME_UP = 24;
+    public static final int KEYCODE_VOLUME_DOWN = 25;
+    public static final int KEYCODE_Q = 45;
+    public static final int KEYCODE_E = 33;
+    public static final int KEYCODE_R = 46;
+    public static final int KEYCODE_SPACE = 62;
+    public static final int KEYCODE_ENTER = 66;
+    public static final int KEYCODE_TAB = 61;
+    public static final int KEYCODE_ESCAPE = 111;
+    public static final int KEYCODE_BACK = 4;
+    public static final int KEYCODE_CTRL_LEFT = 113;
+    public static final int KEYCODE_BUTTON_A = 96;
+    public static final int KEYCODE_BUTTON_B = 97;
+    public static final int KEYCODE_BUTTON_X = 99;
+    public static final int KEYCODE_BUTTON_Y = 100;
+    public static final int KEYCODE_BUTTON_L1 = 102;
+    public static final int KEYCODE_BUTTON_R1 = 103;
+    public static final int KEYCODE_BUTTON_L2 = 104;
+    public static final int KEYCODE_BUTTON_R2 = 105;
+    public static final int KEYCODE_BUTTON_THUMBL = 106;
+    public static final int KEYCODE_BUTTON_THUMBR = 107;
+    public static final int KEYCODE_BUTTON_START = 108;
+    public static final int KEYCODE_BUTTON_SELECT = 109;
+    public int getKeyCode() { return 0; }
+    public int getAction() { return 0; }
+    public int getRepeatCount() { return 0; }
+}`,
+    'android/view/MotionEvent.java': `package android.view;
+public class MotionEvent {
+    public static final int ACTION_DOWN = 0;
+    public static final int ACTION_UP = 1;
+    public static final int ACTION_MOVE = 2;
+    public static final int ACTION_CANCEL = 3;
+    public static final int ACTION_POINTER_DOWN = 5;
+    public static final int ACTION_POINTER_UP = 6;
+    public static final int AXIS_X = 0;
+    public static final int AXIS_Y = 1;
+    public static final int AXIS_Z = 11;
+    public static final int AXIS_RZ = 14;
+    public static final int AXIS_RX = 12;
+    public static final int AXIS_RY = 13;
+    public static final int AXIS_HAT_X = 15;
+    public static final int AXIS_HAT_Y = 16;
+    public static final int AXIS_LTRIGGER = 17;
+    public static final int AXIS_RTRIGGER = 18;
+    public int getActionMasked() { return 0; }
+    public int getActionIndex() { return 0; }
+    public int getPointerCount() { return 0; }
+    public int getPointerId(int index) { return 0; }
+    public float getX(int index) { return 0f; }
+    public float getY(int index) { return 0f; }
+    public int getSource() { return 0; }
+    public float getAxisValue(int axis) { return 0f; }
+}`,
+    'android/view/Surface.java': `package android.view;
+public class Surface {}`,
+    'android/view/View.java': `package android.view;
+public class View {
+    public View(android.content.Context context) {}
+    public void setFocusable(boolean focusable) {}
+    public void setFocusableInTouchMode(boolean focusable) {}
+    public android.content.Context getContext() { return null; }
+    public android.content.res.Resources getResources() { return null; }
+    public int getWidth() { return 0; }
+    public int getHeight() { return 0; }
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {}
+    protected void onDraw(android.graphics.Canvas canvas) {}
+    public boolean onTouchEvent(MotionEvent event) { return false; }
+    protected void onAttachedToWindow() {}
+    protected void onDetachedFromWindow() {}
+    public void invalidate() {}
+}`,
+  };
+  const sources = [];
+  for (const rel of Object.keys(files)) {
+    const p = path.join(srcRoot, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, files[rel]);
+    sources.push(p);
+  }
+  const compile = spawnSync('javac', [
+    '-source', '8', '-target', '8', '-encoding', 'UTF-8',
+    '-d', classes, ...sources,
+  ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (compile.status !== 0) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    return null;
+  }
+  return { classes, tmp };
 }
 
 function runJavaBranch(androidJar, recorded) {
@@ -4954,8 +6666,13 @@ testMenuSwipeHoldBack(recorder);
 testMenuPageKeyAndSettle(recorder);
 testPausePaperGeometry(recorder);
 testMenuPerScreenRouting(recorder);
+testCloudMenuGeometry(recorder);
+testCloudMenuModel(recorder);
+testCloudMenuNavigation(recorder);
+testCloudMenuPromptFlow(recorder);
 testStaticJavaSource();
 testStaticActivitySource();
+testStaticCloudMenuSource();
 testStaticNoReferenceOffsets();
 
 if (failures.length) {
@@ -4977,11 +6694,26 @@ if (androidJar && javacOk) {
   }
   mode = `JAVA (compiled ControlsView.java + generated driver against ${androidJar})`;
   probes = javaResult.probes;
+} else if (javacOk) {
+  const stubs = buildAndroidStubs();
+  if (stubs) {
+    let javaResult;
+    try {
+      javaResult = runJavaBranch(stubs.classes, recorder);
+    } finally {
+      fs.rmSync(stubs.tmp, { recursive: true, force: true });
+    }
+    if (!javaResult.ok) {
+      console.error(javaResult.error);
+      process.exit(1);
+    }
+    mode = 'JAVA (compiled ControlsView.java + generated driver against generated compile-only Android API stubs; android.jar not found)';
+    probes = javaResult.probes;
+  } else {
+    mode = 'FALLBACK_JS_MIRROR (android.jar not found and stub compile failed; static Java checks passed)';
+  }
 } else {
-  const why = !javacOk
-    ? 'javac not found'
-    : `android.jar not found (checked ANDROID_HOME/ANDROID_SDK_ROOT and /home/caos/Android/platforms/android-37.0/android.jar)`;
-  mode = `FALLBACK_JS_MIRROR (${why}; static Java checks passed)`;
+  mode = 'FALLBACK_JS_MIRROR (javac not found; static Java checks passed)';
 }
 
 console.log(`MODE: ${mode}`);
