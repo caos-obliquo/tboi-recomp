@@ -4,6 +4,19 @@ The Android overlay (`android/java/org/tboi/recomp/ControlsView.java`) follows
 the touch model of
 [`chiikabu/the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac)
 with a touch-only HUD by default; R/CTL/STR/SEL are optional-pad controls.
+The Phase 2 implementation (floating sticks, item bar, local icon pack, direct
+menus, optional pad toggle) and the Phase 3 Cloud menu entry are shipped in
+code; on-device validation is still deferred to Task 4.2.
+
+Related docs:
+
+- [docs/touch-hud-spec.md](touch-hud-spec.md) — reference parity spec,
+  verified-offset policy and implementation mapping.
+- [docs/steam-cloud-menu.md](steam-cloud-menu.md) — Steam Cloud panel, failure
+  table, [no-adb mobile runbook](steam-cloud-menu.md#6-no-adb-mobile-only-runbook)
+  (§6) and version-mismatch caveat (§6.3).
+- [docs/steam-achievements.md](steam-achievements.md) — achievement local
+  tracking/backfill and verified-gated transport policy.
 
 ## Controls
 
@@ -31,15 +44,34 @@ with a touch-only HUD by default; R/CTL/STR/SEL are optional-pad controls.
   trinket, swap and twin hotspots as described above. R exists only on the
   optional pad and only in a run; the CTL, STR and SEL buttons exist only in
   the optional pad.
-- **Menus:** tap rows/buttons to select/confirm; swipe to step the cursor;
-  corner `< BACK` sends Esc. Non-run screens below id 2 send Enter
-  (`menuTap`); in-run touches bypass `menuTap`, and there is no cinematic gate
-  yet, so cutscene-to-Enter skipping is not implemented.
+- **Menus:** per-screen direct tapping (`TouchState.menuTap`): tap a row/button
+  to select and tap again to confirm (one-tap confirm when row pitch is
+  ≥ 40 CSS px, two-tap when closer); swipe steps the cursor once per 34 CSS px;
+  the `< BACK` sticker (10 CSS-px hit padding) or its corner sends Esc on lift;
+  two-finger tap also sends Esc. Pause paper and pause-options screens have
+  their own tap zones and row walks with the 14-press limit, 10-frame retry,
+  32-frame paper and 12-frame cursor settle guards; gated cursor fields fail
+  closed to generic confirm. Screen ids 2 (saves), 3 (main), 5 (character),
+  10 (options) and 16 (mods) have dedicated geometry; title confirms on any
+  tap, and other screens fall back to confirm. `stCinematic` stays false: no
+  verified 1.9.7.20 cinematic signal exists yet, so cutscene-to-Enter skipping
+  and HUD suppression during cutscenes are not implemented.
 - **Pad toggle icon:** a compact gamepad glyph is always visible (in menus and
   runs) to the right of the active corner/BACK sticker. Tapping it toggles the
   optional on-screen pad and it highlights while the pad is visible. The icon
   is checked before pad buttons, HUD hotspots, BACK, menu taps and sticks, so a
   tap on it never falls through to those controls.
+- **Cloud menu entry:** a compact `CLOUD` chip (`152..222 x 8..36`, 4 game-px
+  hit padding) is drawn/tappable only outside a run; it is checked after the
+  pad toggle and before pad buttons, bar/HUD hotspots, BACK sticker, menu taps
+  and sticks. Outside a run, holding physical Select for ≥ 600 ms opens the
+  Steam Cloud panel without forwarding the initial `ACTION_DOWN` (repeated
+  `ACTION_DOWN` ignored); a short Select tap is replayed as a 45 ms SELECT
+  press/release. While open, the panel consumes all touch/pad input (the clean
+  quit combo still works), a run transition closes it immediately, and the
+  chip/long-press are disabled in a run. See
+  [docs/steam-cloud-menu.md](steam-cloud-menu.md) and its
+  [no-adb runbook](steam-cloud-menu.md#6-no-adb-mobile-only-runbook).
 - **Optional on-screen pad (hidden by default):** `setPadVisible(boolean)` /
   `isPadVisible()` (default off) toggles a compact overlay exposing
   A/B/X/Y/L1/R1/STR/SEL/R/CTL with pressed feedback. Visibility persists in

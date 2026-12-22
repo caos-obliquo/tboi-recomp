@@ -1,9 +1,15 @@
 # Touch HUD reference-parity specification (Android)
 
-Status: **specification only** — Task 1.1 output. This document describes the
-touch model to port from [`chiikabu/the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac)
-onto the TBOI Recomp Android layer, plus the gaps in the current PR #21
-implementation. It does not change code or assets.
+Status: **reference-parity specification (Task 1.1) with Phase 2 implementation
+record**. Sections §1–§7 describe the browser reference and the
+verified-1.9.7.20.J514 offset policy; the implementation notes and §8 mapping
+record what shipped in Phase 2 (`ControlsView.java`/`TouchState`, local icon
+pack, direct menus, optional pad toggle) and what remains for on-device Task
+4.2. Game art stays local-only (see the art boundary below). Related docs:
+[`docs/touch-hud.md`](touch-hud.md),
+[`docs/steam-cloud-menu.md`](steam-cloud-menu.md) (Cloud menu and
+[no-adb mobile runbook](steam-cloud-menu.md#6-no-adb-mobile-only-runbook)) and
+[`docs/steam-achievements.md`](steam-achievements.md).
 
 Sources (read-only, pinned the-browsing-of-isaac checkout):
 
@@ -28,12 +34,14 @@ Pinned reference identity for every line citation below: this repository's
 Target payload: Repentance+ **1.9.7.20.J514** (unpacked PE sha256
 `b29ce1c1929fa263e492ed4131416f43253b71428693c59bb52926785fd79ace`).
 Current baseline: `docs/touch-hud.md` and
-`android/java/org/tboi/recomp/ControlsView.java` (PR #21).
+`android/java/org/tboi/recomp/ControlsView.java` (Phase 2/3 implementation;
+the Task 1.1 notes below originally inspected PR #21).
 
 Coordinate model: game picture is **480×270 game px** (rendered to 960×540).
 Game/HUD geometry below is in game px, mapped through the letterboxed viewport.
-Gesture constants in the browser reference are **CSS px**; see
-`TODO(Task-1.2)` conversions to Android dp/physical px.
+Gesture constants in the browser reference are **CSS px**; Android converts
+them through display density in `TouchState` (`density`-scaled css px), verified
+by `scripts/test_touch_state.mjs`.
 
 Art boundary: every atlas/sheet in §2 is derived at build/runtime **only from
 the user's own local game payload**. No game art, extracted atlas, or
@@ -136,10 +144,13 @@ does not flick between neighbours.
   card, trapdoor fall, nightmare — draw no HUD).
 - Menus, pause and death papers use direct menu handling instead of sticks.
 
-`TODO(Task-1.2):` CSS-px constants are browser CSS pixels. Define the Android
-equivalent (dp vs physical px, density factor) and verify on the target display
-in 4.2. Current PR #21 uses view-height fractions (`h × 0.11`, `h × 0.095`) and
-does not implement rim drag, reland, sector latching, or portrait rest.
+**Open (Task 4.2):** the Android implementation converts CSS-px constants
+through display density in `TouchState`/`ControlsView` (`density`-scaled css
+px) and verifies the math in `scripts/test_touch_state.mjs`; the manifest still
+locks landscape (`IsaacActivity` requests sensor landscape), so portrait
+rest/pad behavior remains reference-only pending the product decision. Floating
+sticks, rim drag, reland, sector latching and icon-to-stick conversion are
+implemented in Phase 2.
 
 ---
 
@@ -236,10 +247,11 @@ found):**
 - `who` is `'jacob'` for index 0 and `'esau'` for index 1; `planBar()` emits
   no trinket slots for any bar, single or twins (trinkets are HUD-corner
   hotspots only).
-- `TODO(Task-1.2):` confirm the shared-bomb rule vs 1.9.7.20 (literal
-  reference checks only `players[0]` bomb counters; a golden flag on Esau alone
-  would not light the bomb slot) and whether it is intended parity or a
-  reference quirk to preserve.
+- The Phase 2 implementation confirms the shared-bomb rule from the reference:
+  the twins bomb slot is shown when `players[0]` (Jacob's) bombs > 0 or golden
+  flag is set, and placed before Esau's slots; a golden flag only on Esau does
+  not light the slot. This preserves the reference quirk rather than
+  inventing different behavior.
 
 **Slot art/layout inside the 44×36 cell:**
 
@@ -336,7 +348,7 @@ the user-owned payload: ALL active-item icons from `items.xml`
 fronts (`hud-cardfronts.png` + `hud.json` `fronts` map). A missing asset entry
 is a build error. Task 1.3 (`8e7358d`) implements this generator; outputs go
 to ignored `android/build/hud-assets` (never committed, never packed into the
-APK). The runtime pack loader and vector fallback below are upcoming Task 2.2.
+APK). The runtime loader and vector fallback shipped in Phase 2 (see below).
 
 Data details:
 
@@ -386,23 +398,28 @@ Data details:
   `bombs {sheet, bomb, goldenBomb}`, `marks {sheet, pause, twin, back}`,
   `chargebar {...}`, `font {fnt, png}`.
 
-**Android requirement (pack generation implemented in Task 1.3; runtime
-consumption upcoming Task 2.2):** resolve these only from the user's local
-game payload, never committed or packed. Task 1.3 (`8e7358d`) adds
-`scripts/make_hud_assets.py`, which reads the payload archive names/resource
-keys above into ignored `android/build/hud-assets`, and
-`scripts/device-install.sh`, which pushes the pack to app-internal
-`files/game/hud-assets`. `ControlsView.java` has no runtime pack loader yet
-and always draws vector `drawHud`/`drawBar`; Task 2.2 adds runtime loading.
-Once loaded, if the pack is absent, sheets are missing, or decoding fails,
-keep the game playable with the vector fallback (panels/labels for slots and
-HUD controls, no crash), and log once. In particular, the reference's
-`backOn()` requires `art.ready && hud.marks.back`, so with missing payload art
-the reference shows **no** BACK sticker; when art is unavailable, Android's
-Task 2.2 vector fallback draws a corner `< BACK` sticker with the same
-placement, hit box and Escape action as §3.4 (an Android vector-fallback
-divergence from the art-dependent reference), while two-finger tap and
-Android back remain active. Do not copy any art into the repo for tests.
+**Android implementation (generator in Task 1.3, runtime loader shipped in
+Phase 2):** resolve these only from the user's local game payload, never
+committed or packed. `scripts/make_hud_assets.py` reads the payload archive
+names/resource keys above into ignored `android/build/hud-assets`, and
+`scripts/device-install.sh` pushes the pack to app-internal
+`files/game/hud-assets`. `ControlsView.ensureHudAssets()` calls
+`HudAssets.load()` once at construction; it requires format `isaac-touch-hud-2`
+and all sheets plus the BMFont to exist, decode and parse (all-or-nothing).
+When loaded, the HUD uses the pack for active-item icons and swap badges,
+pocket card fronts/frames and pill frames, bomb/golden-bomb art, pause/twin/
+BACK marks, charge-bar cells and the BMFont bomb count; per-art guards fall
+back to vector drawing when a cell or icon is missing. If the pack is absent,
+invalid, or decoding fails, the game stays playable with the vector fallback
+(panels/labels/shape icons for slots and HUD controls, no crash), logs
+`[touch] HUD asset pack unavailable at files/game/hud-assets; using vector
+fallback` once. The reference's `backOn()` requires `art.ready &&
+hud.marks.back`, so with missing payload art the reference shows **no** BACK
+sticker; when art is unavailable, Android's vector fallback draws a corner
+`< BACK` sticker with the same placement, hit box and Escape action as §3.4
+(an Android vector-fallback divergence from the art-dependent reference),
+while two-finger tap remains active. Android system-back handling is still not
+implemented. Do not copy any art into the repo for tests.
 
 ---
 
@@ -449,8 +466,9 @@ cursor moved = 12 frames.
 - `confirm()` waits for paper settle then sends the confirm key (`enter`)
   without moving the cursor.
 
-`TODO(Task-1.2):` stage scale on Android must be derived from the letterboxed
-picture width vs drawable width; document the mapping in the harness.
+**Implemented:** Android derives the stage scale from the letterboxed picture
+width vs the drawable (`stageScaleCss` in `ControlsView.java`) and the harness
+uses the same CSS-px stage-scale conversion (`scripts/test_touch_state.mjs`).
 
 ### 3.3 Swipe
 
@@ -473,7 +491,8 @@ picture width vs drawable width; document the mapping in the harness.
   **no** sticker. When art is unavailable, Android's vector fallback draws a
   corner `< BACK` sticker with the same placement, hit box and Escape action as
   below (an Android vector-fallback divergence from the art-dependent
-  reference), while two-finger tap and Android back remain active.
+  reference), while two-finger tap remains active; Android system back is not
+  wired yet.
 - Placement: landscape `x = stage.x + 6 × scale`, `y = stage.y + 6 × scale`,
   `w = max(52, (source width / 2) × scale)`, height preserves the trimmed
   aspect. Portrait: `w = clamp(60, innerWidth × 0.18, 84)` css px, `x = 12`,
@@ -482,11 +501,12 @@ picture width vs drawable width; document the mapping in the harness.
   cancelled.
 - **Two-finger tap:** if the second pointer touches down and lifts without
   moving in `< 400 ms`, emit Escape and cancel any walk.
-- **Android back:** browser reference arms a history entry when in game, in a
-  non-title menu, or paused-in-run; popstate emits Escape. On Android the
-  system back gesture/button should map to the same Escape action while the
-  touch layer is active, and must not exit the app mid-run. `TODO(Task-1.2):`
-  define the Android back-dispatcher behavior (Activity level, predictive back).
+- **Android back:** the browser reference arms a history entry when in game, in
+  a non-title menu, or paused-in-run; popstate emits Escape. Android system
+  back dispatch is **not wired yet**: `ControlsView`/`IsaacActivity` do not map
+  `KEYCODE_BACK`/predictive back to Escape, so the Activity's default back
+  behavior remains in force until a later task defines the Activity-level
+  dispatcher. Touch users have the BACK sticker and two-finger tap.
 
 ### 3.5 Per-screen layouts (game px, 480×270 picture)
 
@@ -501,7 +521,9 @@ CHALLENGES 7, STATS 9, OPTIONS 10, MODS 16, ONLINE 19.
 | **Options (10)** | Only x `120..365`; scroll `= (menu.viewY finite ? viewY : −1080) + 1080`; row `= round((gy − 72 − scroll) / 20)`; valid rows `0..22` (23 rows, 20 px pitch). If row ≠ options cursor: walk up/down to row, no confirm. If row = cursor: row 0 (`CONTROLS`) confirms; other rows send `left` when `gx < 262`, else `right`. |
 | **MODS (16)** | Tab paper `x 270..415, gy < 80` → `Tab` (PRESS TAB TO ENABLE MODS). List paper `x 70..320, y 20..240` → confirm (`enter` on the game's current cursor, which swipe moves). **Precedence:** the Tab paper is checked **before** the list paper, so the overlap x `270..320`, y `20..80` sends `Tab` (`touch_controls.mjs:616-617`). No per-row direct hit geometry in the reference. |
 | **Character select (5)** | Seed entry open: tap `x 140..320, gy < 140` re-summons keyboard, any other tap sends Escape. Seed name paper `x 340..475, y 30..105` → `Tab` then focus the hidden input (keyboard must open inside the user tap). Difficulty column `x 350..480, y 112..200`: `target = clamp(round((gy − 136) / 21), 0, 3)` (rows start y=136, 21 px pitch); walk difficulty up/down only, no confirm. Lower-left `gx < 120, gy ≥ 205` → Escape. Centre confirm `x 205..275, y 60..175` → confirm (`enter`). Left arrow `x 120..205, y 40..200` → `left`; right arrow `x 275..350, y 40..200` → `right`. |
-| **Challenges (7), Stats (9), Online (19)** | No specialised geometry in `touch_controls.mjs`: taps fall through to generic confirm (`enter`), swipes send arrows, BACK sticker is shown. `TODO(Task-1.2):` if parity demands row tapping on these papers, measure their row boxes and extend the harness; do not invent geometry. |
+| **Challenges (7), Stats (9), Online (19)** | No specialised geometry in `touch_controls.mjs`: taps fall through to generic confirm (`enter`), swipes send arrows, BACK sticker is shown. **Open (Task 4.2):** if parity demands row tapping on the challenges/stats/
+online papers, measure their row boxes and extend the harness; do not invent
+geometry. They currently fall back to generic confirm (`enter`). |
 | **Pause paper, state 1** | Rows (bottom-centre) y = `188, 208, 226, 245` (OPTIONS, MY STUFF!, RESUME GAME, EXIT GAME), 19 px pitch; nearest within 13 px; `chooseRow` pitch 19 game px. A tap well clear of the paper (`gx < 140` or `gx ≥ 365` or `gy < 150`) → Escape (resumes); near margin x `140..165` or `340..365` does nothing; rows live x `165..340`. If the pause state cannot be read, the tap sends confirm (reference fallback `confirm()`). |
 | **Pause options, state 2** | A tap outside the paper (`gx < 105` or `gx ≥ 380`) → Escape (back to pause paper); `gx` in `105..135` or `350..380` does nothing; usable x `135..350`. Row `= round((gy − 72 − pause.optionsScroll) / 23)` (23 px pitch); `row < 0` does nothing. If row ≠ options cursor: walk up/down to row, no confirm. If row = cursor: row 0 (`CHANGE CONTROLLER`) confirms; other rows send `left` if `gx < 262`, else `right`. Other pause states (`state !== 1 && !== 2`) → Escape. |
 | **Cutscene** | A tap emits `enter` to skip (before page hook and menu tap). No HUD hotspots or bar are active during a cinematic. |
@@ -527,9 +549,9 @@ when `deckH < STICK_RADIUS × 2 + 60` (164 css px); otherwise centre
 with hit radius 1.7 × 52 = 88.4 css px. Holding steers the game cursor (deadzone
 0.4, release 0.3, hold 10°; initial repeat 380 ms, subsequent 130 ms) by
 emitting direction keys; a press that neither moves nor exceeds 450 ms
-confirms. Hidden for cutscenes, mod browser and seed entry. Android PR #21
-currently locks landscape; portrait support is `TODO(Task-1.2)` / product
-decision.
+confirms. Hidden for cutscenes, mod browser and seed entry. The Android
+manifest/Activity still locks sensor landscape; portrait support remains the
+portrait support decision (Task 4.2; landscape-only for now).
 
 ---
 
@@ -647,19 +669,24 @@ From `android/android_input.c` / `ControlsView.java`:
   both analog sticks; keyboard key events go through the Android keycode →
   Win32 VK/scancode ring queue delivered once per presented frame in order.
   Physical pad/keyboard remains active while the optional touch pad is off.
-- **Optional on-screen pad (target contract):**
+- **Optional on-screen pad (shipped contract):**
   - Default **off**. The reference has no visible buttons by default; the TBOI
-    Recomp HUD must not show a permanent button overlay unless the user enables
+    Recomp HUD does not show a permanent button overlay unless the user enables
     the optional pad toggle.
-  - When enabled, it exposes A/B/X/Y, L1/R1, STR, SEL, R, CTL with pressed
+  - When enabled, it exposes A/B/X/Y, L1/R1, STR, SEL, CTL and R with pressed
     feedback. R is available **only during a run** (and only when the pad is
-    enabled); CTL, STR and SEL exist **only** in this optional pad. Do not show
-    or fire those keys from the default HUD.
-  - STR+SEL still quits cleanly (also pushing Steam Cloud saves) and must
-    latch once per combo until the combo releases. The clean-quit check uses
-    the combined pressed mask (touch + physical).
-  - `TODO(Task-1.2):` define toggle persistence/placement, whether CTL is also
-    run-gated, and verify the 1.9.7.20 input/pause states needed for gating.
+    enabled); CTL, STR and SEL exist **only** in this optional pad and are
+    never shown/fired from the default HUD.
+  - A compact always-visible gamepad toggle glyph (`padToggleRect` game px
+    `116..146 x 8..36`, highlighted while enabled) toggles the pad; it is
+    checked before pad buttons, HUD hotspots, BACK, menu taps and sticks.
+    Visibility persists in app-private SharedPreferences `isaac_touch` /
+    `pad_visible` (default `false`), restored by `IsaacActivity.onCreate` and
+    written on `onPause`. A hidden pad draws no buttons and routes no pad
+    touches; physical pad/keyboard input (source 1) continues regardless.
+  - STR+SEL still quits cleanly (also pushing Steam Cloud saves when Sync is on)
+    and latches once per combo until the combo releases. The clean-quit check
+    uses the combined pressed mask (touch + physical).
 - **Haptics (reference):** vibration follows Options → RUMBLE. The detector
   emits screen-shake rise (`strength` = shake timer), damage-cooldown rise
   (`strength` = cooldown) and collectible-count rise (`strength` = count gain);
@@ -672,33 +699,31 @@ From `android/android_input.c` / `ControlsView.java`:
   "strongest wins and does not restart a weaker running vibration"
   (`touch_game.mjs` ~203-204) is intent only: no state tracks a running
   vibration, so a weaker frame pattern is not suppressed.
-  `TODO(Task-1.2):` define/verify the running-vibration behavior on Android.
-  A 10 ms buzz accompanies hotspot/back/pad presses, 20 ms on hold fire.
-  `TODO(Task-1.2):` the 1.9.7.20 Rumble/shake/cooldown fields are not in the
-  verified offset table; verify before enabling.
+  **Open (Task 4.2):** running-vibration behavior is not implemented on
+  Android yet; add only after the 1.9.7.20 Rumble/shake/cooldown fields receive
+  verified table evidence (currently not in the verified offset table and kept
+  gated). No haptic feedback is emitted by the current HUD.
 
 ---
 
-## 6. Current implementation gaps vs the browsing reference
+## 6. Phase 2/3 implementation status vs the browsing reference
 
-Task 1.1 baseline inspected `docs/touch-hud.md` and
-`android/java/org/tboi/recomp/ControlsView.java` (+ `NativeBridge`,
-`android_jni.c`). Updated for Task 1.2 (`3f4cbe2`: verified/gated 1.9.7.20
-schema, 142 ints) and Task 1.3 (`8e7358d`: local HUD-pack generator and
-device-install push; no runtime loader yet).
+The table below records what shipped in Phase 2/3 (`ControlsView.java` +
+`TouchState`, `NativeBridge.java`, `android_jni.c`, `scripts/make_hud_assets.py`)
+versus the Task 1.1 reference notes. On-device validation is still Task 4.2.
 
-| Area | Browsing reference (§) | Current code | Target gap to close |
+| Area | Browsing reference (§) | Shipped implementation | Remaining / gated |
 |---|---|---|---|
-| Floating sticks | Appear under thumb; rim-drag base; sector-latched 8-way move / 4-way fire; fire reland 1.2 s / 65 px; fade on lift; portrait rest (§1) | Always-drawn circle only while a thumb is in the lower corners; base fixed at touch anchor, no rim drag, no reland; raw analog offsets, no sector latch; landscape-locked; no portrait rules | Implement pointer ownership, base clamping/drag, sector tables, reland, portrait/landscape visibility |
-| Item bar | 44×36 game-px slots at 4× art, 16 px corner badges; local game art icons, card fronts, bomb pickup + BMFont count, 16×32 charge bar/notches (§2.3–2.4) | Rounded vector panels with text: `ITEM`, `ITEM2`, `CARD`/`PILL`/`ACT`, `TRK`, `TRK2`, `BOMB`/`GOLD`, `#id`, `charge/max`, `xNN`; trinket/trinket2 and swap items consume full slots; no runtime icon/atlas loader (local pack generator/device push exist from `8e7358d`) | Replace text layout with the slot/badge geometry, twin/shared-bomb ordering, and runtime atlas loading from the user payload with vector fallback (upcoming Task 2.2) |
-| HUD overlay | Invisible hit zones over real HUD; real pause/twin marks (half-size paper glyphs); map hold/latch, pocket/trinket hold semantics; twin mark (§2.1–2.2, §4) | Painted vector panels always drawn during a run: `MAP`, `II`, `ACT`, `TRK`, `CARD`/`PILL`; no twin mark/hotspot; no pause-paper or cutscene special cases; hit boxes hard-coded to old fixed rectangles | Draw only reference marks where needed; remove permanent panels; add twin mark and pause/options/cutscene routing |
-| Direct menus | Row-tap select vs confirm with 40 css px thumb threshold; cursor walk via game cursor reading (10-frame retry wait, 14 max, skip disabled rows); 34 css px swipe steps; BACK sticker art; two-finger tap; per-screen layouts incl. pause paper/options; seed keyboard focus (§3) | `menuTap` queues fixed D-pad/Enter pulses (`pulseKey` 45 ms, `queueStep` 95 ms, hard-coded repeats) for title/file/main/character/options only; no row-walk cursor read, no two-tap threshold, no swipe cursor loop, no BACK art (painted `< BACK`), no pause paper or pause options tap mapping, no seed keyboard, MODS/CHALLENGES/STATS/ONLINE fall to generic Enter | Implement direct tapping, row-walk, swipes, per-screen layouts, BACK sticker and back handling; match reference thresholds |
-| Cutscene | Tap emits `enter` skip; no HUD/bar/hotspots during cinematic (§3.5) | Generic Enter path only where menuTap maps screen; no cinematic flag/HUD suppression | Add explicit cinematic gate for bar/hotspots/taps |
-| Portrait / menu pad | Resting sticks in deck, portrait menu pad with repeat and tap-confirm, deck bar layout (§1.2, §3.5) | Manifest locks sensor landscape; no deck layouts | Decide/support portrait; otherwise document landscape-only scope |
-| Controller coexistence | No on-screen buttons by default; optional pad is a separate opt-in (§5.2) | 10 labeled circles (A/B/X/Y/L1/R1/STR/SEL/R/CTL) always drawn; R sends a key at any time; no pad toggle | Default to touch-only; optional pad toggle default off; gate R to in-run and CTL/STR/SEL to the optional pad; keep physical pad/keyboard coexistence |
-| Haptics | Rumble-gated vibration (§5.2) | None | Add once Rumble/shake/cooldown offsets receive 1.9.7.20.J514 evidence (remain gated) |
-| State snapshot | Needs players list/types, twin role, pause state/cursor/options scroll, menu screen/cursor/viewY/difficulty/seed entry, options HUD offset/rumble/twin controls, active charge type/max (§7) | Task 1.2 (`3f4cbe2`) replaced the 20-int reader with schema v1: 142 ints (`NativeBridge.STATE_LEN`), player count and up to 4 validated pointers, per-player 4 active slots (id/charge/16-bit max), 4 pocket slots, 2 trinkets, bombs/golden, screen id and inferred in-run, plus capability bits; player type/dead, active charge flags, menu/pause cursors, HUD offset/rumble/better-twins are fixed gated slots (0, capability clear) | Wire twin/pause/menu/options consumers once gated fields receive 1.9.7.20.J514 instruction evidence; keep reads bounded (`android_guest_ok`, `0x1bab0` Game span, `0x17c0` player span, `<=16`-byte vector, 142-int output) |
-| Offsets | 1.9.7.17 reference offsets are reference-only; 1.9.7.20 verified table in `docs/touch-hud.md` | Task 1.2 (`3f4cbe2`) implemented and re-verified the table in `android_jni.c`/`NativeBridge.java`; 16-bit max-charge read and screen-id inference are documented with PE evidence in `docs/touch-hud.md` (numeric screen ids remain reference-derived); gated fields never access guest memory; no 1.9.7.17 constants used | Add instruction evidence for gated fields before reading them; never copy 1.9.7.17 constants |
+| Floating sticks | Appear under thumb; rim-drag base; sector-latched 8-way move / 4-way fire; fire reland 1.2 s / 65 px; fade on lift; portrait rest (§1) | Pointer ownership, density-scaled base clamp, rim-drag, sector latch/hysteresis, 1200 ms/65 px fire reland, fade on lift, icon-to-stick conversion (`TouchState.Stick`/`startStick`) | Portrait rest/menu pad not enabled (manifest locks sensor landscape); on-device feel in Task 4.2 |
+| Item bar | 44×36 game-px slots at 4× art, 16 px corner badges; local game icons, card fronts, bomb pickup + BMFont count, 16×32 charge bar/notches (§2.3–2.4) | `barPlan` slot/badge ordering (single/twins shared bomb from players[0], swap badges only non-twins), `barHit` padding, charge fill/notches, local `isaac-touch-hud-2` loader (`HudAssets`/`HudManifest`/`HudFont`) with vector fallback | Real-art rendering check on device (Task 4.2); no art committed |
+| HUD overlay | Invisible hit zones over real HUD; real pause/twin marks; map hold/latch, pocket/trinket hold; twin mark (§2.1–2.2, §4) | `hudLayout(o)` hit zones, mark growth/priority, map hold/latch, active/pocket/trinket/twin hotspots, twin/pause marks (pack art or vector), no permanent panels; gated cursor/pause fields fail closed | Cutscene HUD suppression waits for a verified 1.9.7.20 cinematic signal |
+| Direct menus | Row-tap select vs confirm ≥40 CSS px; cursor walk (10-frame retry, 14 max, skip disabled rows); 34 CSS px swipes; BACK sticker; two-finger tap; per-screen layouts incl. pause paper/options; seed keyboard (§3) | `menuTap` per-screen geometry (title/saves/main/options/mods/character, generic confirm), row walk with retry/limit/opposite-key abort, `rowTapConfirms`, `swipeDirection`, BACK lift/Esc sticker, two-finger tap, pause paper/options, paper/cursor settle guards | Android system-back dispatcher and which-screen seed keyboard are not wired; challenges/stats/online have no specialised row geometry (generic confirm) |
+| Cutscene | Tap emits `enter` skip; no HUD/bar/hotspots during cinematic (§3.5) | `stCinematic` stays false (no verified 1.9.7.20 source); HUD/menu otherwise follow screen state | Add verified cinematic signal before enabling skip/suppression |
+| Portrait / menu pad | Resting sticks in deck, portrait menu pad with repeat and tap-confirm, deck bar layout (§1.2, §3.5) | Landscape-locked manifest; reference layout documented only | Portrait support/product decision open; verify on device 4.2 |
+| Controller coexistence | No on-screen buttons by default; optional pad is a separate opt-in (§5.2) | Touch-only default; compact pad toggle persisted (`isaac_touch`/`pad_visible`, default off); optional pad A/B/X/Y/L1/R1/STR/SEL/CTL plus R in-run only; hidden pad routes nothing; physical pad/keyboard source 1 independent; STR+SEL clean-quit latch | Physical pad/ROG/Bluetooth and audio checks in Task 4.2 |
+| Haptics | Rumble-gated vibration (§5.2) | None | Rumble/shake/cooldown offsets remain gated until 1.9.7.20.J514 evidence |
+| State snapshot | Players/types, twin role, pause/menu cursors/scroll, HUD offset/rumble/better-twins, active flags (§7) | Schema v1 142 ints (`NativeBridge.STATE_LEN`) wired through `TouchState` for verified groups; guarded bounds (`android_guest_ok`, `0x1bab0` Game span, `0x17c0` player span, <=16-byte vector); gated fields (player type/twin role, pause/menu/options, HUD offset/rumble/better-twins, active flags) stay fixed zero slots behind capability bits | Add PE instruction evidence for gated fields before reading them; never copy 1.9.7.17 offsets |
+| Offsets | 1.9.7.17 reference offsets are reference-only; 1.9.7.20 verified table in `docs/touch-hud.md` | `android_jni.c`/`NativeBridge.java` implement only the verified 1.9.7.20.J514 table (16-bit max charge, screen-id inference, numeric ids reference-derived); `scripts/test_touch_state.mjs` static-checks no 1.9.7.17 constants | Add instruction evidence for gated fields before reading them |
 
 ---
 
@@ -773,18 +798,17 @@ inference/menu routing and are not PE-verified enum semantics.
 | §3 Menus | Direct pointer handler, row walk, swipe, BACK, per-screen layouts, pause/cutscene, back dispatch | Frame-stepped walk simulations against table geometries incl. disabled-row stop, 2-tap vs 1-tap at 39.9/40 css px pitch, swipe step anchor, paper settle guards; per-screen hit tables | **Deferred to Task 4.2** |
 | §4 Twins | Player list/type read, twin role, HUD mark, twin action table, bar ordering | Twin action matrix for both `betterTwins` values; twin/single/forgotten/soul role vectors; shared-bomb ordering; badge/hotspot disabling semantics | **Deferred to Task 4.2** |
 | §5 Input/coexistence | Frame-paced key queue, source 0/1 combine, optional pad toggle/gating, haptics | Chord queue unit tests (modifier + action ordering, release edge, owner refcount), combine `pick` for negative axes/ties/deadzone, quit latch; optional pad default-off and R gating tests | **Deferred to Task 4.2** |
-| §6 PR #21 gaps | Gap burn-down; parity acceptance checklist | Diff checklist vs §1–§5 harness vectors | **Deferred to Task 4.2** |
+| §6 PR #21 gaps | Phase 2 closed the stick/bar/menu/pad gaps; residual scope below | Harness covers the closed areas; residual items are not asserted by a device | **Deferred to Task 4.2** |
 | §7 Offsets | Task 1.2 (`3f4cbe2`) verified/gated 1.9.7.20 offsets and schema v1 (142 ints); remaining fields stay gated until PE evidence | Reader tests with guarded invalid pointers; no 1.9.7.17 addresses present | **Deferred to Task 4.2** |
 
-Open verification/implementation items: CSS-px→Android unit conversion and
-stage scale; PE evidence for the gated 1.9.7.20 parity fields; player-type/
-pocket-kind/screen-id enum confirmation; shared-bomb twin rule; challenges/
-stats/online row geometry (not in reference); optional pad toggle
-persistence/gating details; Android back dispatcher; haptics offsets; portrait
-support decision; frame pacing mapping; runtime HUD-pack loader/fallback
-(upcoming Task 2.2). Task 1.2 (`3f4cbe2`) completed the offset/schema
-verification and gating, and Task 1.3 (`8e7358d`) completed local pack
-generation and device-install push. Remaining `TODO(Task-1.2)` markers in
-§§1–5 are historical labels for open verification items not covered by that
-commit. On-device validation (touch feel, real art, controller coexistence,
-haptics) is deferred to Task 4.2.
+Residual open items after Phase 2/3: PE evidence for the gated 1.9.7.20 parity
+fields (player type/twin role, pause/menu cursors, HUD offset/rumble/better
+twins, active flags) and enum confirmation; Android back dispatcher; haptics;
+cutscene HUD suppression/cinematic gate; portrait support decision; specialised
+challenges/stats/online row geometry (not in reference). Phase 2 shipped the
+touch redesign, icon pack + vector fallback, optional pad toggle/gating and
+`scripts/test_touch_state.mjs`; Phase 3 shipped the Steam Cloud menu entry and
+[no-adb runbook](steam-cloud-menu.md#6-no-adb-mobile-only-runbook) plus
+achievement local tracking (`docs/steam-achievements.md`). On-device validation
+(touch feel, real art, controller coexistence, haptics) is deferred to Task
+4.2.

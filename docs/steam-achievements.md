@@ -8,6 +8,18 @@ lifecycle wiring, injectable publish transport and deterministic tests
 been written to Steam: network publishing is default-off behind an unverified
 transport gate, and the live probe is deferred to Task 4.2 / issue #8.
 
+Implementation status (2026-12-22): the native parser/queue, JNI lifecycle
+hooks and default-off verified-gated transport interface in
+`android/android_achievements.c/.h`, `android/android_jni.c` and
+`scripts/test_achievements.py` are shipped (40 offline deterministic tests,
+wired into `.github/workflows/ci.yml` with `py_compile` and execution). No
+transport is installed by default, so every flush stays local-only /
+`deferred-unverified` until a live probe is recorded here. The Steam Cloud
+control menu and its [no-adb mobile runbook](steam-cloud-menu.md#6-no-adb-mobile-only-runbook)
+/ [version-mismatch caveat](steam-cloud-menu.md#63-version-mismatch-caveat-older-pc-builds-vs-verified-android-build)
+are documented separately in `docs/steam-cloud-menu.md`; achievement tracking
+continues offline even when Cloud sync is off or no token is installed.
+
 No token value, raw account identifier, phone serial, or personal absolute path
 is recorded here. Game-derived definitions and local save bytes are inspected
 locally only and remain untracked (`.gitignore:2-12`).
@@ -227,15 +239,20 @@ The spike observed the PC-imported local staging slot 1
 
 - Tainted Lost: local XML id `484`, definition text
   `You unlocked "The Lost"`, `steam_name` `The Baleful`.
-- The Lamb achievements: local XML ids `41`, `348`, `221`, `239`; Task 3.2 must
-  resolve each id's `steam_name` from the local definitions, not from a
-  hand-written list.
+- The Lamb achievements: local XML ids `41`, `348`, `221`, `239` (several
+  separate Lamb rows, not one name). The implementation resolves each id's
+  `steam_name` from the local definitions at backfill time — Task 3.2 has no
+  hand-written Lamb list. The synthetic test definitions name these rows
+  `Synthetic Lamb One`..`Synthetic Lamb Four` for ids `41`, `221`, `239`, `348`;
+  no real definition text is stored in code or tests.
 
 Backfill includes these achievements **only when the device's own validated
 local state records their unlock bytes as `1`**. Because the spike's slot-1
 state is a PC-imported staging copy, a phone with no imported slot-1 save (or
 with slot 2 locked) must not enqueue them; the player re-earns them locally.
 No `588/642` count or snapshot is copied into code, docs tests or the queue.
+Unstaged/absent Lamb rows and any id whose definition is missing from the local
+payload are skipped; nothing is guessed or fabricated.
 
 ### 5.4 Idempotency, deduplication and retry
 
@@ -278,8 +295,11 @@ No `588/642` count or snapshot is copied into code, docs tests or the queue.
 
 ### 5.6 Version-mismatch caveat
 
-The older laptop build or a phone build whose payload is not fully updated can
-have different definitions or save state:
+The verified Android target is **1.9.7.20.J514** (unpacked PE sha256
+`b29ce1c1929fa263e492ed4131416f43253b71428693c59bb52926785fd79ace`). An older
+laptop PC build (for example the 1.9.7.17 reference build) or a phone build
+whose payload is not fully updated can have different definitions or local
+save state:
 
 - Definition counts already differ by archive in the spike (`afterbirthp.a`
   641, `afterbirth.a` 276, `config.a` 179); a build may not contain the same
@@ -301,7 +321,12 @@ have different definitions or save state:
 
 ---
 
-## 6. Implementation plan for Tasks 3.2–3.4
+## 6. Implementation record for Tasks 3.2–3.4
+
+Status: the plan below is retained as design provenance; the shipped
+implementation and its exact behavior are recorded in §6.4. `scripts/test_achievements.py`
+is wired into `.github/workflows/ci.yml` (Python syntax check plus execution)
+alongside `scripts/test_steam_cloud.py` and `node scripts/test_touch_state.mjs`.
 
 ### 6.1 Task 3.2 — native achievement core and definitions/save parsing
 
@@ -395,10 +420,10 @@ network, no real token, no real saves or game definitions committed) and cover:
    Android source tuple (`android/build_android.py:185-187`); upstream patch
    applies cleanly to the pinned upstream tree (checked by the reviewer/build
    procedure, not by a network test).
-8. **CI wiring:** when `scripts/test_achievements.py` is added, include it in
-   the Python syntax check list in `.github/workflows/ci.yml:47-48` (mirroring
-   `scripts/test_steam_cloud.py`'s existing unittest style) and keep CI free of
-   secrets/game data.
+8. **CI wiring:** `scripts/test_achievements.py` is included in the Python
+   syntax check list and run as its own step in `.github/workflows/ci.yml`
+   (mirroring `scripts/test_steam_cloud.py`'s unittest style), alongside
+   `node scripts/test_touch_state.mjs`; CI stays free of secrets/game data.
 
 ---
 
@@ -409,6 +434,15 @@ Implementation status: Tasks 3.2–3.4 are implemented in
 `scripts/test_achievements.py`. `android/java/org/tboi/recomp/SteamTls.java`
 is unchanged: the existing CM/TLS session path is reused as-is and no
 achievement operation is wired over it yet.
+
+**Android JNI lifecycle wiring.** `android_jni.c` installs no transport
+(`android_achievements_set_transport(NULL)` is called before state init),
+initializes local state with network allowed = `ISAAC_STEAM_SYNC != 0` and
+token presence only, runs startup backfill after the pre-launch Cloud pull,
+requests the flush at startup and after the clean-quit save capture, installs
+the `isaac_fs_set_persist_observer` hook only after state init succeeds, and
+shuts achievement state down before the clean-quit Cloud push. All failures are
+logged by category and never block game start or exit.
 
 **Transport interface (`android_achievements.h`).**
 
@@ -494,23 +528,24 @@ entry is dropped and nothing is confirmed.
 
 ## 7. Acceptance checklist for Phase 3 tasks
 
-- [ ] Protocol uses the existing CM refresh-token/TLS session; Web API unlock
+- [x] Protocol uses the existing CM refresh-token/TLS session; Web API unlock
       remains no-go; unverified service calls stay gated until a live probe.
-- [ ] Token/account privacy rules enforced in code, logs, queue, status and UI;
+- [x] Token/account privacy rules enforced in code, logs, queue, status and UI;
       account-id log at `android/android_jni.c:134` removed; internal-only
       token path verified.
-- [ ] Local-only fallback/queue works without token or transport; no false
+- [x] Local-only fallback/queue works without token or transport; no false
       Steam-unlock claims; absent local state is re-earned, never fabricated.
-- [ ] Stable `steam_name` keys from the game's own definitions; local save
+- [x] Stable `steam_name` keys from the game's own definitions; local save
       backfill validated; Tainted Lost (`The Baleful`, local id `484`) and Lamb
       achievements recorded only when local state says unlocked; PC-imported
       slot-1 provenance noted, not hardcoded.
-- [ ] Idempotent/dedup/retry/atomic queue; startup backfill vs real-time
+- [x] Idempotent/dedup/retry/atomic queue; startup backfill vs real-time
       capture documented and implemented; no unverified 1.9.7.17 offsets.
-- [ ] Version-mismatch caveat reflected in behavior and tests.
-- [ ] `scripts/test_achievements.py`, `android/build_android.py` source tuple
+- [x] Version-mismatch caveat reflected in behavior and tests.
+- [x] `scripts/test_achievements.py`, `android/build_android.py` source tuple
       and tracked upstream patch included; evidence stays in repo-relative paths
-      with no secrets/personal paths.
+      with no secrets/personal paths. Live CM probe/on-device validation remains
+      deferred to Task 4.2 / issue #8.
 
 ---
 

@@ -117,6 +117,62 @@ Several gameplay-blocking issues were found and fixed:
   README and release was produced using OpenCode and DeepSeek models — no
   Claude, no GPT.
 
+### M7 — Touch HUD redesign (Phase 2)
+
+The browsing-of-isaac touch model was implemented in `ControlsView.java` with
+Android-free gesture math in `TouchState`:
+
+- **Floating sticks:** appear under the thumb with rim-drag, sector latched
+  8-way move / 4-way fire and fire-stick reland, fade on lift, and no
+  permanent circles.
+- **Item bar and HUD:** reference slot/badge geometry for active, pocket and
+  bomb slots (twins share one bomb slot), corner swap badges, pause/twin marks
+  and hotspot hold/latch behavior. A local `isaac-touch-hud-2` icon pack can be
+  generated from the user's own payload with `scripts/make_hud_assets.py`,
+  installed to app-internal `files/game/hud-assets`, and loaded at runtime
+  with vector fallback; no game art is committed or packed into the APK.
+- **Direct menus:** per-screen tap geometry, row walks with settle guards,
+  swipe steps, `< BACK` sticker lift/Esc and two-finger tap.
+- **Controller coexistence and optional pad:** the default HUD is touch-only;
+  an always-visible compact toggle icon enables an optional on-screen pad
+  (hidden by default, persisted in `isaac_touch`/`pad_visible`), with R visible
+  and firing only in a run and CTL/STR/SEL only in that pad. Physical
+  gamepads/keyboards stay independent.
+- `scripts/test_touch_state.mjs` provides a deterministic harness that
+  compiles/probes the Java logic when `javac` is available (with `android.jar`
+  or generated compile-only stubs) and is wired into CI.
+
+### M8 — Steam achievements and Cloud control menu (Phase 3)
+
+- **Achievements local core:** `android/android_achievements.c/.h` parses
+  achievement definitions from the user's local payload archives and validates
+  `persistentgamedataN.dat`, maps unlocked ids to stable `steam_name` keys
+  (Tainted Lost local id `484` → `The Baleful`; The Lamb rows resolved from
+  definitions), maintains an atomic app-private queue with retry/backoff, and
+  observes save writes/clean-quit saves. The publish transport is default-off
+  and verified-gated until a live CM probe; Web API unlock is a no-go.
+  Absent local state must be re-earned, never fabricated; version mismatch
+  between an older laptop/PC build and the verified Android 1.9.7.20.J514 build
+  is called out. `patches/0002-steam-achievements-android.patch` adds the
+  persist-observer hook, and `scripts/test_achievements.py` covers the parser,
+  queue, mocked transport, privacy and version-mismatch rules.
+- **Steam Cloud control menu:** native settings/status persistence at
+  `files/game/steam-cloud-settings.txt` (atomic mode 0600, default Sync OFF,
+  policy Ask), a `CLOUD` chip outside runs and 600 ms Select long-press open a
+  `STEAM CLOUD` panel with Sync, Pull now, Push now, conflict policy, token
+  presence, Last result and Close, plus a modal conflict prompt bridged from
+  the native worker to the Java UI thread. Automatic startup/clean-quit sync
+  respects persisted enable, `ISAAC_STEAM_SYNC=0` and unresolved conflicts;
+  backups of all six synced slot files go to
+  `files/game/steam-cloud-backup/<UTC-stamp>/` with a metadata-only manifest
+  before explicit replaces. `patches/0003-steamsync-conflict-defer.patch` adds
+  conflict defer/cancel semantics and per-slot statuses.
+- **Docs and runbook:** `docs/steam-cloud-menu.md` records the design,
+  failure table, no-adb mobile-only runbook and version-mismatch caveat;
+  `docs/touch-hud-spec.md` records Phase 2/3 implementation status;
+  `docs/steam-achievements.md` records backfill, privacy and transport gating.
+  CI runs both Python test scripts and the Node touch/Cloud-menu harness.
+
 ## How the build is managed
 
 Every release follows the same loop:
@@ -153,8 +209,12 @@ files and manifest permissions.
 
 ## Current state
 
-The current release adds the public documentation, the R/CTL controls and the
-browsing-style touch HUD (floating sticks, tappable HUD, item bar, tap/swipe
-menus). Remaining work is tracked in the issue tracker: on-device verification
-and refreshed screenshots for the touch HUD, real-token Steam Cloud
-verification, the latest-version checker and achievements support.
+The current release adds the public documentation, the R/CTL controls (in the
+optional pad), the Phase 2 touch HUD redesign (floating sticks, item bar, local
+icon pack with vector fallback, direct tap/swipe menus, optional pad toggle and
+controller coexistence) and the Phase 3 Steam achievements local core plus
+Steam Cloud control menu and no-adb runbook. Remaining work is tracked in the
+issue tracker: a fresh APK build/verify and on-device verification/screenshots
+for the touch HUD, Cloud menu and achievement probe (Task 4.2), real-token
+Steam Cloud verification (#10), the live Steam CM achievement probe/transport
+(#8), and the latest-version checker (#9).

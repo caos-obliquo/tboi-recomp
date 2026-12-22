@@ -58,25 +58,37 @@ on Steam to supply the game files locally.
 The touch layout follows
 [`the-browsing-of-isaac`](https://github.com/chiikabu/the-browsing-of-isaac):
 the game's own HUD is the button set, and the virtual sticks appear only under
-your thumbs.
+your thumbs. The default HUD is touch-only — no permanent stick circles and no
+on-screen pad buttons.
 
 | Control | What it does |
 |---|---|
-| **Left half (floating stick)** | Appears where your left thumb lands; 8-way move. Fades when lifted — no permanent circle. |
-| **Right half (floating stick)** | Appears under your right thumb; aim and fire tears. |
-| **Bottom item bar** | Active item with charge, pocket card/pill/active item, trinket and bomb count. Tap active = use, tap pocket = use, tap bomb = drop. Hold pocket/trinket = `Ctrl` (drop/swap); tap swap badges = `Ctrl`. |
-| **Minimap (top-right)** | Tap for the map (`Tab`), hold to keep it held. |
-| **Pause paper `II`** | Tap next to the minimap for pause (`Esc`). |
-| **Active item (top-left)** | Tap to use (`Space`). |
-| **Trinket / pocket corner** | Tap trinket = swap (`Ctrl`), hold = drop/swap; tap pocket = use (`Q`), hold = `Ctrl`. |
-| **Menus** | Tap a row/button to pick it, tap again to choose; swipe to scroll; `< BACK` corner = `Esc`; tap title/cutscene to advance. |
-| **Pad buttons (optional)** | A / B / X / Y, L1 / R1, STR, SEL, R and CTL remain on screen with pressed feedback. |
-| **R** | Reset / restart the current run (`R`). |
-| **CTL** | `Ctrl` — drop a trinket or card; swap items with Tainted Isaac / Tainted Lost-style mechanics. |
-| **STR + SEL** | Quit the game cleanly (and push Steam Cloud saves). |
+| **Left half (floating stick)** | Appears where your left thumb lands; 8-way sector-latched move with rim-drag base. Fades when lifted — no permanent circle. |
+| **Right half (floating stick)** | Appears under your right thumb; 4-way aim and fire, re-landing on the previous base within 1.2 s / 65 CSS px. |
+| **Bottom item bar** | Active item with charge, pocket card/pill/active item and bomb count, plus Tainted second-item swap badges; twins share one bomb slot between Jacob and Esau. Tap active = use, tap pocket = use, tap bomb = drop; hold pocket = `Ctrl`; tap swap badges = `Ctrl`. Icons come from a locally generated HUD pack (vector fallback when absent). |
+| **Trinket (bottom-left)** | Tap = `Ctrl` (drop/swap), hold = `Ctrl` until lift; works with either trinket slot. |
+| **Active item (top-left)** | Hold to use (`Space`; twins use the twin action). |
+| **Minimap (top-right)** | Tap latches `Tab` on/off; hold keeps `Tab` while held; holding while latched clears the latch. |
+| **Pause paper `II`** | Tap next to the minimap for pause and pause options (`Esc`). |
+| **Twin mark** | Beside the pause paper for The Forgotten/Soul (tap = `Ctrl`) or Jacob/Esau (hold = `Ctrl`); active/pocket corner hotspots are disabled for twins. |
+| **Pocket corner (bottom-right)** | Tap = `Q`, hold = `Ctrl` (twins use the twin action); disabled for twins. |
+| **Menus** | Tap a row/button to select and tap again to confirm (or one-tap confirm when rows are ≥40 CSS px apart), swipe to step the cursor, and tap the `< BACK` sticker, corner, or two-finger tap for `Esc`; per-screen row-walk/confirm, pause papers and options are wired. Cutscene-to-Enter skipping is not wired yet. |
+| **Pad toggle icon** | Compact gamepad glyph always visible right of the active corner/BACK sticker; tap toggles the optional on-screen pad. |
+| **Optional on-screen pad** | Hidden by default. When enabled: A/B/X/Y, L1/R1, STR, SEL, CTL, and R only during a run, with pressed feedback; persisted in app-private prefs (`isaac_touch` / `pad_visible`). Physical gamepads/keyboards remain independent of pad visibility. |
+| **R** | Reset / restart the current run (`R`); visible and fires only on the optional pad while a run is active. |
+| **CTL** | `Ctrl` — drop a trinket or card; swap items with Tainted Isaac / Tainted Lost-style mechanics. Exists only on the optional pad. |
+| **STR + SEL** | Quit the game cleanly once per combo until released (`Start+Select` on a physical pad too) and push Steam Cloud saves when sync is enabled. |
 
-The memory offsets and HUD hit zones used for the 1.9.7.20.J514 build are
-documented in [`docs/touch-hud.md`](docs/touch-hud.md).
+The HUD icon pack is generated locally from your own game payload
+(`python3 scripts/make_hud_assets.py`) and installed into the app-private
+`files/game/hud-assets` directory by `scripts/device-install.sh`. It is never
+committed or packed into the APK; when absent or undecodable the HUD falls back
+to vector drawing. The verified 1.9.7.20.J514 memory offsets, HUD hit zones,
+schema and icon pack details are documented in
+[`docs/touch-hud.md`](docs/touch-hud.md) and
+[`docs/touch-hud-spec.md`](docs/touch-hud-spec.md). The Steam Cloud menu entry
+(`CLOUD` chip / long-press Select) and no-adb runbook are in
+[`docs/steam-cloud-menu.md`](docs/steam-cloud-menu.md).
 
 <p align="center">
   <img src="docs/media/screenshot-run.png" width="82%" alt="In-run gameplay on Android" />
@@ -105,8 +117,9 @@ out of the box.
   bash scripts/sync-pc.sh mods
   ```
 
-- **Steam Cloud sync** is opt-in and off by default (the persisted Cloud
-  setting starts disabled). Provision a token once from the PC:
+- **Steam Cloud sync** is opt-in and off by default (`sync_enabled=0` in the
+  app-private `files/game/steam-cloud-settings.txt`; default conflict policy
+  `Ask`). Provision the optional token once from the PC:
 
   ```sh
   python3 src/erofey88/sources/isaac-switch-native/host/steam_cloud_cm.py login
@@ -114,15 +127,69 @@ out of the box.
   bash scripts/push-steam-token.sh
   ```
 
-  On launch the app pulls newer cloud saves before starting the game and pushes
-  after a clean quit (`[steam-sync]` in `adb logcat -s IsaacRecomp`). Conflicting
-  local copies are backed up under the app-private
-  `files/game/steam-cloud-backup/<UTC-timestamp>/`; nothing is deleted. A
-  deferred or conflicting pull leaves saves untouched and invalidates any
-  previous pull marker, and the automatic clean-quit push is skipped while an
-  unresolved conflict is recorded, so a conflict cannot upload over the cloud
-  copy. Set `ISAAC_STEAM_SYNC=0` to disable sync. The token is never printed.
-  On-device QR sign-in and the Java conflict panel are not wired yet.
+  The token lives only in app-private `files/game/steam-token.txt` (mode `600`);
+  `scripts/push-steam-token.sh` streams it over adb stdin, verifies the mode and
+  never echoes it. Logs report token presence only, never the value or raw
+  account id.
+- **Steam Cloud control menu:** outside a run, tap the `CLOUD` chip at the top
+  of the picture or hold the physical Select button for about 600 ms (short
+  Select taps still reach the game; `Start+Select` remains clean quit). The
+  `STEAM CLOUD` panel has Sync ON/OFF, Pull now, Push now, On conflict
+  (`Ask` / `Keep phone` / `Keep Steam`), Token (`present` / `not installed` /
+  `invalid`), Last result and Close. The open panel consumes all touch/pad
+  input, is hidden/closed in a run, and an `Ask` conflict opens a Keep phone /
+  Keep Steam / Cancel sync prompt. Settings and the last result are persisted
+  atomically in the app-private game directory (not SharedPreferences).
+- **Backups and gating:** before any explicit pull/push replace, all six synced
+  slot files (`persistentgamedata1-3.dat`, `gamestate1-3.dat`) are copied to
+  app-private `files/game/steam-cloud-backup/<UTC-timestamp>/` with a
+  metadata-only manifest; conflicts also copy the side that would be replaced
+  before applying, and nothing is silently overwritten. Automatic startup pull
+  and clean-quit push run only when Sync is ON; `ISAAC_STEAM_SYNC=0` is the hard
+  override. A deferred or unresolved conflict leaves saves untouched, invalidates
+  any previous pull marker and skips the automatic clean-quit push until resolved
+  in the menu; a missing or corrupt `saves/steam-sync-state.txt` baseline defers
+  rather than overwrite. Offline, timeout, missing/invalid token and disabled
+  states report fixed categories and never claim success.
+- **Token and sign-in boundary:** on-device QR sign-in/token entry is not
+  implemented yet, so first-time token provisioning still needs a PC/adb step;
+  without a token the game stays playable offline and the panel shows
+  `Token: not installed`. The full phone-only menu workflow and the older-PC
+  version-mismatch caveat are in the
+  [no-adb mobile runbook](docs/steam-cloud-menu.md#6-no-adb-mobile-only-runbook).
+- **Version mismatch:** this build targets the verified 1.9.7.20.J514 payload
+  only. An older PC build or a save from another version may have different
+  bytes/definitions; back up first, leave conflict policy on `Ask`, and do not
+  claim cross-version save safety.
+
+## Steam achievements
+
+Local unlock tracking and backfill run offline in `android/android_achievements.c`:
+the native core parses achievement definitions (`steam_name`, text, gfx,
+description) from your own payload archives (`afterbirthp.a` first, then the
+documented mount order), validates `persistentgamedataN.dat` (magic, section
+count, payload bounds, CRC), maps unlocked local ids to stable `steam_name` keys
+and writes an atomic app-private queue (`isaac-achievements-queue-v1.txt`). Save
+writes are observed and clean quit rescans the saves directory.
+
+- **Default local-only:** no verified Steam CM achievement transport is installed
+  by default (`android_achievements_set_transport(NULL)` at startup). Flushes
+  stay `deferred/unverified`, no network achievement call is made and nothing is
+  marked confirmed. Only a verified transport installed after a live probe can
+  send and confirm pending entries; Steam Web API unlock calls are a no-go.
+- **Stable IDs and backfill:** queue keys are the definitions' `steam_name`
+  values. For example Tainted Lost is local id `484` → `The Baleful`; The Lamb
+  ids `41`, `348`, `221`, `239` are resolved from the local definitions, never
+  from a hardcoded list or the PC-imported staging save.
+- **Absent local state is re-earned:** an unlock is enqueued only when the
+  device's own validated local save byte says unlocked; absent, unreadable or
+  rejected state, or a definition missing from the payload, is skipped and never
+  fabricated. An older laptop/PC build or a not-fully-updated phone build can
+  expose different definition/save sets, so achievements absent from local state
+  must be re-earned.
+- See [`docs/steam-achievements.md`](docs/steam-achievements.md) for the
+  protocol, privacy rules, backfill/re-earn policy and the deferred live CM
+  probe (Task 4.2 / issue #8).
 
 ## Install
 
@@ -139,7 +206,10 @@ out of the box.
    ```
 
 3. Optional: import your PC saves and mods with `scripts/sync-pc.sh`, or set up
-   Steam Cloud as described above.
+   Steam Cloud as described above (the
+   [no-adb mobile runbook](docs/steam-cloud-menu.md#6-no-adb-mobile-only-runbook)
+   covers operating the Cloud menu, pulls/pushes and conflict prompts once a
+   token is installed).
 
 APK inspection and alignment checks:
 
@@ -191,10 +261,29 @@ bash scripts/device-install.sh                      # adb install + payload + la
 python3 scripts/verify-apk.py                       # alignment / ELF / JNI checks
 python3 scripts/make_icon.py                        # regenerate icon mipmaps
 python3 scripts/make_readme_media.py                # regenerate banner + gameplay preview
+python3 scripts/make_hud_assets.py                  # build the local HUD icon pack (needs payload + Pillow)
 ```
 
 Outputs: `android/build/tboi-recomp-debug.apk` (debug-signed),
 `android/build/libisaac.so`, `android/build/game-payload.tar`.
+
+Local deterministic checks (no phone, adb, network, game data or real token):
+
+```sh
+python3 -m py_compile android/build_android.py scripts/verify-apk.py \
+  scripts/make_icon.py scripts/make_hud_assets.py \
+  scripts/test_achievements.py scripts/test_steam_cloud.py
+python3 scripts/test_achievements.py     # achievement core parser/queue/transport mock
+python3 scripts/test_steam_cloud.py      # token install, Cloud settings, conflict bridge
+node scripts/test_touch_state.mjs        # touch HUD/menu/Cloud-menu harness
+```
+
+The touch harness prints `MODE: JAVA` and compiles/probes `ControlsView.java`
+when `javac` is available (using `android.jar` from `ANDROID_HOME` when present,
+otherwise generated compile-only Android stubs) and falls back to a clearly
+labelled JS mirror only when `javac` is missing. CI runs the same Python syntax
+check, both Python test scripts and the Node harness on every push and pull
+request.
 
 ## Latest-update policy
 
@@ -222,11 +311,14 @@ README.md, PLAN.md, CHANGELOG.md, NEXT-CHAT.md   project docs
 LICENSE                                          GPL-3.0 (base source)
 NOTICE.md                                        legal / attribution notice
 docs/media/                                      banner, gameplay preview, screenshots, icon
-docs/touch-hud.md                                touch layout + verified 1.9.7.20 offsets
+docs/touch-hud.md                                touch HUD, icon pack + verified 1.9.7.20 offsets
+docs/touch-hud-spec.md                           browsing-of-isaac parity specification
+docs/steam-cloud-menu.md                         Cloud menu design, failure table + no-adb runbook
+docs/steam-achievements.md                       achievement protocol, backfill/re-earn policy
 android/                                         Android platform layer + APK build
-  android_jni.c                                  JNI entry, env, game root, Steam sync hook,
-                                                 menu-screen credit state
+  android_jni.c                                  JNI entry, env, game root, Steam sync + Cloud menu
   android_steam_jni.c, android_steam_tls.h       JNI bridge to Java SSLSocket (Steam CM TLS)
+  android_achievements.c/.h                      local achievement parser, queue, gated transport
   android_isaac_gaps.c                           missing 1.9.7.20 functions (0x0042e3e0)
   android_input.c/.h                             touch + gamepad → XInput packet, key queue
   native_window_android.c                        ANativeWindow + EGL/GLES3, 960x540 FBO, pause
@@ -237,17 +329,23 @@ android/                                         Android platform layer + APK bu
                                                  SteamTls, IsaacFont
   AndroidManifest.xml                            minSdk 30, targetSdk 34, INTERNET, icon
 patches/0001-native-steamcm-android-tls.patch    upstream patches (0001-0003, apply in order)
+patches/0002-steam-achievements-android.patch    persist observer hook for local unlock capture
+patches/0003-steamsync-conflict-defer.patch      Cloud conflict defer/cancel + ask bridge
 scripts/build-android.sh                         build libisaac.so + tboi-recomp-debug.apk
 scripts/build-darkos.sh                          aarch64 Linux baseline build (podman)
-scripts/device-install.sh                        adb install + payload push + launch
+scripts/device-install.sh                        adb install + payload + optional HUD pack push + launch
 scripts/sync-pc.sh                               manual PC saves + mods import over adb
 scripts/push-steam-token.sh                      install steam-token.txt on the phone
 scripts/verify-apk.py                            APK inspection (alignment, ELF, JNI symbols)
 scripts/make_icon.py                             regenerate app/repo icon
+scripts/make_hud_assets.py                       generate local HUD icon pack from the payload
 scripts/make_readme_media.py                     regenerate banner + gameplay preview
+scripts/test_achievements.py                     offline achievement core/queue/transport tests
+scripts/test_steam_cloud.py                      offline token/Cloud settings/conflict tests
+scripts/test_touch_state.mjs                     deterministic touch HUD/menu/Cloud-menu harness
 scripts/icon_assets/                             icon source refs
 docker/Dockerfile.darkos                         alternative darkos image for a normal Docker host
-.github/workflows/ci.yml                         repo sanity + syntax CI
+.github/workflows/ci.yml                         repo sanity + syntax/tests CI
 ```
 
 Generated or owner-local data is gitignored and never committed: `inputs/`
@@ -257,15 +355,22 @@ Generated or owner-local data is gitignored and never committed: `inputs/`
 
 ## Known issues / open work
 
-- Touch HUD (floating sticks, item bar, tappable HUD, tap/swipe menus;
-  issue #17): implemented and locally build-verified; updated on-device
-  screenshots and final on-phone smoke test are pending when the phone is
-  reconnected.
-- Steam Cloud sync has not yet been exercised with a real account token on the
-  phone (#10).
+- Touch HUD (floating sticks, item bar, tappable HUD, tap/swipe menus,
+  optional pad toggle, local icon pack with vector fallback; issue #17):
+  implemented and covered by the offline harness; a fresh APK build/verify and
+  updated on-device screenshots/smoke test are pending when the phone is
+  reconnected (Task 4.2).
+- Steam Cloud control menu and automatic sync are implemented and offline
+  tested; a real-token run on the phone has not been performed yet (#10).
+- Achievements: local definitions/save parser, stable-ID queue/backfill and the
+  default-off verified-gated transport are implemented and offline tested; the
+  live Steam CM achievement probe/transport and on-device validation are pending
+  (Task 4.2 / issue #8). Absent local state must be re-earned, never fabricated.
+- The APK for this phase has not been rebuilt/verified in this worktree because
+  the gitignored upstream payload/toolchain is absent; the architect runs
+  `scripts/build-android.sh` and `scripts/verify-apk.py` in the main tree.
 - `CONTINUE` can be greyed with an imported PC gamestate; `scripts/check-latest.sh`
   is not written yet (#9).
-- Achievements tracking is not wired yet (#8).
 - Audible audio, Bluetooth gamepad, pause/resume and 30-minute soak/thermals
   have not been fully verified.
 - The x87 80-bit lowering gap (2 upstream functions) remains.
