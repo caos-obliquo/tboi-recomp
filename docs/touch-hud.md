@@ -26,19 +26,33 @@ with a touch-only HUD by default; R/CTL/STR/SEL are optional-pad controls.
   Active/pocket corner hotspots are disabled for twins, where the twin mark
   appears next to pause: The Forgotten/Soul uses role `switch` (tap sends
   Ctrl); Jacob/Esau uses role `freeze` (press-and-hold holds Ctrl until lift
-  or cancel). No R/CTL/STR/SEL key is reachable from the default HUD.
+  or cancel). The optional-pad **buttons** R, CTL, STR and SEL are absent from
+  the default HUD, but `Ctrl` is still intentionally emitted by default-HUD
+  trinket, swap and twin hotspots as described above. R exists only on the
+  optional pad and only in a run; the CTL, STR and SEL buttons exist only in
+  the optional pad.
 - **Menus:** tap rows/buttons to select/confirm; swipe to step the cursor;
   corner `< BACK` sends Esc. Non-run screens below id 2 send Enter
   (`menuTap`); in-run touches bypass `menuTap`, and there is no cinematic gate
   yet, so cutscene-to-Enter skipping is not implemented.
+- **Pad toggle icon:** a compact gamepad glyph is always visible (in menus and
+  runs) to the right of the active corner/BACK sticker. Tapping it toggles the
+  optional on-screen pad and it highlights while the pad is visible. The icon
+  is checked before pad buttons, HUD hotspots, BACK, menu taps and sticks, so a
+  tap on it never falls through to those controls.
 - **Optional on-screen pad (hidden by default):** `setPadVisible(boolean)` /
   `isPadVisible()` (default off) toggles a compact overlay exposing
-  A/B/X/Y/L1/R1/STR/SEL/R/CTL with pressed feedback. When hidden it draws no
-  pad buttons and routes no pad touches, so the default touch-only HUD is
-  unchanged. R is visible and fires only while the pad is visible **and** a run
-  is active; CTL, STR and SEL exist only in this optional pad and never in the
-  default HUD. Physical gamepads and keyboards still work unchanged while the
-  touch pad is off.
+  A/B/X/Y/L1/R1/STR/SEL/R/CTL with pressed feedback. Visibility persists in
+  app-private SharedPreferences (`isaac_touch` / `pad_visible`, default
+  `false`), restored by `IsaacActivity` on create and saved on pause. When
+  hidden it draws no pad buttons and routes no pad touches, so the default
+  touch-only HUD is unchanged. R is visible and fires only while the pad is
+  visible **and** a run is active; the CTL, STR and SEL buttons exist only in
+  this optional pad and never in the default HUD. Physical keyboards and
+  gamepads still work unchanged while the touch pad is off: D-pad, sticks,
+  triggers, face buttons, Start and Select work in menus and runs regardless of
+  pad visibility, and touch (source 0) and physical pad (source 1) stay
+  independent.
 - **Clean quit:** STR+SEL (optional pad or physical pad) still quits cleanly
   once per combo until the combo releases, and pushes Steam Cloud saves.
 
