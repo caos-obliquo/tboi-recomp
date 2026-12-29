@@ -150,11 +150,19 @@ static const struct { int code; uint8_t vk, sc, ext; } KEYMAP[] = {
 typedef struct { uint8_t vk, sc, ext, down; } kev;
 static kev g_q[64];
 static unsigned g_qhead, g_qtail;
+/* bounded diagnostics: prove touch/Java key events reach the native queue and
+ * are pumped into the game's Win32 key shim on device (first N only). */
+static int g_key_logs, g_key_unmapped_logs, g_key_dropped_logs, g_pump_logs;
 
 void android_input_keycode(int keycode, int down) {
     size_t i;
     for (i = 0; i < sizeof KEYMAP / sizeof KEYMAP[0]; ++i) {
         if (KEYMAP[i].code != keycode) continue;
+        if (g_key_logs < 24) {
+            g_key_logs++;
+            fprintf(stderr, "[native][android] key code=%d down=%d -> vk=%02x sc=%02x ext=%d\n",
+                    keycode, down ? 1 : 0, KEYMAP[i].vk, KEYMAP[i].sc, KEYMAP[i].ext);
+        }
         pthread_mutex_lock(&g_lock);
         if (g_qhead - g_qtail < sizeof g_q / sizeof g_q[0]) {
             kev *e = &g_q[g_qhead++ % (sizeof g_q / sizeof g_q[0])];
@@ -162,9 +170,17 @@ void android_input_keycode(int keycode, int down) {
             e->sc = KEYMAP[i].sc;
             e->ext = KEYMAP[i].ext;
             e->down = down ? 1 : 0;
+        } else if (g_key_dropped_logs < 8) {
+            g_key_dropped_logs++;
+            fprintf(stderr, "[native][android] key queue full, dropped code=%d\n", keycode);
         }
         pthread_mutex_unlock(&g_lock);
         return;
+    }
+    if (g_key_unmapped_logs < 8) {
+        g_key_unmapped_logs++;
+        fprintf(stderr, "[native][android] key code=%d down=%d unmapped\n",
+                keycode, down ? 1 : 0);
     }
 }
 
@@ -180,6 +196,11 @@ void android_input_pump(void) {
         }
         pthread_mutex_unlock(&g_lock);
         if (!have) return;
+        if (g_pump_logs < 24) {
+            g_pump_logs++;
+            fprintf(stderr, "[native][android] pump vk=%02x sc=%02x down=%d\n",
+                    e.vk, e.sc, e.down);
+        }
         isaac_input_key(e.vk, e.sc, e.ext, e.down);
     }
 }

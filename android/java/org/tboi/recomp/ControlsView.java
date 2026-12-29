@@ -229,6 +229,9 @@ public class ControlsView extends View {
      * Mirrors the reference host: left stick = WASD walking, right stick =
      * arrow keys shooting. Bit i set = STICK_KEYS[i] is down. */
     private int stickKeys;
+    /* bounded [touch] log of stick key edges (32 lines; proves the key path
+     * on-device without spamming logcat). */
+    private int stickKeyLogs;
 
     /* menu key sequence queue (direct tap -> key steps) */
     private final java.util.ArrayDeque<Integer> keyQueue = new java.util.ArrayDeque<Integer>();
@@ -1020,6 +1023,12 @@ public class ControlsView extends View {
         if (rightStick.active && rightStick.sector >= 0)
             want |= TouchState.stickKeyBits(true, rightStick.sector);
         int diff = want ^ stickKeys;
+        if (diff != 0 && stickKeyLogs < 32) {
+            stickKeyLogs++;
+            Log.i("IsaacRecomp", "[touch] stickkeys want=0x" + Integer.toHexString(want)
+                    + " left=" + (leftStick.active ? leftStick.sector : -1)
+                    + " right=" + (rightStick.active ? rightStick.sector : -1));
+        }
         for (int b = 0; b < TouchState.STICK_KEYS.length; b++) {
             int bit = 1 << b;
             if ((diff & bit) != 0)
