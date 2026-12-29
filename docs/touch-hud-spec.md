@@ -75,6 +75,13 @@ Derived from `scripts/recomp/web/touch_controls.mjs` and
 - **No idle circles in landscape.** A stick appears only where a thumb lands
   in game mode and fades/is hidden on lift (`showStick(stick, false)` clears the
   shown state). There is no permanent left/right circle overlay.
+- **Look (reference CSS):** base is a 104 css px circle (r = 52) with
+  `rgba(0,0,0,.16)` fill and a 2 px `rgba(255,255,255,.22)` ring; the knob is a
+  44 css px circle (r ≈ 0.42·r) with `rgba(255,255,255,.26)` fill and a 1 px
+  `rgba(0,0,0,.22)` outline. Held opacity is 1; the lift fade is 200 ms
+  (`FADE_MS`, `.touch-stick` transition .2s). Android mirrors this in
+  `drawStick` (`stickBase`/`stickEdge` paints: `0x29000000`, `0x42FFFFFF`,
+  `0x38FFFFFF`, `0x38000000`) and scales by density.
 - **Touch half selection:** a non-HUD touch in game mode chooses the left stick
   if `clientX < innerWidth / 2`, otherwise the right stick. If that stick is
   already owned by another pointer, the other stick is tried; if both are busy

@@ -69,7 +69,7 @@ const M = {
   SWIPE_STEP: 34,
   FINGER: 40,
   RELAND_MS: 1200,
-  FADE_MS: 120,
+  FADE_MS: 200,
   MOVE_SECTORS: 8,
   FIRE_SECTORS: 4,
   MOVE_ENTER: 0.25,
@@ -2350,7 +2350,7 @@ function testConstants(R) {
     'SWIPE_STEP=34.000000',
     'FINGER=40.000000',
     'RELAND_MS=1200',
-    'FADE_MS=120',
+    'FADE_MS=200',
     'MOVE_SECTORS=8',
     'FIRE_SECTORS=4',
     'MOVE_ENTER=0.250000',
@@ -2627,10 +2627,10 @@ function testRelandAndFade(R) {
   close(d.lastBaseY, 250, 1e-6, 'lift records last base y');
   eq(d.lastLiftTime, '2000', 'lift records last lift time');
   close(d.alpha, 1, 1e-6, 'fade starts at 1');
-  d = parseDump(R.dump('f1', 2060));
-  close(d.alpha, 0.5, 1e-6, 'fade halfway at 60ms');
-  d = parseDump(R.dump('f1', 2120));
-  close(d.alpha, 0, 1e-6, 'fade gone at 120ms');
+  d = parseDump(R.dump('f1', 2100));
+  close(d.alpha, 0.5, 1e-6, 'fade halfway at 100ms');
+  d = parseDump(R.dump('f1', 2200));
+  close(d.alpha, 0, 1e-6, 'fade gone at 200ms');
   d = parseDump(R.dump('f1', 5000));
   close(d.alpha, 0, 1e-6, 'fade stays gone');
   close(R.fade(M.MIN_LONG, 1000), 0, 1e-6, 'fade never started is zero');
@@ -4708,7 +4708,7 @@ function testStaticJavaSource() {
   has(/static final float SWIPE_STEP\s*=\s*34f\s*;/, 'SWIPE_STEP = 34f');
   has(/static final float FINGER\s*=\s*40f\s*;/, 'FINGER = 40f');
   has(/static final long RELAND_MS\s*=\s*1200L\s*;/, 'RELAND_MS = 1200L');
-  has(/static final long FADE_MS\s*=\s*120L\s*;/, 'FADE_MS = 120L');
+  has(/static final long FADE_MS\s*=\s*200L\s*;/, 'FADE_MS = 200L');
   has(/static final int MOVE_SECTORS\s*=\s*8\s*;/, 'MOVE_SECTORS = 8');
   has(/static final int FIRE_SECTORS\s*=\s*4\s*;/, 'FIRE_SECTORS = 4');
   has(/static final float MOVE_ENTER\s*=\s*0\.25f\s*;/, 'MOVE_ENTER = 0.25f');
@@ -4758,6 +4758,11 @@ function testStaticJavaSource() {
     'onDraw has no always-on pad circles or legacy panels');
   ok(/drawCircle\(bx, by, r, ring\)/.test(src) && /drawCircle\(kx, ky, r \* 0\.42f, fill\)/.test(src),
     'drawStick draws ring + knob only');
+  ok(/drawCircle\(bx, by, r, stickBase\)/.test(src) && /drawCircle\(kx, ky, r \* 0\.42f, stickEdge\)/.test(src),
+    'drawStick draws reference base fill + knob outline');
+  ok(/fill\.setColor\(0x42FFFFFF\)/.test(src) && /ring\.setColor\(0x38FFFFFF\)/.test(src)
+    && /stickBase\.setColor\(0x29000000\)/.test(src) && /stickEdge\.setColor\(0x38000000\)/.test(src),
+    'stick paint colours match reference CSS (rgba alpha 0.26/0.22/0.16/0.22)');
 
   // Optional on-screen pad: default off, drawn/routed only when visible,
   // R only in a run, CTL/STR/SEL only in this optional pad.

@@ -62,6 +62,8 @@ public class ControlsView extends View {
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint stickBase = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint stickEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint creditStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint creditFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hudFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -248,10 +250,18 @@ public class ControlsView extends View {
         super(c);
         setFocusable(true);
         setFocusableInTouchMode(true);
-        fill.setColor(0x66FFFFFF);
-        ring.setColor(0xAAFFFFFF);
+        /* Reference touch stick (play.html): base 104 css px = rgba(0,0,0,.16)
+         * fill + 2 px rgba(255,255,255,.22) ring; knob 44 css px =
+         * rgba(255,255,255,.26) fill + 1 px rgba(0,0,0,.22) outline. */
+        fill.setColor(0x42FFFFFF);
+        ring.setColor(0x38FFFFFF);
         ring.setStyle(Paint.Style.STROKE);
-        ring.setStrokeWidth(3f);
+        ring.setStrokeWidth(2f);
+        stickBase.setColor(0x29000000);
+        stickBase.setStyle(Paint.Style.FILL);
+        stickEdge.setColor(0x38000000);
+        stickEdge.setStyle(Paint.Style.STROKE);
+        stickEdge.setStrokeWidth(1f);
         creditFont = IsaacFont.load(c);
         Typeface creditFace = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
         creditStroke.setColor(Color.BLACK);
@@ -2055,13 +2065,22 @@ public class ControlsView extends View {
         float ky = by + s.vecY * r;
         int ringAlpha = ring.getAlpha();
         int fillAlpha = fill.getAlpha();
-        ring.setStrokeWidth(Math.max(2f, r * 0.06f));
+        int baseAlpha = stickBase.getAlpha();
+        int edgeAlpha = stickEdge.getAlpha();
+        ring.setStrokeWidth(2f * density);
+        stickEdge.setStrokeWidth(1f * density);
         ring.setAlpha((int) (ringAlpha * alpha));
         fill.setAlpha((int) (fillAlpha * alpha));
+        stickBase.setAlpha((int) (baseAlpha * alpha));
+        stickEdge.setAlpha((int) (edgeAlpha * alpha));
+        c.drawCircle(bx, by, r, stickBase);
         c.drawCircle(bx, by, r, ring);
         c.drawCircle(kx, ky, r * 0.42f, fill);
+        c.drawCircle(kx, ky, r * 0.42f, stickEdge);
         ring.setAlpha(ringAlpha);
         fill.setAlpha(fillAlpha);
+        stickBase.setAlpha(baseAlpha);
+        stickEdge.setAlpha(edgeAlpha);
     }
 
     /** Compact CLOUD chip (152..222 x 8..36), visible only outside a run. */
@@ -2232,7 +2251,7 @@ final class TouchState {
     static final float SWIPE_STEP = 34f;
     static final float FINGER = 40f;            /* row-tap pitch threshold */
     static final long RELAND_MS = 1200L;
-    static final long FADE_MS = 120L;
+    static final long FADE_MS = 200L;           /* reference stick opacity .2s */
 
     /* Shared menu core constants (docs/touch-hud-spec.md §3.2/§3.4). */
     static final int WALK_LIMIT = 14;           /* max row-walk presses */
