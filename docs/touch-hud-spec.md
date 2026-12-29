@@ -664,6 +664,15 @@ From `android/android_input.c` / `ControlsView.java`:
   R1 `0x0200`, START `0x0010`, SELECT `0x0020`; touch d-pad directions are
   bits `0x0001..0x0008` where applicable. The touch source must be zeroed on
   lift/cancel/pause.
+- **Touch sticks (reference layout):** the floating move stick emits keyboard
+  keys `a/d/w/s` (8 sectors; diagonals hold two keys) and the fire stick emits
+  arrow keys `up/down/left/right` (4 sectors) — identical to the reference
+  host's `touch_input.mjs` (`stickKeys`, `MOVE_KEYS`, `FIRE_KEYS`). Keys are
+  edge-triggered: a key-down/up is sent only when the sector set changes, and
+  every held key is released on lift/cancel/pause (`syncStickKeys` /
+  `TouchState.stickKeyBits`; key codes in `TouchState.STICK_KEYS`). The touch
+  source never sends stick XInput axes or stick d-pad bits — `setTouch` carries
+  only the optional-pad button bits.
 - **Physical pad:** A/B/X/Y, L1/R1, START/SELECT, thumbl/thumbr bits
   `0x0040/0x0080`, L2/R2 sent as triggers (`255` when pressed), d-pad hat and
   both analog sticks; keyboard key events go through the Android keycode →

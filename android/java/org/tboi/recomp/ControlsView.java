@@ -218,6 +218,15 @@ public class ControlsView extends View {
     /* gamepad state (source 1) */
     private final java.util.HashMap<Integer, Integer> held = new java.util.HashMap<Integer, Integer>();
     private int padLx, padLy, padRx, padRy, padButtons, padLt, padRt;
+    /* D-pad hat bits from the last motion event. Kept separately from the held
+     * key-event bits so a face-button key event (refreshPadButtons) does not
+     * clobber a D-pad that is only reported as AXIS_HAT_X/Y. */
+    private int padHat;
+
+    /* Touch stick keys currently held (bitmask over TouchState.STICK_KEYS).
+     * Mirrors the reference host: left stick = WASD walking, right stick =
+     * arrow keys shooting. Bit i set = STICK_KEYS[i] is down. */
+    private int stickKeys;
 
     /* menu key sequence queue (direct tap -> key steps) */
     private final java.util.ArrayDeque<Integer> keyQueue = new java.util.ArrayDeque<Integer>();
@@ -456,6 +465,7 @@ public class ControlsView extends View {
         held.clear();
         padLx = padLy = padRx = padRy = 0;
         padButtons = 0; padLt = padRt = 0;
+        padHat = 0;
         NativeBridge.setPad(0, 0, 0, 0, 0, 0, 0);
     }
 
@@ -991,30 +1001,28 @@ public class ControlsView extends View {
         return true;
     }
 
+    /** Emit key down/up edges for the touch sticks, reference layout:
+     *  left stick = WASD walking, right stick = arrow-key shooting. */
+    private void syncStickKeys() {
+        int want = 0;
+        if (leftStick.active && leftStick.sector >= 0)
+            want |= TouchState.stickKeyBits(false, leftStick.sector);
+        if (rightStick.active && rightStick.sector >= 0)
+            want |= TouchState.stickKeyBits(true, rightStick.sector);
+        int diff = want ^ stickKeys;
+        for (int b = 0; b < TouchState.STICK_KEYS.length; b++) {
+            int bit = 1 << b;
+            if ((diff & bit) != 0)
+                NativeBridge.keyEvent(TouchState.STICK_KEYS[b], (want & bit) != 0 ? 1 : 0);
+        }
+        stickKeys = want;
+    }
+
     private void pushTouch() {
-        int lx = 0, ly = 0, rx = 0, ry = 0;
+        syncStickKeys();
         int mask = 0;
-        if (leftStick.active && leftStick.sector >= 0) {
-            int mm = TouchState.moveMask(leftStick.sector);
-            mask |= mm;
-            float mx = ((mm & DP_RIGHT) != 0 ? 1f : 0f) - ((mm & DP_LEFT) != 0 ? 1f : 0f);
-            float my = ((mm & DP_DOWN) != 0 ? 1f : 0f) - ((mm & DP_UP) != 0 ? 1f : 0f);
-            if (mx != 0f && my != 0f) {
-                mx *= 0.70710678f;
-                my *= 0.70710678f;
-            }
-            lx = (int) (mx * 32767f);
-            ly = (int) (-my * 32767f);
-        }
-        if (rightStick.active && rightStick.sector >= 0) {
-            int fm = TouchState.fireMask(rightStick.sector);
-            float mx = ((fm & DP_RIGHT) != 0 ? 1f : 0f) - ((fm & DP_LEFT) != 0 ? 1f : 0f);
-            float my = ((fm & DP_DOWN) != 0 ? 1f : 0f) - ((fm & DP_UP) != 0 ? 1f : 0f);
-            rx = (int) (mx * 32767f);
-            ry = (int) (-my * 32767f);
-        }
         mask |= padTouchMask();
-        NativeBridge.setTouch(lx, ly, rx, ry, mask, 0, 0);
+        NativeBridge.setTouch(0, 0, 0, 0, mask, 0, 0);
         checkQuit(mask | padButtons);
     }
 
@@ -1059,6 +1067,7 @@ public class ControlsView extends View {
         rightStick.reset();
         stickPid[0] = -1;
         stickPid[1] = -1;
+        syncStickKeys();
     }
 
     /* ---------------- menu key injection ---------------- */
@@ -1301,7 +1310,7 @@ public class ControlsView extends View {
             else if (b == -1) lt = 255;
             else if (b == -2) rt = 255;
         }
-        padButtons = bits;
+        padButtons = bits | padHat;
         padLt = lt;
         padRt = rt;
     }
@@ -1433,6 +1442,7 @@ public class ControlsView extends View {
             }
             padLx = 0; padLy = 0; padRx = 0; padRy = 0;
             padLt = 0; padRt = 0;
+            padHat = 0;
             pushPad();
             return true;
         }
@@ -1450,11 +1460,11 @@ public class ControlsView extends View {
         }
         padLt = TouchState.triggerCombine(heldL2, e.getAxisValue(MotionEvent.AXIS_LTRIGGER));
         padRt = TouchState.triggerCombine(heldR2, e.getAxisValue(MotionEvent.AXIS_RTRIGGER));
-        int hat = TouchState.hatBits(e.getAxisValue(MotionEvent.AXIS_HAT_X),
+        padHat = TouchState.hatBits(e.getAxisValue(MotionEvent.AXIS_HAT_X),
                 e.getAxisValue(MotionEvent.AXIS_HAT_Y));
         int bits = 0;
         for (Integer v : held.values()) if (v > 0) bits |= v;
-        padButtons = bits | hat;
+        padButtons = bits | padHat;
         pushPad();
         return true;
     }
@@ -1485,6 +1495,7 @@ public class ControlsView extends View {
         held.clear();
         padLx = padLy = padRx = padRy = 0;
         padButtons = 0; padLt = padRt = 0;
+        padHat = 0;
         NativeBridge.setTouch(0, 0, 0, 0, 0, 0, 0);
         NativeBridge.setPad(0, 0, 0, 0, 0, 0, 0);
         handler.removeCallbacks(cloudSelectLongRun);
@@ -3057,6 +3068,32 @@ final class TouchState {
             case 3: return DIR_UP;
             default: return 0;
         }
+    }
+
+    /* Reference touch sticks emit keyboard keys, not XInput axes
+     * (browsing-of-isaac touch_input.mjs: move = a/d/w/s, fire = arrows).
+     * Bit positions: 0=A, 1=D, 2=W, 3=S, 4=Up, 5=Down, 6=Left, 7=Right. */
+    static final int STICK_KEY_A = 0, STICK_KEY_D = 1, STICK_KEY_W = 2, STICK_KEY_S = 3;
+    static final int STICK_KEY_UP = 4, STICK_KEY_DOWN = 5, STICK_KEY_LEFT = 6, STICK_KEY_RIGHT = 7;
+    static final int[] STICK_KEYS = {
+        KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S,
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT
+    };
+
+    static int stickKeyBits(boolean fire, int sector) {
+        int m = fire ? TouchState.fireMask(sector) : TouchState.moveMask(sector);
+        if (m == 0) return 0;
+        if (fire) {
+            return ((m & DIR_UP) != 0 ? 1 << STICK_KEY_UP : 0)
+                 | ((m & DIR_DOWN) != 0 ? 1 << STICK_KEY_DOWN : 0)
+                 | ((m & DIR_LEFT) != 0 ? 1 << STICK_KEY_LEFT : 0)
+                 | ((m & DIR_RIGHT) != 0 ? 1 << STICK_KEY_RIGHT : 0);
+        }
+        return ((m & DIR_UP) != 0 ? 1 << STICK_KEY_W : 0)
+             | ((m & DIR_DOWN) != 0 ? 1 << STICK_KEY_S : 0)
+             | ((m & DIR_LEFT) != 0 ? 1 << STICK_KEY_A : 0)
+             | ((m & DIR_RIGHT) != 0 ? 1 << STICK_KEY_D : 0);
     }
 
     static boolean movedBeyondSlop(float dx, float dy) {

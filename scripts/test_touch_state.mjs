@@ -177,6 +177,20 @@ function mFireMask(sector) {
   }
 }
 
+function mStickKeyBits(fire, sector) {
+  const m = fire ? mFireMask(sector) : mMoveMask(sector);
+  if (m === 0) return 0;
+  if (fire) {
+    return ((m & M.DIR_UP) !== 0 ? 1 << 4 : 0)
+      | ((m & M.DIR_DOWN) !== 0 ? 1 << 5 : 0)
+      | ((m & M.DIR_LEFT) !== 0 ? 1 << 6 : 0)
+      | ((m & M.DIR_RIGHT) !== 0 ? 1 << 7 : 0);
+  }
+  return ((m & M.DIR_UP) !== 0 ? 1 << 2 : 0)
+    | ((m & M.DIR_DOWN) !== 0 ? 1 << 3 : 0)
+    | ((m & M.DIR_LEFT) !== 0 ? 1 << 0 : 0)
+    | ((m & M.DIR_RIGHT) !== 0 ? 1 << 1 : 0);
+}
 function mMovedBeyondSlop(dx, dy) {
   dx = f(dx); dy = f(dy);
   return f(Math.hypot(dx, dy)) > M.TAP_SLOP;
@@ -1974,6 +1988,11 @@ class Recorder {
     this._add(['hatbits', this._num(hx), this._num(hy)].join('\t'), String(r));
     return r;
   }
+  stickKeyBits(fire, sector) {
+    const r = mStickKeyBits(!!fire, sector);
+    this._add(['stickkeybits', fire ? '1' : '0', sector].join('\t'), String(r));
+    return r;
+  }
   sourceRect(atX, atY, cell) {
     const r = mSourceRect(atX, atY, cell);
     return this._add(['atlasrect', atX, atY, cell].join('\t'),
@@ -3530,6 +3549,22 @@ function testPhysicalPadMapping(R) {
   eq(R.hatBits(1, 1), 10, 'hat down-right diagonal');
   eq(R.hatBits(0.4, 0.4), 0, 'hat inside deadzone');
   eq(R.hatBits(0.6, 0.6), 10, 'hat above threshold diagonal');
+
+  // Reference key-based sticks: move = WASD (bits 0..3), fire = arrows (bits 4..7)
+  eq(R.stickKeyBits(false, 0), 2, 'move right -> D');
+  eq(R.stickKeyBits(false, 2), 8, 'move down -> S');
+  eq(R.stickKeyBits(false, 4), 1, 'move left -> A');
+  eq(R.stickKeyBits(false, 6), 4, 'move up -> W');
+  eq(R.stickKeyBits(false, 1), 10, 'move right-down -> D+S');
+  eq(R.stickKeyBits(false, 3), 9, 'move left-down -> A+S');
+  eq(R.stickKeyBits(false, 5), 5, 'move left-up -> A+W');
+  eq(R.stickKeyBits(false, 7), 6, 'move right-up -> D+W');
+  eq(R.stickKeyBits(true, 0), 128, 'fire right -> Right arrow');
+  eq(R.stickKeyBits(true, 1), 32, 'fire down -> Down arrow');
+  eq(R.stickKeyBits(true, 2), 64, 'fire left -> Left arrow');
+  eq(R.stickKeyBits(true, 3), 16, 'fire up -> Up arrow');
+  eq(R.stickKeyBits(false, -1), 0, 'move neutral -> no keys');
+  eq(R.stickKeyBits(true, -1), 0, 'fire neutral -> no keys');
 }
 
 function testAtlasBackAndManifest(R) {
@@ -4759,6 +4794,17 @@ function testStaticJavaSource() {
   const pushTouchPad = methodBody(src, 'private void pushTouch()');
   ok(/mask \|= padTouchMask\(\);/.test(pushTouchPad) && /checkQuit\(mask \| padButtons\)/.test(pushTouchPad),
     'pushTouch merges optional pad bits and keeps STR+SEL clean-quit latch');
+  ok(/syncStickKeys\(\);/.test(pushTouchPad)
+    && /NativeBridge\.setTouch\(0, 0, 0, 0, mask, 0, 0\);/.test(pushTouchPad)
+    && !/setTouch\(lx, ly/.test(pushTouchPad),
+    'pushTouch emits stick keys instead of XInput stick axes (reference layout)');
+  const syncStickBody = methodBody(src, 'private void syncStickKeys()');
+  ok(/NativeBridge\.keyEvent\(TouchState\.STICK_KEYS\[b\]/.test(syncStickBody)
+    && /want \^ stickKeys/.test(syncStickBody),
+    'syncStickKeys diffs held keys and emits key down/up edges');
+  const clearTouchKeysBody = methodBody(src, 'private void clearTouch()');
+  ok(/leftStick\.reset\(\);[\s\S]*?syncStickKeys\(\);/.test(clearTouchKeysBody),
+    'clearTouch releases stick keys after resetting sticks');
   const drawPadBody = methodBody(src, 'private void drawPad(Canvas c)');
   ok(/if \(!padVisible\) return;/.test(drawPadBody)
     && /TouchState\.padVisible\(b, true, inRun\)/.test(drawPadBody)
@@ -5269,6 +5315,8 @@ function testStaticJavaSource() {
   has(/static int triggerAxis\(float v\)/, 'TouchState.triggerAxis defined');
   has(/static int triggerCombine\(int heldKey, float axisValue\)/, 'TouchState.triggerCombine defined');
   has(/static int hatBits\(float hx, float hy\)/, 'TouchState.hatBits defined');
+  has(/static final int\[\] STICK_KEYS =/, 'TouchState.STICK_KEYS key table present');
+  has(/static int stickKeyBits\(boolean fire, int sector\)/, 'TouchState.stickKeyBits maps sectors to WASD/arrow keys');
   ok(precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.padHit(')
     && precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.barHit(')
     && precedes(pointerDown, 'TouchState.padToggleHit(gx, gy)', 'TouchState.hudHit(')
@@ -5302,9 +5350,13 @@ function testStaticJavaSource() {
     && /padRt = TouchState\.triggerCombine\(heldR2, e\.getAxisValue\(MotionEvent\.AXIS_RTRIGGER\)\);/.test(handleMotion)
     && !/if \(lt > 0f\)/.test(handleMotion) && !/if \(rt > 0f\)/.test(handleMotion),
     'handleMotion combines held L2/R2 triggers with axes via max and resets on release');
-  ok(/int hat = TouchState\.hatBits\(e\.getAxisValue\(MotionEvent\.AXIS_HAT_X\)/.test(handleMotion)
-    && /padButtons = bits \| hat;/.test(handleMotion),
-    'handleMotion combines D-pad hat with held button bits');
+  ok(/padHat = TouchState\.hatBits\(e\.getAxisValue\(MotionEvent\.AXIS_HAT_X\)/.test(handleMotion)
+    && /padButtons = bits \| padHat;/.test(handleMotion),
+    'handleMotion stores D-pad hat and combines it with held button bits');
+  const refreshPadButtons = methodBody(src, 'private void refreshPadButtons()');
+  ok(refreshPadButtons !== ''
+    && /padButtons = bits \| padHat;/.test(refreshPadButtons),
+    'refreshPadButtons keeps D-pad hat bits when face-button key events fire');
   ok(/case KeyEvent\.KEYCODE_BUTTON_L2: return -1;/.test(src)
     && /case KeyEvent\.KEYCODE_BUTTON_R2: return -2;/.test(src)
     && /else if \(b == -1\) lt = 255;/.test(src)
@@ -6057,6 +6109,10 @@ public final class TouchStateDriver {
         if ("hatbits".equals(op)) {
             return Integer.toString(TouchState.hatBits(Float.parseFloat(a[1]),
                     Float.parseFloat(a[2])));
+        }
+        if ("stickkeybits".equals(op)) {
+            return Integer.toString(TouchState.stickKeyBits("1".equals(a[1]),
+                    Integer.parseInt(a[2])));
         }
         if ("atlasrect".equals(op)) {
             int[] r = TouchState.sourceRect(Integer.parseInt(a[1]), Integer.parseInt(a[2]),
