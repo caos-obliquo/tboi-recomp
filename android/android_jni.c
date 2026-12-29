@@ -2410,10 +2410,13 @@ static uint8_t android_rd8(uint32_t addr) {
 }
 
 static int android_screen_is_menu(int screen) {
-    /* Top-level menu ids (reference screen ids; not memory offsets) plus an
-     * unreadable menu manager. In-run is inferred from the verified screen id
-     * plus a valid player vector; no verified in-run flag exists yet. */
-    if (screen < 0) return 1;
+    /* Top-level menu ids (reference screen ids; not memory offsets).
+     * An unreadable menu manager (-1) is NOT a menu: on device the MenuManager
+     * global reads -1 in a run, and the pre-repagination reader treated only
+     * the explicit ids below as blocking, so -1 lets the players vector decide.
+     * In-run is inferred from the verified screen id plus a valid player
+     * vector; no verified in-run flag exists yet. */
+    if (screen < 0) return 0;
     switch (screen) {
         case 1:  /* title */
         case 2:  /* file select / saves */
@@ -2584,7 +2587,10 @@ static int android_in_run_now(void) {
     screen = android_menu_screen();
     diag.screen = screen;
     diag.screen_ok = screen >= 0;
-    if (screen < 0 || android_screen_is_menu(screen)) goto done;
+    /* On device the MenuManager global is readable in menus (ids 1..5 seen)
+     * but reads -1 in a run. Only a top-level menu id blocks; an unreadable
+     * manager is not evidence of a menu, so the players vector decides. */
+    if (android_screen_is_menu(screen)) goto done;
     game = android_rd32(ANDROID_GAME_PTR);
     diag.game = game;
     diag.game_ok = android_guest_ok(game, ANDROID_GAME_SPAN);
@@ -2662,7 +2668,10 @@ Java_org_tboi_recomp_NativeBridge_readGameState(JNIEnv *env, jclass cls, jintArr
                     uint32_t first = android_rd32(begin);
                     diag.first = first;
                     diag.first_ok = android_guest_ok(first, ANDROID_PLAYER_SPAN);
-                    if (count > 0 && screen_ok &&
+                    /* MenuManager is unavailable in-run (screen=-1 on device);
+                     * a top-level menu id blocks, an unreadable one lets the
+                     * valid players vector decide in-run. */
+                    if (count > 0 &&
                         !android_screen_is_menu(screen) &&
                         diag.first_ok) {
                         int i;
